@@ -692,6 +692,7 @@ const s = StyleSheet.create({
   },
   nav: { gap: 2 },
   navItem: {
+    alignContent: "center",
     flex: 1,
     minHeight: 50,
     paddingHorizontal: 2,
