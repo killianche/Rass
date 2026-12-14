@@ -9,7 +9,7 @@ import {
 import { layoutFor } from "./metrics.mjs";
 import { palette as c, space } from "./design";
 
-const nativeGlass =
+export const nativeGlass =
   Platform.OS === "ios" &&
   isGlassEffectAPIAvailable() &&
   isLiquidGlassAvailable();
@@ -76,12 +76,13 @@ export function Icon({ name, color = c.ink }) {
     </Svg>
   );
 }
-export function Surface({ children, style, dark = false }) {
+export function Surface({ children, style, dark = false, interactive = false }) {
   if (nativeGlass)
     return (
       <GlassView
         colorScheme={dark ? "dark" : "light"}
         glassEffectStyle="regular"
+        isInteractive={interactive}
         style={style}
       >
         {children}
@@ -104,9 +105,9 @@ export function IconButton({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [pressed && s.down, disabled && s.disabled]}
+      style={({ pressed }) => [pressed && s.down, disabled && !nativeGlass && s.disabled]}
     >
-      <Surface dark={dark} style={[s.round, large && s.large]}>
+      <Surface interactive dark={dark} style={[s.round, large && s.large]}>
         <Icon name={name} color={dark ? c.paper : c.ink} />
       </Surface>
     </Pressable>

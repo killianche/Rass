@@ -4,6 +4,19 @@ import { demoPlan, changeDemo, createDemo } from "./schedule.mjs";
 import { statement } from "./store.mjs";
 const shop = { name: "Орбита", role: "owner", verified: true, id: 1 };
 const today = "2026-12-13";
+const teamSeed = [
+  { id: 1, name: "Роман Алиев", role: "owner" },
+  { id: 2, name: "Анна Орлова", role: "edit" },
+];
+const sampleNote = {
+  id: 1,
+  author: 2,
+  employee: teamSeed[1].name,
+  created: today,
+  kind: "note",
+  name: "Адам Аушев",
+  data: { text: "Клиент перезвонит после обеда." },
+};
 function seed() {
   return [
     ["Адам Аушев", demoPlan()],
@@ -17,6 +30,7 @@ function seed() {
     ["Алина Алиева", createDemo(1050, 14000, 4, "01.12.2026")],
   ].map(([name, plan], i) => ({
     name,
+    notes: i === 0 ? [{ ...sampleNote, text: sampleNote.data.text }] : [],
     id: i + 1,
     phone: "7900000000" + i,
     passport: "000000000" + i,
@@ -41,7 +55,8 @@ function seed() {
 export function Demo() {
   const [rows, setRows] = useState(seed),
     [id, select] = useState(null);
-  const [events, log] = useState([]);
+  const [events, log] = useState([sampleNote]);
+  const [team, setTeam] = useState(teamSeed);
   const detail = rows.find((x) => x.id === id);
   async function perform(op, args = {}) {
     if (op === "open") select(args.client);
@@ -52,7 +67,35 @@ export function Demo() {
       setRows([...rows, { ...args, id: client, plans: [], other: [] }]);
       select(client);
     }
-    if (op === "activity") return { items: events };
+    if (op === "activity")
+      return {
+        items: args.employee
+          ? events.filter((x) => x.author === args.employee)
+          : events,
+      };
+    if (op === "role" || op === "remove") {
+      const target = team.find((m) => m.id === args.id && m.role !== "owner");
+      if (!target || (op === "role" && !["edit", "read"].includes(args.role)))
+        throw Error("Проверьте права сотрудника");
+      setTeam(
+        op === "remove"
+          ? team.filter((m) => m !== target)
+          : team.map((m) => (m === target ? { ...m, role: args.role } : m)),
+      );
+      log([
+        {
+          id: events.length + 1,
+          author: 1,
+          employee: teamSeed[0].name,
+          created: today,
+          kind: op,
+          name: target.name,
+          data: { role: args.role },
+        },
+        ...events,
+      ]);
+      return;
+    }
     if (!["plan", "pay", "terms", "correct", "note", "promise"].includes(op))
       return;
     const prev = detail.plans.find((p) => p.id === args.plan);
@@ -68,7 +111,8 @@ export function Demo() {
         : null;
     const event = {
       id: events.length + 1,
-      employee: "Роман Алиев",
+      author: 1,
+      employee: teamSeed[0].name,
       created: today,
       kind: op,
       name: detail.name,
@@ -109,6 +153,7 @@ export function Demo() {
       demo
       shop={shop}
       data={{
+        team,
         clientId: id,
         businessDay: today,
         detail,
@@ -118,7 +163,8 @@ export function Demo() {
       onBack={() => select(null)}
       onMenu={() => {
         setRows(seed());
-        log([]);
+        log([sampleNote]);
+        setTeam(teamSeed);
         select(null);
       }}
     />

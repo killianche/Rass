@@ -109,10 +109,11 @@ export function Store({
       go("lookup", { passport: form.passport });
     else if (["member", "code"].includes(page)) go("team");
     else if (page === "confirm") go(form.previous, form);
+    else if (demo && page === "team") go("demo");
     else if (page === "activity")
       form.member
         ? go("member", { member: form.member })
-        : go(demo ? "demo" : "team");
+        : go(form.from || "team");
     else if (["notes", "terms"].includes(page)) go("actions", { p: form.p });
     else if (page === "remove") go("member", form);
     else if (page !== "home") go("home");
@@ -190,9 +191,10 @@ export function Store({
       setForm((old) => ({
         ...result,
         member,
+        from: old.from,
         items: [...old.items, ...result.items],
       }));
-    else go("activity", { ...result, member });
+    else go("activity", { ...result, member, from: page });
   }
   const openLog = () => button("Журнал действий", () => log(), "soft");
   const tools = (next, p, entry) => {
@@ -573,8 +575,17 @@ export function Store({
               {editor === "team" && owner && (
                 <>
                   {issue}
-                  {button("Пригласить сотрудника", code("edit"))}
-                  {button("Пригласить для просмотра", code("read"), "soft")}
+                  {demo ? (
+                    <Note>
+                      Это учебная команда. Можно менять права и проверять
+                      журнал. Изменения действуют только в демо.
+                    </Note>
+                  ) : (
+                    <>
+                      {button("Пригласить сотрудника", code("edit"))}
+                      {button("Пригласить для просмотра", code("read"), "soft")}
+                    </>
+                  )}
                   {openLog()}
                   <Text style={s.bold}>Команда · {data.team.length}</Text>
                   {data.team.map((m) => (
@@ -677,6 +688,7 @@ export function Store({
                     персональные данные.
                   </Note>
                   {issue}
+                  {owner && button("Сотрудники", () => go("team"), "soft")}
                   {owner && openLog()}
                   <Tap onPress={back}>Вернуться</Tap>
                   <Tap

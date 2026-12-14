@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { amountSize, layoutFor } from "./metrics.mjs";
-import { Icon, IconButton, Surface } from "./store-controls";
+import { Icon, IconButton, Surface, nativeGlass } from "./store-controls";
 import { palette as c, space, type } from "./design";
 import {
   money,
@@ -39,6 +39,27 @@ export function Tap({
   label,
   selected,
 }) {
+  if (kind === "glass")
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        disabled={disabled}
+        accessibilityState={{ disabled }}
+        onPress={onPress}
+      >
+        <Surface interactive dark style={[s.tap, s.glass]}>
+          <Text
+            style={[
+              s.button,
+              { color: disabled ? "#c4c5c8" : c.paper, fontSize: type.label },
+            ]}
+          >
+            {children}
+          </Text>
+        </Surface>
+      </Pressable>
+    );
   return (
     <Pressable
       accessibilityRole={kind === "tab" ? "tab" : "button"}
@@ -56,8 +77,8 @@ export function Tap({
       <Text
         style={[
           s.button,
-          ["dark", "glass", "add"].includes(kind) && { color: "white" },
-          ["glass", "add", "tab", "clear"].includes(kind) && {
+          ["dark", "add"].includes(kind) && { color: "white" },
+          ["add", "tab", "clear"].includes(kind) && {
             fontSize: type.label,
           },
           kind === "tab" && selected && { color: c.accent },
@@ -329,6 +350,9 @@ export function StoreHome({
     { width, fontScale } = useWindowDimensions();
   const { compact, stack: stacked, nav } = layoutFor(width, fontScale);
   const [masked, mask] = useState(false);
+  const [footerHeight, measureFooter] = useState(0);
+  // Only the native glass bar overlays content. Reserve its actual height for the last row.
+  const inset = nativeGlass ? footerHeight : 0;
   const format = masked ? () => "•••• ₽" : money;
   const edge = compact ? space.compact : space.edge;
   const directory = screen === "clients",
@@ -622,6 +646,10 @@ export function StoreHome({
         ref={list}
         data={result}
         keyExtractor={keyFor}
+        contentContainerStyle={
+          nativeGlass ? { paddingBottom: inset } : undefined
+        }
+        scrollIndicatorInsets={nativeGlass ? { bottom: inset } : undefined}
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -846,8 +874,15 @@ export function StoreHome({
         }}
       />
       <View
+        onLayout={
+          nativeGlass
+            ? (event) => measureFooter(event.nativeEvent.layout.height)
+            : undefined
+        }
+        pointerEvents={nativeGlass ? "box-none" : "auto"}
         style={[
           s.footer,
+          nativeGlass && s.floating,
           {
             paddingBottom: Math.max(10, safe.bottom),
             paddingHorizontal: compact ? 8 : 16,
@@ -952,6 +987,13 @@ const s = StyleSheet.create({
   partName: { fontSize: 15, color: c.ink, flexShrink: 1 },
   vertical: { flexDirection: "column", alignItems: "stretch" },
   pressed: { opacity: 0.58 },
+  floating: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "transparent",
+  },
   footer: {
     backgroundColor: c.canvas,
     paddingTop: 10,
@@ -1024,12 +1066,7 @@ const s = StyleSheet.create({
     textAlign: "center",
     color: c.ink,
   },
-  glass: {
-    paddingHorizontal: 10,
-    backgroundColor: "#ffffff1a",
-    borderWidth: 1,
-    borderColor: "#ffffff24",
-  },
+  glass: { paddingHorizontal: 12 },
   dark: { minHeight: space.action, backgroundColor: c.accent },
   add: { backgroundColor: c.accent, paddingHorizontal: 18 },
   soft: { backgroundColor: c.secondary, minHeight: 54 },
