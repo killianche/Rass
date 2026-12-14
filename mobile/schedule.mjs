@@ -26,6 +26,7 @@ export function demoPlan(late = false) {
     next: late ? "2026-10-18" : "2026-12-18",
     payments: Array.from({ length: months }, (_, i) => ({
       value: 6000,
+      employee: "Анна Орлова",
       created: "2026-" + String(months + 4 - i).padStart(2, "0") + "-18",
     })),
   };
@@ -36,7 +37,10 @@ export function applyPayment(plan, value) {
   const next = {
     ...plan,
     remaining: plan.remaining - value,
-    payments: [{ value, created: "2026-12-13" }, ...plan.payments],
+    payments: [
+      { value, created: "2026-12-13", employee: "Роман Алиев" },
+      ...plan.payments,
+    ],
   };
   const rows = schedule(next);
   return {

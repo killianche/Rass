@@ -17,6 +17,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { layoutFor, amountSize } from "./metrics.mjs";
 import { IconButton } from "./store-controls";
 import { palette as c, space, type } from "./design";
+import { RecordScreen } from "./record-screen";
+import { paymentRows } from "./records.mjs";
 import { schedule } from "./schedule.mjs";
 const date = (s, year = false) =>
   s
@@ -249,7 +251,8 @@ export function Customer({
   onRefresh,
 }) {
   const [id, choose] = useState(focus?.plan),
-    [tab, show] = useState(0),
+    [tab, show] = useState(focus?.tab ?? 0),
+    [receipt, viewReceipt] = useState(null),
     [pay, open] = useState(null);
   const { width, fontScale } = useWindowDimensions();
   const { stack } = layoutFor(width, fontScale);
@@ -280,8 +283,7 @@ export function Customer({
     .map((x) => x[0])
     .join("")
     .toUpperCase();
-  const rows = tab === 1 ? schedule(p) : p.payments;
-  let after = p.remaining;
+  const rows = tab === 1 ? schedule(p) : tab === 2 ? paymentRows(p) : [];
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
       <StatusBar barStyle="light-content" />
@@ -523,20 +525,35 @@ export function Customer({
                   {tab === 1 ? "Все платежи внесены" : "Оплат пока нет"}
                 </T>
               )}
+              {tab === 2 && rows.length > 0 && (
+                <T size={type.caption} color={c.dim}>
+                  Нажмите на оплату, чтобы увидеть детали.
+                </T>
+              )}
               {rows.map((x, i) => {
                 const subtitle =
                   tab === 1
                     ? "Взнос " + x.index + " из " + p.months
                     : "Остаток " +
-                      fmt(after) +
+                      fmt(x.after) +
                       (x.employee ? " · " + x.employee : "");
-                if (tab === 2) after += x.value;
+                const Row = tab === 2 ? Pressable : View;
+                const historyProps =
+                  tab === 2
+                    ? {
+                        accessibilityRole: "button",
+                        accessibilityHint: "Открыть детали оплаты",
+                        onPress: () => viewReceipt({ entry: x, plan: p }),
+                      }
+                    : {};
                 return (
-                  <View
-                    key={i}
+                  <Row
+                    {...historyProps}
+                    key={x.id ?? i}
                     style={[
                       stack || x.value >= 1000000 ? s.stack : line,
                       {
+                        minHeight: space.touch,
                         borderBottomWidth: 1,
                         borderColor: c.line,
                         paddingBottom: 12,
@@ -560,13 +577,28 @@ export function Customer({
                       </T>
                     </View>
                     <T b>{fmt(x.value)}</T>
-                  </View>
+                  </Row>
                 );
               })}
             </>
           )}
         </View>
       </ScrollView>
+      {receipt && (
+        <Modal
+          visible
+          animationType="slide"
+          onRequestClose={() => viewReceipt(null)}
+        >
+          <RecordScreen
+            name={d.name}
+            shop={receipt.plan.store}
+            plan={receipt.plan}
+            entry={receipt.entry}
+            onDone={() => viewReceipt(null)}
+          />
+        </Modal>
+      )}
       {pay && (
         <Receipt
           p={pay}

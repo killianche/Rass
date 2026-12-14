@@ -10,6 +10,10 @@ function check(platform, bytes) {
     "30 дней",
     "Проверить оплату",
     "checkPayment",
+    "Детали оплаты",
+    ...(process.env.EXPO_PUBLIC_DEMO === "1"
+      ? []
+      : ["Рассрочка сохранена", "checkPlan"]),
     process.env.EXPO_PUBLIC_DEMO === "1" ? "Сбросить демо" : "Войти",
   ]) {
     if (

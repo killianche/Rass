@@ -264,3 +264,48 @@ test("Длинные суммы переносятся по тысячам, зн
   assert.equal(money(1000023600), "1 000 023 600\u00a0₽");
   assert.equal(money(0), "0\u00a0₽");
 });
+
+test("Демо показывает автора и остатки выбранного взноса", async () => {
+  const { paymentRows } = await import("../mobile/records.mjs");
+  const first = applyPayment(demoPlan(), 6000);
+  const [now, before] = paymentRows(first);
+  assert.ok(now.employee && before.employee);
+  assert.deepEqual(
+    [before.before, before.after, now.before, now.after],
+    [24000, 18000, 18000, 12000],
+  );
+});
+
+test("До подтверждения обновлённой карточки проверку можно возобновить", async () => {
+  const { journal } = await import("../mobile/records.mjs");
+  let disk;
+  const storage = {
+    getItemAsync: async () => disk,
+    setItemAsync: async (_, value) => {
+      disk = value;
+    },
+    deleteItemAsync: async () => {
+      disk = null;
+    },
+  };
+  const records = () => journal(storage, "demo", 7);
+  const state = { u: { id: 7 }, shops: [{ id: 1, role: "owner" }] };
+  const body = {
+    shop: 1,
+    client: 2,
+    plan: 3,
+    value: 4000,
+    expected: 10000,
+    request: "first",
+  };
+  await records().send("pay", body, async () => ({ id: 44 }));
+  assert.ok(disk);
+  const res = await records().resume(state, async (op, args) => {
+    assert.equal(op, "checkPayment");
+    assert.equal(args.request, "first");
+    return { recorded: true, id: 44 };
+  });
+  assert.equal(res.id, 44);
+  await records().clear();
+  assert.equal(disk, null);
+});

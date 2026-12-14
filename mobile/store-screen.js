@@ -73,7 +73,7 @@ export function Store({
   error,
   demo = false,
 }) {
-  const [focus, setFocus] = useState(null);
+  const [focus, setFocus] = useState(data.initialFocus ?? null);
   const [page, setPage] = useState("home"),
     [form, setForm] = useState({}),
     [problem, report] = useState(""),

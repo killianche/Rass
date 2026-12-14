@@ -132,7 +132,7 @@ export function app(
     ).map((p) => {
       const payments = all(
         "SELECT value,created" +
-          (staff ? ",u.name AS employee" : "") +
+          (staff ? ",t.id AS id,u.name AS employee" : "") +
           " FROM payments t JOIN users u ON u.id=t.author WHERE plan=? ORDER BY t.id DESC",
         p.id,
       );

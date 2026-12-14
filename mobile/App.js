@@ -13,6 +13,8 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Secure from "expo-secure-store";
+import { journal, paymentRows } from "./records.mjs";
+import { RecordScreen } from "./record-screen";
 import { Store } from "./store-screen";
 import { Demo } from "./store-demo";
 import { Access } from "./access-screen";
@@ -198,7 +200,7 @@ function Main() {
             "Content-Type": "application/json",
             Authorization: "Bearer " + (key || ""),
           },
-          body: JSON.stringify({ op, shop, client, ...args }),
+          body: JSON.stringify({ shop, client, ...args, op }),
           signal: controller.signal,
         });
         x = await r.json();
@@ -263,7 +265,21 @@ function Main() {
     preferred,
   ) {
     const state = await api("state", {}, key);
-    if (entering) {
+    if (entering || data?.recovery) {
+      const records = journal(Secure, endpoint, state.u.id);
+      const recovery = await records.resume(state, (op, body) =>
+        api(op, body, key),
+      );
+      if (recovery) {
+        state.recovery = recovery;
+        h = recovery.shop;
+        c = recovery.client;
+        go("home");
+      } else if (data?.recovery) {
+        entering = true;
+      }
+    }
+    if (entering && !state.recovery) {
       const target = destination(state, preferred);
       h = target.shop;
       c = null;
@@ -384,17 +400,33 @@ function Main() {
     try {
       if (op === "open") return await load(session, shop, args.client);
       if (op === "refresh") return await load();
-      const result = await api(op, args);
-      if (result.recorded === false)
+      const records = journal(Secure, endpoint, data.u.id);
+      const result =
+        op === "pay" || op === "plan"
+          ? await records.send(op, { ...args, shop, client }, api)
+          : await api(op, args);
+      if (result.recorded === false) {
+        await records.clear();
         throw Error(
           "Запись не найдена. Проверьте данные перед повторной отправкой.",
         );
+      }
       if (
         result.recorded ||
         ["add", "pay", "plan", "role", "remove"].includes(op)
       ) {
         try {
           await load(session, shop, op === "add" ? result.id : client);
+          if (op === "pay" || op === "plan" || result.recorded) {
+            // Until a fresh card has loaded, reopening must still check this write.
+            try {
+              await records.clear();
+            } catch {
+              throw Object.assign(Error("Не удалось завершить проверку"), {
+                uncertain: true,
+              });
+            }
+          }
         } catch (e) {
           if (!e.uncertain) throw e;
           D(null);
@@ -475,6 +507,38 @@ function Main() {
         }
       />
     );
+  if (data.recovery && current) {
+    const result = data.recovery;
+    const plan = data.detail.plans.find((p) => p.id === result.plan);
+    const entry =
+      plan && result.payment && result.recorded
+        ? paymentRows(plan).find((x) => x.id === result.id)
+        : null;
+    return (
+      <RecordScreen
+        name={data.detail.name}
+        shop={current.name}
+        plan={plan}
+        entry={entry}
+        result={result}
+        busy={busy}
+        error={error}
+        onRetry={() => run(() => load(), true)}
+        onDone={() =>
+          run(async () => {
+            await journal(Secure, endpoint, data.u.id).clear();
+            D({
+              ...data,
+              recovery: null,
+              initialFocus: plan
+                ? { plan: plan.id, tab: result.payment ? 2 : 1 }
+                : null,
+            });
+          }, true)
+        }
+      />
+    );
+  }
   if (page === "menu")
     screen = (
       <>

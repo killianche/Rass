@@ -342,3 +342,100 @@ test("Календарь магазина содержит только свои
   });
   assert.deepEqual(current(await a("list", { shop })), [[id, 3000]]);
 });
+
+test("После перезапуска проверяем рассрочку и точный взнос из двух одинаковых без повторной отправки", async (t) => {
+  const { a, shop, client, args, user, db } = await storeFixture(t);
+  const staff = await user("restart");
+  await staff("join", await a("staff", { shop, role: "edit" }));
+  const { u } = await staff("state");
+  const { journal, paymentRows } = await import("../mobile/records.mjs");
+  const storage = new Map();
+  const device = {
+    setItemAsync: async (key, value) => storage.set(key, value),
+    getItemAsync: async (key) => storage.get(key),
+    deleteItemAsync: async (key) => storage.delete(key),
+  };
+  const start = (id = u.id) => journal(device, "test", id);
+  const check = async (op, body) => {
+    assert.ok(["checkPlan", "checkPayment"].includes(op));
+    return staff(op, body);
+  };
+  const lost = async (op, body) => {
+    assert.ok(storage.size);
+    await staff(op, body);
+    throw Object.assign(Error("обрыв"), { uncertain: true });
+  };
+  await assert.rejects(start().send("plan", args, lost), /обрыв/);
+  assert.equal(await start(999).resume(await a("state"), check), null);
+  const first = await start().resume(await staff("state"), check);
+  assert.ok(first.recorded);
+  assert.equal(first.plan, (await a("detail", args)).plans[0].id);
+  await start().clear();
+  const body = {
+    shop,
+    client,
+    plan: first.plan,
+    request: "one",
+    expected: 12000,
+    value: 4000,
+  };
+  await assert.rejects(start().send("pay", body, lost), /обрыв/);
+  await a("pay", { ...body, request: "two", expected: 8000 });
+  for (let i = 0; i < 2; i++) {
+    const found = await start().resume(await staff("state"), check);
+    const p = (await staff("detail", args)).plans[0];
+    const [later, earlier] = paymentRows(p);
+    assert.equal(found.id, earlier.id);
+    assert.notEqual(found.id, later.id);
+    assert.equal(earlier.employee, "restart");
+    assert.deepEqual(
+      [earlier.before, earlier.after, later.after],
+      [12000, 8000, 4000],
+    );
+    assert.equal(db.prepare("select count(*) n from payments").get().n, 2);
+  }
+  await a("remove", { shop, id: u.id });
+  assert.equal(await start().resume(await staff("state"), check), null);
+  assert.equal(storage.size, 0);
+});
+
+test("Проверка неотправленной операции не создаёт запись и не заменяет незавершённую", async (t) => {
+  const { a, args, db } = await storeFixture(t);
+  const { journal } = await import("../mobile/records.mjs");
+  const state = await a("state");
+  let saved,
+    calls = 0;
+  const log = journal(
+    {
+      setItemAsync: async (_, v) => {
+        saved = v;
+      },
+      getItemAsync: async () => saved,
+      deleteItemAsync: async () => {
+        saved = null;
+      },
+    },
+    "test",
+    state.u.id,
+  );
+  const offline = async () => {
+    calls++;
+    throw Object.assign(Error("обрыв"), { uncertain: true });
+  };
+  await assert.rejects(
+    log.send("plan", { ...args, phone: "ignore", passport: "ignore" }, offline),
+    /обрыв/,
+  );
+  assert.ok(!saved.includes("ignore"));
+  await assert.rejects(
+    log.send("plan", { ...args, request: "other" }, offline),
+  );
+  assert.equal(calls, 1);
+  await assert.rejects(log.resume(state, offline), /обрыв/);
+  assert.equal((await log.resume(state, a)).recorded, false);
+  assert.equal(db.prepare("select count(*) n from plans").get().n, 0);
+  await log.clear();
+  assert.equal(await log.resume(state, a), null);
+  await assert.rejects(log.send("plan", { ...args, total: 0 }, a));
+  assert.equal(saved, null);
+});
