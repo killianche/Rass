@@ -15,7 +15,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Workbook, pages, localDay, requestId } from "./workbook";
 import { Customer } from "./customer";
-import { StoreHome, Tap } from "./store-home";
+import { Tap } from "./store-home";
+import { StoreHome } from "./store-shell";
 import { date, money, preview, digits } from "./store.mjs";
 import { layoutFor } from "./metrics.mjs";
 import { palette as c, outline, radius, space, type } from "./design";
@@ -244,6 +245,13 @@ export function Store({
             run(async () => {
               setFocus(part || null);
               await perform("open", { client });
+            })
+          }
+          onCreateForClient={(id, draft) =>
+            run(async () => {
+              setFocus(null);
+              await perform("open", { client: id });
+              go("plan", { ...draft, request: requestId() });
             })
           }
           onAdd={() => {

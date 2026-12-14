@@ -1,3 +1,4 @@
+import { daybook } from "./daybook.mjs";
 import React, { useState } from "react";
 import { Store } from "./store-screen";
 import { demoPlan, changeDemo, createDemo } from "./schedule.mjs";
@@ -157,7 +158,11 @@ export function Demo() {
         clientId: id,
         businessDay: today,
         detail,
-        clients: rows.map((r) => ({ ...r, ...statement(r.plans, today) })),
+        clients: rows.map((r) => ({
+          ...r,
+          ...statement(r.plans, today),
+          ...daybook(r.plans, today),
+        })),
       }}
       perform={perform}
       onBack={() => select(null)}

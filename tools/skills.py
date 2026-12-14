@@ -11,7 +11,7 @@ BASE = Path(__file__).resolve().parents[1]
 GLASS_SHA256 = "bf9588d9d1ced5cff1f37f3378e42d8165dcaae7c223c8bea51870b2d23557cf"
 
 
-def verify_guides():
+def verify_guides(show=False):
     def read(name):
         path = BASE / name
         if path.is_symlink() or not path.is_file():
@@ -21,7 +21,8 @@ def verify_guides():
     rules = read("AGENTS.md")
     heading = "## Обязательно для всех агентов Rass"
     mandatory = rules.partition(heading)[2].split("\n## ", 1)[0]
-    for name in ("LIQUID-GLASS.md", "IOS-INTERACTIONS.md"):
+    guides = {}
+    for name in ("LIQUID-GLASS.md", "IOS-INTERACTIONS.md", "DESIGN.md"):
         if f"]({name})" not in mandatory:
             raise ValueError(f"AGENTS.md: restore the mandatory link to {name}")
         content = read(name)
@@ -29,7 +30,13 @@ def verify_guides():
             raise ValueError(f"Empty project instructions: {name}")
         if name == "LIQUID-GLASS.md" and hashlib.sha256(content.encode()).hexdigest() != GLASS_SHA256:
             raise ValueError("LIQUID-GLASS.md changed. Review the diff before updating GLASS_SHA256.")
+        if name == "DESIGN.md" and "Cal.com" not in content:
+            raise ValueError("DESIGN.md: restore the current Cal.com design guidance")
+        guides[name] = content
     print(mandatory.strip())
+    if show:
+        for name, content in guides.items():
+            print(f"\n--- {name} ---\n{content}")
 
 
 def verify(folder, item):
@@ -74,10 +81,11 @@ def main():
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true", help="restore missing directories")
     mode.add_argument("--guides-only", action="store_true", help="check project instructions without installed skills")
+    mode.add_argument("--read-design", action="store_true", help="verify and print all mandatory design guides")
     cli.add_argument("--root", type=Path, default=BASE / ".agents/skills")
     args = cli.parse_args()
-    verify_guides()
-    if args.guides_only:
+    verify_guides(show=args.read_design)
+    if args.guides_only or args.read_design:
         return
     items = json.loads(Path(__file__).with_name("skills.lock.json").read_text())
     if args.install:

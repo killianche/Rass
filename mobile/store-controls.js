@@ -49,6 +49,22 @@ export function StatusEdge() {
 }
 
 const drawings = {
+  home: (
+    <Path d="M3 10 12 3 21 10v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z" />
+  ),
+  add: (
+    <>
+      <Circle cx="12" cy="12" r="9.5" />
+      <Path d="M8 12h8m-4-4v8" />
+    </>
+  ),
+  plans: (
+    <>
+      <Rect x="4" y="2.5" width="16" height="19" rx="3" />
+      <Path d="M8 8h8m-8 4h8m-8 4h4" />
+    </>
+  ),
+  next: <Path d="m9 6 6 6-6 6" />,
   payments: (
     <>
       <Rect x="3" y="5" width="18" height="16" rx="4" />
@@ -133,7 +149,7 @@ export function IconButton({ name, label, onPress, disabled, large = false }) {
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
-        pressed && s.down,
+        pressed && !nativeGlass && s.down,
         disabled && !nativeGlass && s.disabled,
       ]}
     >

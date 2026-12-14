@@ -1,3 +1,4 @@
+import { groupedPromises } from "./daybook.mjs";
 import { Text, TextInput } from "./store-type";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
@@ -9,18 +10,12 @@ import {
   useWindowDimensions,
   Keyboard,
   BackHandler,
+  ActionSheetIOS,
   Platform,
-  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { amountSize, layoutFor } from "./metrics.mjs";
-import {
-  StatusEdge,
-  Icon,
-  IconButton,
-  Surface,
-  nativeGlass,
-} from "./store-controls";
+import { StatusEdge, IconButton, Surface } from "./store-controls";
 import {
   palette as c,
   avatarFill,
@@ -39,8 +34,8 @@ import {
   agenda,
   calendar,
   arrears,
-  promises,
   promisedLabel,
+  displayPhone,
 } from "./store.mjs";
 
 export function Tap({
@@ -50,6 +45,7 @@ export function Tap({
   disabled = false,
   label,
   selected,
+  narrow,
 }) {
   const primary = kind === "dark" || kind === "add";
   const button = primary || kind === "soft";
@@ -100,6 +96,7 @@ export function Tap({
           ["add", "tab", "clear"].includes(kind) && {
             fontSize: type.label,
           },
+          narrow && { fontSize: type.caption },
           kind === "tab" && selected && { color: c.ink },
           kind === "tab" && !selected && { color: c.dim },
         ]}
@@ -173,13 +170,82 @@ function Person({ item: x, onPress, compact, stacked, disabled, format }) {
     </Pressable>
   );
 }
-const screens = [
-  ["payments", "Платежи"],
-  ["late", "Просрочки"],
-  ["clients", "Клиенты"],
-];
+const NativeSegments =
+  Platform.OS === "ios"
+    ? require("@react-native-segmented-control/segmented-control").default
+    : null;
+
+export function StoreFilter({ options, value, change, title }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { compact, stack } = layoutFor(width, fontScale);
+  const available =
+    (width - 2 * (compact ? space.compact : space.edge)) /
+    Math.max(1, fontScale);
+  const labels = options.map(([, label]) => label);
+  const selected = options.findIndex(([key]) => key === value);
+  const minWidth =
+    options.length * (16 + 8 * Math.max(...labels.map((l) => l.length)));
+  if (NativeSegments) {
+    if (available < minWidth || fontScale > 1.25) {
+      return (
+        <Tap
+          kind="soft"
+          onPress={() => {
+            Keyboard.dismiss();
+            ActionSheetIOS.showActionSheetWithOptions(
+              {
+                title,
+                options: [...labels, "Отмена"],
+                cancelButtonIndex: labels.length,
+              },
+              (i) => {
+                if (options[i]) change(options[i][0]);
+              },
+            );
+          }}
+        >
+          {title + " · " + labels[selected]}
+        </Tap>
+      );
+    }
+    return (
+      <NativeSegments
+        style={{ height: space.touch }}
+        values={labels}
+        selectedIndex={selected}
+        onChange={({ nativeEvent }) =>
+          change(options[nativeEvent.selectedSegmentIndex][0])
+        }
+      />
+    );
+  }
+  const narrow = options.length > 3;
+  return (
+    <View
+      style={[
+        s.row,
+        s.filters,
+        (stack || available < minWidth - 24) && s.vertical,
+      ]}
+    >
+      {options.map(([key, label]) => (
+        <Tap
+          key={String(key)}
+          kind="tab"
+          narrow={narrow}
+          selected={value === key}
+          onPress={() => change(key)}
+        >
+          {label}
+        </Tap>
+      ))}
+    </View>
+  );
+}
+
 const periods = [
   [1, "Сегодня"],
+  [2, "Завтра"],
   [7, "7 дней"],
   [30, "30 дней"],
 ];
@@ -284,6 +350,7 @@ function DueRow({
             <Text style={s.name}>{person.name}</Text>
             {late ? (
               <>
+                <Text style={s.sub}>{displayPhone(person.phone)}</Text>
                 <Text style={[s.sub, s.red]}>{age}</Text>
                 {!!reminder && (
                   <Text style={[s.sub, promised < today ? s.red : s.link]}>
@@ -344,7 +411,16 @@ function DueRow({
   );
 }
 
-export function StoreHome({
+export function StoreList({
+  screen,
+  initialDay = null,
+  initialPeriod = 7,
+  initialSort = false,
+  dueOnly = false,
+  masked,
+  mask,
+  onExit,
+  onChoose,
   shop,
   rows,
   businessDay,
@@ -359,40 +435,20 @@ export function StoreHome({
   demo,
 }) {
   const [query, search] = useState(""),
-    [screen, select] = useState("payments"),
-    [period, setPeriod] = useState(7),
-    [selectedDay, pick] = useState(null),
-    [byValue, sort] = useState(false),
+    [period, setPeriod] = useState(initialPeriod),
+    [selectedDay, pick] = useState(initialDay),
+    [byValue, sort] = useState(initialSort),
     [filter, filterBy] = useState("all"),
     [expanded, toggle] = useState(null);
   const safe = useSafeAreaInsets(),
     { width, fontScale } = useWindowDimensions();
-  const { compact, stack: stacked, nav } = layoutFor(width, fontScale);
+  const { compact, stack: stacked } = layoutFor(width, fontScale);
   const [focused, setFocused] = useState(false);
-  const [masked, mask] = useState(false);
-  const [footerHeight, measureFooter] = useState(0);
-  // Only the native glass bar overlays content. Reserve its actual height for the last row.
-  const inset = nativeGlass ? footerHeight : 0;
   const format = masked ? () => "•••• ₽" : money;
   const edge = compact ? space.compact : space.edge;
   const directory = screen === "clients",
     late = screen === "late";
-  const searchField = useRef(null);
-  const focusOnMount = useRef(false);
-  useEffect(() => {
-    if (directory && focusOnMount.current) {
-      focusOnMount.current = false;
-      searchField.current?.focus();
-    }
-  }, [directory]);
-  function openSearch() {
-    if (directory) {
-      searchField.current?.focus();
-      return;
-    }
-    focusOnMount.current = true;
-    navigate("clients");
-  }
+
   const sum = useMemo(() => totals(rows), [rows]);
   const ready = !!businessDay && rows.every((r) => Array.isArray(r.events));
   const unpaid = useMemo(
@@ -401,8 +457,11 @@ export function StoreHome({
   );
   const follow = late && byValue === "promise";
   const promised = useMemo(
-    () => (follow && ready ? promises(rows) : []),
-    [follow, ready, rows],
+    () =>
+      follow && ready
+        ? groupedPromises(rows, dueOnly ? businessDay : undefined)
+        : [],
+    [follow, ready, rows, dueOnly, businessDay],
   );
   const allDays = useMemo(
     () => (ready ? agenda(rows, period) : { items: [], total: 0 }),
@@ -415,9 +474,12 @@ export function StoreHome({
         : [],
     [ready, period, businessDay, allDays],
   );
-  const selected = days.some((x) => x.date === selectedDay)
-    ? selectedDay
-    : null;
+  const selected =
+    period === 2 && ready
+      ? calendar(businessDay, 2, [])[1].date
+      : days.some((x) => x.date === selectedDay)
+        ? selectedDay
+        : null;
   const upcoming = useMemo(
     () => (selected ? agenda(rows, period, selected) : allDays),
     [selected, period, rows, allDays],
@@ -438,19 +500,12 @@ export function StoreHome({
   function top() {
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }
-  function navigate(next) {
-    Keyboard.dismiss();
-    toggle(null);
-    if (screen === next) top();
-    select(next);
-  }
   useEffect(() => {
     if (!active || Platform.OS !== "android") return;
     const h = BackHandler.addEventListener("hardwareBackPress", () => {
       if (expanded) toggle(null);
       else if (directory && query) search("");
-      else if (screen !== "payments") navigate("payments");
-      else if (selected) pick(null);
+      else if (selected && period === 30) pick(null);
       else return false;
       return true;
     });
@@ -461,10 +516,14 @@ export function StoreHome({
     ? "Остаток по магазину"
     : late
       ? follow
-        ? "Просрочено по обещаниям"
+        ? dueOnly
+          ? "Обещания на сегодня и ранее"
+          : "Долг по обещаниям"
         : "Просрочено"
       : selected
-        ? "Ожидается за день"
+        ? period === 2
+          ? "Ожидается завтра"
+          : "Ожидается за день"
         : period === 1
           ? "Ожидается сегодня"
           : "Ожидается за " + period + " дней";
@@ -479,7 +538,7 @@ export function StoreHome({
     ? people(rows.length)
     : late
       ? follow
-        ? count(promised.length, "обещание", "обещания", "обещаний")
+        ? people(promised.length)
         : people(unpaid.length)
       : ready
         ? selected
@@ -496,17 +555,19 @@ export function StoreHome({
       onLayout={(e) => {
         heroHeight.current = Math.max(
           0,
-          e.nativeEvent.layout.height - safe.top,
+          e.nativeEvent.layout.height - (Platform.OS === "ios" ? 0 : safe.top),
         );
       }}
       style={{
-        paddingTop: safe.top + 8,
+        paddingTop: (Platform.OS === "ios" ? 0 : safe.top) + 8,
         paddingBottom: compact ? 8 : 12,
         paddingHorizontal: edge,
       }}
     >
       <View style={s.row}>
-        {shop.role === "owner" && !demo ? (
+        {onExit ? (
+          <IconButton name="back" label="Назад" onPress={onExit} />
+        ) : shop.role === "owner" && !demo ? (
           <IconButton
             name="clients"
             label="Сотрудники"
@@ -521,7 +582,13 @@ export function StoreHome({
           />
         )}
         <Text style={s.shop} accessibilityRole="header">
-          {shop.name}
+          {screen === "payments"
+            ? "Календарь"
+            : late
+              ? "Задачи"
+              : onChoose
+                ? "Выбор клиента"
+                : shop.name}
         </Text>
         <IconButton
           name="more"
@@ -566,10 +633,10 @@ export function StoreHome({
           accessibilityRole="header"
           style={[s.title, compact && { fontSize: 21 }]}
         >
-          Клиенты
+          {onChoose ? "Покупатель" : "Клиенты"}
           {query ? <Text style={s.counter}> {result.length}</Text> : null}
         </Text>
-        {add && (
+        {add && !onChoose && (
           <Tap
             kind="add"
             disabled={busy}
@@ -594,7 +661,6 @@ export function StoreHome({
         ]}
       >
         <TextInput
-          ref={searchField}
           accessibilityLabel="Поиск по имени или телефону"
           placeholder="Имя или телефон"
           placeholderTextColor={c.dim}
@@ -618,47 +684,35 @@ export function StoreHome({
           </Tap>
         )}
       </View>
-      <View style={[s.row, s.filters, stacked && s.vertical]}>
-        {[
+      <StoreFilter
+        options={[
           ["all", "Все"],
           ["remaining", "С долгом"],
           ["closed", "Закрытые"],
-        ].map(([key, title]) => (
-          <Tap
-            key={key}
-            kind="tab"
-            selected={filter === key}
-            onPress={() => {
-              filterBy(key);
-              top();
-            }}
-          >
-            {title}
-          </Tap>
-        ))}
-      </View>
+        ]}
+        title="Клиенты"
+        value={filter}
+        change={(key) => {
+          filterBy(key);
+          top();
+        }}
+      />
     </View>
   ) : (
-    <View style={[s.row, s.filters, stacked && s.vertical]}>
-      {(late ? orders : periods).map(([key, label]) => (
-        <Tap
-          key={String(key)}
-          kind="tab"
-          selected={late ? byValue === key : period === key}
-          onPress={() => {
-            toggle(null);
-            if (late) sort(key);
-            else {
-              pick(null);
-              setPeriod(key);
-            }
-            top();
-          }}
-        >
-          {label}
-        </Tap>
-      ))}
-    </View>
+    <StoreFilter
+      options={late ? orders : periods}
+      title={late ? "Задачи" : "Период"}
+      value={late ? byValue : period}
+      change={(key) => {
+        toggle(null);
+        if (late) sort(key);
+        else {
+          pick(null);
+          setPeriod(key);
+        }
+        top();
+      }}
+    />
   );
   const keyFor = (x) =>
     directory
@@ -672,16 +726,14 @@ export function StoreHome({
         ref={list}
         data={result}
         keyExtractor={keyFor}
-        contentContainerStyle={
-          nativeGlass ? { paddingBottom: inset } : undefined
-        }
-        scrollIndicatorInsets={{ top: safe.top, bottom: inset }}
-        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={{ paddingBottom: 24 }}
+        scrollsToTop={active}
+        contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        onRefresh={onRefresh}
+        onRefresh={demo ? undefined : onRefresh}
         refreshing={!!busy}
         ListHeaderComponent={
           <View>
@@ -696,10 +748,16 @@ export function StoreHome({
                 },
               ]}
             >
+              {onChoose && (
+                <Text style={s.info}>
+                  Выберите покупателя для новой рассрочки.
+                </Text>
+              )}
               {controls}
               {!late && !directory && !!days.length && (
                 <ScrollView
                   horizontal
+                  scrollsToTop={false}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ gap: 6, paddingVertical: 12 }}
                 >
@@ -768,7 +826,7 @@ export function StoreHome({
                   })}
                 </ScrollView>
               )}
-              {!late && !directory && !!selected && (
+              {!late && !directory && period === 30 && !!selected && (
                 <Tap
                   kind="clear"
                   onPress={() => {
@@ -850,7 +908,8 @@ export function StoreHome({
                   disabled={busy}
                   onPress={() => {
                     Keyboard.dismiss();
-                    onOpen(item.id);
+                    if (onChoose) onChoose(item.id);
+                    else onOpen(item.id);
                   }}
                 />
               </View>
@@ -901,68 +960,6 @@ export function StoreHome({
         }}
       />
       <StatusEdge />
-      <View
-        onLayout={
-          nativeGlass
-            ? (event) => measureFooter(event.nativeEvent.layout.height)
-            : undefined
-        }
-        pointerEvents={nativeGlass ? "box-none" : "auto"}
-        style={[
-          s.footer,
-          nativeGlass && s.floating,
-          {
-            paddingBottom: Math.max(10, safe.bottom),
-            paddingHorizontal: compact ? 8 : 16,
-          },
-        ]}
-      >
-        <Surface style={[s.row, s.nav]}>
-          {screens.map(([key, name]) => {
-            const selected = screen === key,
-              badge = key === "late" && unpaid.length > 0;
-            const label = name + (badge ? ", " + people(unpaid.length) : "");
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={label}
-                onLongPress={() => Alert.alert(label)}
-                style={({ pressed }) => [
-                  s.navItem,
-                  key === "late" && nav === "labels" && s.wide,
-                  selected && s.chosen,
-                  pressed && s.pressed,
-                ]}
-                onPress={() => navigate(key)}
-              >
-                <View style={s.iconWrap}>
-                  <Icon name={key} color={selected ? c.ink : c.dim} />
-                  {badge && (
-                    <View style={s.badge}>
-                      <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>
-                        {unpaid.length > 99 ? "99+" : unpaid.length}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-                {nav === "labels" && (
-                  <Text style={[s.navText, selected && s.selectedText]}>
-                    {name}
-                  </Text>
-                )}
-              </Pressable>
-            );
-          })}
-        </Surface>
-        <IconButton
-          label="Найти клиента"
-          large={!compact}
-          name="search"
-          onPress={openSearch}
-        />
-      </View>
     </View>
   );
 }
@@ -1022,64 +1019,12 @@ const s = StyleSheet.create({
   },
   part: { minHeight: 54, paddingVertical: 10 },
   partName: { fontSize: 15, color: c.ink, flexShrink: 1 },
-  vertical: { flexDirection: "column", alignItems: "stretch" },
+  vertical: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    borderRadius: radius.large,
+  },
   pressed: { opacity: 0.58 },
-  floating: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "transparent",
-  },
-  footer: {
-    backgroundColor: c.canvas,
-    paddingTop: 10,
-    flexDirection: "row",
-    gap: 8,
-    alignItems: "center",
-  },
-  nav: { flex: 1, padding: 4, borderRadius: 40, gap: 0 },
-  navItem: {
-    flex: 1,
-    minHeight: 58,
-    paddingVertical: 7,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 32,
-    gap: 4,
-  },
-  wide: { flex: 1.22 },
-  chosen: { backgroundColor: c.selected },
-  navText: {
-    fontSize: type.navigation,
-    fontWeight: "600",
-    letterSpacing: -0.24,
-    color: c.dim,
-    textAlign: "center",
-  },
-  selectedText: { color: c.ink },
-  iconWrap: { width: 68, alignItems: "center" },
-  badge: {
-    position: "absolute",
-    top: -6,
-    left: 39,
-    minWidth: 18,
-    minHeight: 18,
-    paddingHorizontal: 3,
-    backgroundColor: c.negative,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: c.paper,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: {
-    color: c.paper,
-    fontSize: 11,
-    fontWeight: "600",
-    includeFontPadding: false,
-    fontVariant: ["tabular-nums"],
-  },
   row: {
     flexDirection: "row",
     alignItems: "center",

@@ -463,6 +463,11 @@ test("Первый взнос, сверка при потере ответа, с
   });
   const [p] = (await a("detail", args)).plans;
   assert.deepEqual([p.remaining, p.due, p.payments.length], [8000, 2000, 2]);
+  const [row] = (await a("list", { shop })).clients;
+  assert.equal(row.planned, 3000);
+  assert.equal(row.received, 4000);
+  assert.equal(row.accounts[0].remaining, 8000);
+  assert.equal(row.accounts[0].next, args.first);
 });
 
 test("Исправление только владельцем, сверка версии, неизменяемая история и журнал магазина", async (t) => {

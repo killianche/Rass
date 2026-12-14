@@ -1,3 +1,4 @@
+import { daybook } from "../mobile/daybook.mjs";
 import { operations } from "./operations.mjs";
 import { statement } from "../mobile/store.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -200,13 +201,22 @@ export function app(
     );
     const byId = new Map(rows.map((r) => [r.id, []]));
     const debts = all(
-      `SELECT p.id,p.client,p.promised,p.agreed,p.total,p.deposit,p.months,p.first,p.total-p.deposit-coalesce(sum(t.value),0) AS remaining
+      `SELECT p.id,p.client,p.promised,p.agreed,p.total,p.deposit,p.months,p.first,p.created,
+      p.total-p.deposit-coalesce(sum(t.value),0) AS remaining,
+      sum(CASE WHEN coalesce(t.paidOn,substr(t.created,1,10))=? THEN t.value ELSE 0 END) AS receivedToday
       FROM clients c JOIN current_plans p ON p.client=c.id LEFT JOIN current_payments t ON t.plan=p.id
       WHERE c.shop=? GROUP BY p.id`,
+      today,
       shop,
     );
     for (const plan of debts) byId.get(plan.client).push(plan);
-    return rows.map((r) => Object.assign(r, statement(byId.get(r.id), today)));
+    return rows.map((r) =>
+      Object.assign(
+        r,
+        statement(byId.get(r.id), today),
+        daybook(byId.get(r.id), today),
+      ),
+    );
   }
   function remind() {
     for (const { user } of all(

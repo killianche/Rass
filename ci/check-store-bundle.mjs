@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 // Expo uses Hermes on both platforms. Test the actual release output after resolution and tree shaking.
 function check(platform, bytes) {
   for (const value of [
+    ...(platform === "ios" ? ["RNCSegmentedControl", "RNSTabsHost"] : []),
     "Остаток по магазину",
+    "Остаток долга",
+    "Все поступления за день",
+    "Задачи",
+    "Календарь",
+    "Выберите рассрочку",
+    "Быстрый расчёт",
     "Просрочки",
     "30 дней",
     "Проверить оплату",

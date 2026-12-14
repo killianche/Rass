@@ -470,3 +470,161 @@ test("Cal поверх Liquid Glass сохраняет контраст сумм
     readable(disabled.color, disabled.backgroundColor);
   }
 });
+
+test("План дня, оплаченная часть и поступления не смешиваются с просрочкой и авансом", async () => {
+  const { daybook, shopDay } = await import("../mobile/daybook.mjs");
+  const today = "2026-12-13";
+  const loan = {
+    id: 1,
+    first: today,
+    total: 35000,
+    deposit: 5000,
+    months: 6,
+    remaining: 28000,
+    created: today,
+    payments: [
+      { initial: true, value: 5000, created: today },
+      { value: 2000, created: today },
+    ],
+  };
+  const old = {
+    id: 2,
+    first: "2026-11-10",
+    total: 4000,
+    months: 1,
+    remaining: 1000,
+    payments: [{ value: 3000, created: today, paidOn: "2026-12-11" }],
+  };
+  const paid = {
+    id: 3,
+    first: today,
+    total: 1500,
+    months: 1,
+    remaining: 0,
+    payments: [{ value: 1500, created: "2026-12-12" }],
+  };
+  const row = {
+    ...ledger.statement([loan, old, paid], today),
+    ...daybook([loan, old, paid], today),
+  };
+  const day = shopDay([row]);
+  assert.deepEqual(day, {
+    planned: 6500,
+    covered: 3500,
+    left: 3000,
+    received: 7000,
+  });
+  assert.equal(row.late, 1000);
+  assert.equal(row.accounts.length, 3);
+  assert.equal(row.accounts.find((p) => p.id === 3).remaining, 0);
+  assert.equal(shopDay([{ today: 10 }]), null);
+  assert.deepEqual(shopDay([]), {
+    planned: 0,
+    covered: 0,
+    left: 0,
+    received: 0,
+  });
+});
+
+test("Рассрочки выбираются отдельно по номеру, имени, товару и состоянию", async () => {
+  const { agreements, daybook } = await import("../mobile/daybook.mjs");
+  const today = "2026-12-13";
+  const people = [
+    {
+      id: 11,
+      name: "Пётр Орлов",
+      phone: "79000000000",
+      ...daybook(
+        [
+          {
+            id: 101,
+            first: "2026-11-12",
+            months: 2,
+            total: 12000,
+            remaining: 6000,
+            product: "Ноутбук",
+          },
+          { id: 102, first: today, months: 1, total: 12000, remaining: 0 },
+          {
+            id: 105,
+            first: "2027-02-18",
+            months: 3,
+            total: 3000,
+            remaining: 3000,
+          },
+        ],
+        today,
+      ),
+    },
+  ];
+  const ids = (q, f) => agreements(people, q, f).map((x) => x.plan.id);
+  assert.deepEqual(ids("№ 102", "all"), [102]);
+  assert.deepEqual(ids("орлов петр", "late"), [101]);
+  assert.deepEqual(ids("ноут", "open"), [101]);
+  assert.deepEqual(ids("", "closed"), [102]);
+  assert.deepEqual(ids("", "open"), [101, 105]);
+});
+
+test("Задачи группируют обещания одного клиента и сохраняют номера рассрочек", async () => {
+  const { groupedPromises } = await import("../mobile/daybook.mjs");
+  const rows = [
+    {
+      id: 12,
+      name: "Тест",
+      late: 9000,
+      events: [
+        {
+          days: -2,
+          date: "2026-12-11",
+          value: 3000,
+          plan: 1,
+          promise: "2026-12-14",
+        },
+        {
+          days: -5,
+          date: "2026-12-08",
+          value: 4000,
+          plan: 2,
+          promise: "2026-12-13",
+        },
+        { days: -3, date: "2026-12-10", value: 2000, plan: 3 },
+      ],
+    },
+  ];
+  const items = groupedPromises(rows);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].value, 7000);
+  assert.deepEqual(
+    items[0].parts.map((p) => p.plan),
+    [2, 1],
+  );
+  assert.equal(items[0].promise, "2026-12-13");
+  assert.equal(groupedPromises(rows, "2026-12-13")[0].value, 4000);
+  assert.deepEqual(groupedPromises(rows, "2026-12-12"), []);
+  assert.equal(rows[0].late, 9000);
+});
+
+test("Быстрый расчёт из PDF сравнивает сроки, сохраняет рубли и не создаёт запись", async () => {
+  const { quote } = await import("../mobile/daybook.mjs");
+  assert.deepEqual(quote("35 000", "5000", "6"), {
+    months: 6,
+    remaining: 30000,
+    low: 5000,
+    high: 5000,
+  });
+  assert.deepEqual(quote("100", "0", "3"), {
+    months: 3,
+    remaining: 100,
+    low: 33,
+    high: 34,
+  });
+  for (const args of [
+    ["0", "", "6"],
+    ["300", "300", "6"],
+    ["300", "-10", "6"],
+    ["300", "", "121"],
+    ["3", "0", "6"],
+    ["300", "", "0"],
+  ])
+    assert.equal(quote(...args), null);
+});

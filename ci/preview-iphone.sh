@@ -15,7 +15,9 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$RUNNER_TEMP/DD/Build/Products/Release-iphonesimulator/Rass.app"
 for scale in large accessibility-extra-large; do
   xcrun simctl ui "$device" content_size "$scale"
-  xcrun simctl launch --terminate-running-process "$device" app.rass.mobile
-  sleep 12
-  xcrun simctl io "$device" screenshot "previews/Rass-iPhone-$scale.png"
+  for screen in home late calendar clients plans; do
+    xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassScreen "$screen"
+    sleep 10
+    xcrun simctl io "$device" screenshot "previews/Rass-iPhone-$scale-$screen.png"
+  done
 done

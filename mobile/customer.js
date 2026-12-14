@@ -348,7 +348,13 @@ export function Customer({
   const [id, choose] = useState(focus?.plan),
     [tab, show] = useState(focus?.tab ?? 0),
     [receipt, viewReceipt] = useState(null),
-    [pay, open] = useState(null);
+    [pay, open] = useState(() =>
+      onPay && focus?.payment
+        ? d.plans.find(
+            (item) => item.id === focus.plan && item.remaining > 0,
+          ) || null
+        : null,
+    );
   const { width, fontScale } = useWindowDimensions();
   const { stack } = layoutFor(width, fontScale);
   const narrow = width < 385,
