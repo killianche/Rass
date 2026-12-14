@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Secure from "expo-secure-store";
-import { Store } from "./store";
+import { Store } from "./store-screen";
 import { Demo } from "./store-demo";
 import { Access } from "./access-screen";
 import { destination } from "./access.mjs";

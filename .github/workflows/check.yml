@@ -31,6 +31,7 @@ jobs:
       - run: cd design/reference/v1 && sha256sum --check SHA256SUMS
       - run: npm ci --prefix mobile
       - run: cd mobile && npx expo install --check && npx expo export --platform ios --platform android
+      - run: node ci/check-store-bundle.mjs
   apk:
     needs: check
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -55,6 +56,8 @@ jobs:
       - name: Build app for ARM64 devices
         working-directory: mobile/android
         run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+      - name: Verify the packaged store screens
+        run: unzip -p mobile/android/app/build/outputs/apk/release/*.apk assets/index.android.bundle | node ci/check-store-bundle.mjs apk
       - uses: actions/upload-artifact@v4
         with:
           name: Rass-Android-${{ inputs.connected && 'test' || 'demo' }}-${{ github.run_number }}

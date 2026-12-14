@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Store } from "./store";
+import { Store } from "./store-screen";
 import { demoPlan, applyPayment, createDemo } from "./schedule.mjs";
 import { statement } from "./store.mjs";
 const shop = { name: "Орбита", role: "edit", verified: true, id: 1 };
