@@ -321,3 +321,24 @@ test("Владелец меняет права сотрудника, наблю�
   await a("remove", { shop, id: u.id });
   await assert.rejects(e("detail", args));
 });
+test("Календарь магазина содержит только свои номера и остатки взносов, в том числе после оплаты", async (t) => {
+  const { a, shop, second, other, args } = await storeFixture(t);
+  const { id } = await a("plan", args);
+  await a("plan", { ...args, shop: second, client: other, request: "other" });
+  const list = await a("list", { shop });
+  assert.equal(list.businessDay, args.first);
+  const current = (response) =>
+    response.clients[0].events
+      .filter((e) => e.days === 0)
+      .map((e) => [e.plan, e.value]);
+  assert.deepEqual(current(list), [[id, 4000]]);
+  await a("pay", {
+    shop,
+    client: args.client,
+    plan: id,
+    value: 1000,
+    expected: 12000,
+    request: "partial",
+  });
+  assert.deepEqual(current(await a("list", { shop })), [[id, 3000]]);
+});

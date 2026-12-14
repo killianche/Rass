@@ -222,6 +222,7 @@ function Receipt({ p, name, onClose, onPay }) {
 }
 export function Customer({
   detail: d,
+  focus,
   onBack,
   onPay,
   onAdd,
@@ -230,7 +231,7 @@ export function Customer({
   message,
   onRefresh,
 }) {
-  const [id, choose] = useState(null),
+  const [id, choose] = useState(focus?.plan),
     [tab, show] = useState(0),
     [pay, open] = useState(null);
   const narrow = useWindowDimensions().width < 385,
@@ -240,6 +241,8 @@ export function Customer({
     d.plans.find((x) => x.id === id) ||
     d.plans.find((x) => x.remaining) ||
     d.plans[0];
+  const later =
+    focus?.plan === p.id && p.next && focus.date > p.next && focus.days >= 0;
   const scroll = useRef(null);
   useEffect(() => {
     if (!BackHandler?.addEventListener) return;
@@ -378,6 +381,12 @@ export function Customer({
               </T>
             </View>
           </View>
+          {later && (
+            <T color={c.dim} size={14}>
+              Взнос на {date(focus.date)} — {fmt(focus.value)}. Сначала
+              погашаются более ранние взносы этой рассрочки.
+            </T>
+          )}
           {!!message && (
             <>
               <T color={c.negative}>{message}</T>

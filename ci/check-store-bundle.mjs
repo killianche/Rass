@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 function check(platform, bytes) {
   for (const value of [
     "Остаток по магазину",
+    "Просрочки",
+    "30 дней",
     "Проверить оплату",
     "checkPayment",
     process.env.EXPO_PUBLIC_DEMO === "1" ? "Сбросить демо" : "Войти",

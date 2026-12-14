@@ -10,14 +10,21 @@ function seed() {
     ["Лейла Саидова", createDemo(1043, 12000, 4, "13.12.2026")],
     ["Ильяс Умаров", demoPlan(true)],
     ["Амина Озова", createDemo(1045, 12500, 5, "13.12.2026")],
-    ["Аслан Беков", createDemo(1046, 9000, 3, "22.12.2026")],
+    ["Аслан Беков", createDemo(1046, 9000, 3, "14.12.2026")],
     ["Саид Алиев", createDemo(1047, 36000, 4, "25.12.2026")],
+    ["Зара Макиева", createDemo(1048, 14400, 4, "14.12.2026")],
+    ["Муса Оздоев", createDemo(1049, 18000, 4, "10.12.2026")],
+    ["Алина Алиева", createDemo(1050, 14000, 4, "01.12.2026")],
   ].map(([name, plan], i) => ({
     name,
     id: i + 1,
     phone: "7900000000" + i,
     passport: "000000000" + i,
-    plans: [{ ...plan, id: 1042 + i }],
+    plans: [
+      { ...plan, id: 1042 + i },
+      ...(i === 1 ? [createDemo(1051, 6000, 3, "13.12.2026")] : []),
+      ...(i === 8 ? [createDemo(1052, 9000, 2, "07.12.2026")] : []),
+    ],
     other: i
       ? []
       : [
@@ -60,6 +67,7 @@ export function Demo() {
               p.id === args.plan ? applyPayment(p, args.value) : p,
             );
       setRows(rows.map((r) => (r.id === id ? { ...r, plans } : r)));
+      if (op === "plan") return { id: plans[0].id };
     }
   }
   return (
@@ -68,6 +76,7 @@ export function Demo() {
       shop={shop}
       data={{
         clientId: id,
+        businessDay: today,
         detail,
         clients: rows.map((r) => ({ ...r, ...statement(r.plans, today) })),
       }}

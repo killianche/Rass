@@ -68,10 +68,24 @@ export function statement(plans, today) {
     now = 0,
     late = 0,
     remaining = 0;
+  const events = [];
+  const start = Date.parse(today);
   for (const p of plans) {
+    if (!p.remaining) continue;
+    let missed;
     remaining += p.remaining;
     for (const row of schedule(p)) {
-      if (row.date < today) late += row.value;
+      const days = (Date.parse(row.date) - start) / 86400000;
+      if (days < 0) {
+        late += row.value;
+        if (!missed) {
+          missed = { plan: p.id, date: row.date, days, value: 0 };
+          events.push(missed);
+        }
+        missed.value += row.value;
+      } else if (days < 30) {
+        events.push({ plan: p.id, date: row.date, days, value: row.value });
+      }
       if (row.date === today) now += row.value;
       if (!next || row.date < next) {
         next = row.date;
@@ -80,7 +94,61 @@ export function statement(plans, today) {
       if (row.date === next) due += row.value;
     }
   }
-  return { next, due, today: now, late, remaining, count: plans.length };
+  return {
+    next,
+    due,
+    today: now,
+    late,
+    remaining,
+    count: plans.length,
+    events,
+  };
+}
+
+// Keep the plan ids so a grouped sum can never be submitted as one payment.
+export function agenda(rows, period) {
+  const items = [];
+  let total = 0;
+  for (const person of rows) {
+    const dates = new Map();
+    for (const part of person.events) {
+      if (part.days < 0 || part.days >= period) continue;
+      const { date, days } = part;
+      if (!dates.has(date))
+        dates.set(date, { person, date, days, value: 0, parts: [] });
+      const item = dates.get(date);
+      item.parts.push(part);
+      item.value += part.value;
+      total += part.value;
+    }
+    items.push(...dates.values());
+  }
+  items.sort(
+    (a, b) =>
+      a.days - b.days || a.person.name.localeCompare(b.person.name, "ru"),
+  );
+  return { items, total };
+}
+
+export function arrears(rows, byValue = false) {
+  return rows
+    .filter((r) => r.late > 0)
+    .map((person) => {
+      const parts = person.events
+        .filter((e) => e.days < 0)
+        .sort((a, b) => a.days - b.days);
+      return {
+        person,
+        value: person.late,
+        date: parts[0].date,
+        days: -parts[0].days,
+        parts,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (byValue && b.value - a.value) || b.days - a.days || b.value - a.value,
+    );
 }
 
 export function displayPhone(phone) {

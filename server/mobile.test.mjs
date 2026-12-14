@@ -162,3 +162,71 @@ test("Сборка с сервером требует адрес HTTPS API бе�
     "https://test.example.com/api",
   );
 });
+
+import * as ledger from "../mobile/store.mjs";
+const day = "2026-12-29";
+function customer(id, plans) {
+  return { id, name: "Клиент " + id, ...ledger.statement(plans, day) };
+}
+function single(id, first, remaining = 100) {
+  return { id, first, remaining, months: 1, total: 100 };
+}
+test("Периоды 1, 7 и 30 дней включают сегодня. Два взноса в один день раскрываются по номерам", () => {
+  const one = customer(1, [
+    single(10, day),
+    single(11, day, 40),
+    single(12, "2027-01-04"),
+    single(13, "2027-01-05"),
+    single(14, "2027-01-27"),
+    single(15, "2027-01-28"),
+    single(16, day, 0),
+  ]);
+  const two = customer(2, [single(20, "2026-12-30")]);
+  assert.ok(one.events);
+  const week = ledger.agenda([two, one], 7);
+  assert.equal(week.total, 340);
+  assert.deepEqual(
+    week.items.map((x) => [x.date, x.value]),
+    [
+      [day, 140],
+      ["2026-12-30", 100],
+      ["2027-01-04", 100],
+    ],
+  );
+  assert.deepEqual(
+    week.items[0].parts.map((p) => p.plan),
+    [10, 11],
+  );
+  assert.equal(ledger.agenda([two, one], 1).total, 140);
+  assert.equal(ledger.agenda([two, one], 30).total, 540);
+  assert.equal(ledger.agenda([], 7).total, 0);
+});
+test("Просрочки объединяются по человеку, не скрывая будущих взносов. Частичная оплата и закрытие", () => {
+  const plan = {
+    id: 11,
+    first: "2026-10-30",
+    months: 3,
+    total: 300,
+    remaining: 250,
+    payments: [],
+  };
+  const a = customer(1, [plan, single(12, "2026-12-01"), single(13, day)]);
+  const b = customer(2, [
+    { ...single(20, "2026-12-28"), total: 400, remaining: 400 },
+  ]);
+  assert.ok(a.events);
+  const late = ledger.arrears([b, a]);
+  assert.deepEqual(
+    late.map((x) => [x.person.id, x.value, x.days, x.parts.length]),
+    [
+      [1, 250, 60, 2],
+      [2, 400, 1, 1],
+    ],
+  );
+  assert.equal(ledger.arrears([b, a], true)[0].person.id, 2);
+  assert.equal(ledger.agenda([a], 7).total, 200);
+  assert.equal(ledger.agenda([a], 1).total, 100);
+  const paid = customer(1, [applyPayment(plan, 150)]);
+  assert.deepEqual(ledger.arrears([paid]), []);
+  assert.equal(ledger.agenda([paid], 7).total, 100);
+});

@@ -72,6 +72,7 @@ export function Store({
   error,
   demo = false,
 }) {
+  const [focus, setFocus] = useState(null);
   const [page, setPage] = useState("home"),
     [form, setForm] = useState({}),
     [problem, report] = useState(""),
@@ -94,6 +95,10 @@ export function Store({
     hold(false);
     view.current?.scrollTo({ y: 0, animated: false });
   }
+  function closeClient() {
+    setFocus(null);
+    onBack();
+  }
   function back() {
     if (blocked || uncertain) return true;
     if (["add", "found"].includes(page))
@@ -101,7 +106,7 @@ export function Store({
     else if (["member", "code"].includes(page)) go("team");
     else if (page === "remove") go("member", form);
     else if (page !== "home") go("home");
-    else if (d) onBack();
+    else if (d) closeClient();
     else return false;
     return true;
   }
@@ -185,6 +190,8 @@ export function Store({
       >
         <StoreHome
           rows={data.clients}
+          businessDay={data.businessDay}
+          active={main}
           shop={shop}
           busy={main && blocked}
           error={main ? note : ""}
@@ -192,8 +199,16 @@ export function Store({
           onMenu={() => (demo ? go("demo") : onMenu())}
           onTeam={() => go("team")}
           onRefresh={() => run(() => perform("refresh"))}
-          onOpen={(client) => run(() => perform("open", { client }))}
-          onAdd={() => go("lookup")}
+          onOpen={(client, part) =>
+            run(async () => {
+              setFocus(part || null);
+              await perform("open", { client });
+            })
+          }
+          onAdd={() => {
+            setFocus(null);
+            go("lookup");
+          }}
         />
       </View>
       {page === "home" && !!d?.plans.length && (
@@ -201,7 +216,8 @@ export function Store({
           <Customer
             key={data.clientId}
             detail={d}
-            onBack={onBack}
+            focus={focus}
+            onBack={closeClient}
             onMenu={demo ? () => go("demo") : onMenu}
             onAdd={write ? newPlan : undefined}
             onInvite={write && d.canInvite ? invite : undefined}
@@ -420,10 +436,14 @@ export function Store({
                     uncertain ? "Проверить запись" : "Создать рассрочку",
                     async () => {
                       if (plan.error) throw Error(plan.error);
-                      await perform(uncertain ? "checkPlan" : "plan", {
-                        ...plan.args,
-                        request: form.request,
-                      });
+                      const saved = await perform(
+                        uncertain ? "checkPlan" : "plan",
+                        {
+                          ...plan.args,
+                          request: form.request,
+                        },
+                      );
+                      setFocus(saved?.id ? { plan: saved.id } : null);
                       go("home");
                     },
                   )}

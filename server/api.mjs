@@ -1,3 +1,4 @@
+import { statement } from "../mobile/store.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import {
@@ -145,51 +146,21 @@ export function app(
       };
     });
   }
-  function clients(shop) {
-    const today = day();
+  function clients(shop, today) {
     const rows = all(
       `SELECT c.id,a.name,a.phone FROM clients c JOIN persons a ON c.person=a.id
         WHERE c.shop=? ORDER BY c.id DESC`,
       shop,
     );
-    const byId = new Map(
-      rows.map((row) => [
-        row.id,
-        Object.assign(row, {
-          remaining: 0,
-          next: null,
-          due: 0,
-          today: 0,
-          late: 0,
-          count: 0,
-        }),
-      ]),
-    );
+    const byId = new Map(rows.map((r) => [r.id, []]));
     const debts = all(
-      `SELECT p.client,p.total,p.months,p.first,coalesce(sum(t.value),0) paid
+      `SELECT p.id,p.client,p.total,p.months,p.first,p.total-coalesce(sum(t.value),0) AS remaining
       FROM clients c JOIN plans p ON p.client=c.id LEFT JOIN payments t ON t.plan=p.id
       WHERE c.shop=? GROUP BY p.id`,
       shop,
     );
-    for (const plan of debts) {
-      const row = byId.get(plan.client);
-      row.count++;
-      if (plan.total === plan.paid) continue;
-      const b = balance(plan, plan.paid, today);
-      row.remaining += b.remaining;
-      row.late += b.late;
-      if (b.next && (!row.next || b.next < row.next)) {
-        row.next = b.next;
-        row.due = 0;
-      }
-      if (b.next === row.next) row.due += b.due;
-      if (b.next === today) row.today += b.due;
-      else if (b.late && b.remaining > b.late) {
-        const afterLate = balance(plan, plan.paid + b.late, today);
-        if (afterLate.next === today) row.today += afterLate.due;
-      }
-    }
-    return rows;
+    for (const plan of debts) byId.get(plan.client).push(plan);
+    return rows.map((r) => Object.assign(r, statement(byId.get(r.id), today)));
   }
   function remind() {
     for (const { user } of all(
@@ -353,9 +324,11 @@ export function app(
       uid,
     )?.role;
     check(role);
-    if (op === "list")
+    if (op === "list") {
+      const businessDay = day();
       return {
-        clients: clients(shop),
+        businessDay,
+        clients: clients(shop, businessDay),
         team:
           role === "owner"
             ? all(
@@ -364,6 +337,7 @@ export function app(
               )
             : [],
       };
+    }
     if (op === "role") {
       check(role === "owner" && ["edit", "read"].includes(b.role));
       check(
