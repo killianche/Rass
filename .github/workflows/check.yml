@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      - run: python3 tools/skills.py --guides-only
       - run: node ci/endpoint.mjs
       - run: node --test server/test.mjs server/mobile.test.mjs
       - run: cd design/reference/v1 && sha256sum --check SHA256SUMS

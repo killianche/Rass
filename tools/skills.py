@@ -8,6 +8,28 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 BASE = Path(__file__).resolve().parents[1]
+GLASS_SHA256 = "bf9588d9d1ced5cff1f37f3378e42d8165dcaae7c223c8bea51870b2d23557cf"
+
+
+def verify_guides():
+    def read(name):
+        path = BASE / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing project instructions: {name}")
+        return path.read_text(encoding="utf-8")
+
+    rules = read("AGENTS.md")
+    heading = "## Обязательно для всех агентов Rass"
+    mandatory = rules.partition(heading)[2].split("\n## ", 1)[0]
+    for name in ("LIQUID-GLASS.md", "IOS-INTERACTIONS.md"):
+        if f"]({name})" not in mandatory:
+            raise ValueError(f"AGENTS.md: restore the mandatory link to {name}")
+        content = read(name)
+        if not content.strip():
+            raise ValueError(f"Empty project instructions: {name}")
+        if name == "LIQUID-GLASS.md" and hashlib.sha256(content.encode()).hexdigest() != GLASS_SHA256:
+            raise ValueError("LIQUID-GLASS.md changed. Review the diff before updating GLASS_SHA256.")
+    print(mandatory.strip())
 
 
 def verify(folder, item):
@@ -49,9 +71,14 @@ def restore(folder, item):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--install", action="store_true", help="restore missing directories")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--install", action="store_true", help="restore missing directories")
+    mode.add_argument("--guides-only", action="store_true", help="check project instructions without installed skills")
     cli.add_argument("--root", type=Path, default=BASE / ".agents/skills")
     args = cli.parse_args()
+    verify_guides()
+    if args.guides_only:
+        return
     items = json.loads(Path(__file__).with_name("skills.lock.json").read_text())
     if args.install:
         args.root.mkdir(parents=True, exist_ok=True)
