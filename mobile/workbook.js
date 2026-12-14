@@ -1,8 +1,9 @@
+import { Text } from "./store-type";
 import React from "react";
-import { Linking, Text, View, StyleSheet } from "react-native";
+import { Linking, View, StyleSheet } from "react-native";
 import { Tap } from "./store-home";
 import { money, displayPhone, parseDay } from "./store.mjs";
-import { palette as c, type } from "./design";
+import { palette as c, radius, type } from "./design";
 
 export const requestId = () => Date.now() + "-" + Math.random();
 export const localDay = (iso) =>
@@ -326,7 +327,12 @@ export function Workbook({
   return null;
 }
 const s = StyleSheet.create({
-  card: { padding: 18, gap: 8, borderRadius: 20, backgroundColor: c.canvas },
+  card: {
+    padding: 16,
+    gap: 8,
+    borderRadius: radius.card,
+    backgroundColor: c.secondary,
+  },
   strong: { fontWeight: "600", fontSize: type.body, color: c.ink },
   caption: { fontSize: type.label, color: c.dim },
   description: { fontSize: type.body, color: c.ink },

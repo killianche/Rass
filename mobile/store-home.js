@@ -1,13 +1,10 @@
+import { Text, TextInput } from "./store-type";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   View,
-  Text,
-  TextInput,
   Pressable,
-  ImageBackground,
   FlatList,
   ScrollView,
-  StatusBar,
   StyleSheet,
   useWindowDimensions,
   Keyboard,
@@ -17,8 +14,23 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { amountSize, layoutFor } from "./metrics.mjs";
-import { Icon, IconButton, Surface, nativeGlass } from "./store-controls";
-import { palette as c, space, type } from "./design";
+import {
+  StatusEdge,
+  Icon,
+  IconButton,
+  Surface,
+  nativeGlass,
+} from "./store-controls";
+import {
+  palette as c,
+  avatarFill,
+  actionColors,
+  outline,
+  segment,
+  radius,
+  space,
+  type,
+} from "./design";
 import {
   money,
   date,
@@ -39,6 +51,8 @@ export function Tap({
   label,
   selected,
 }) {
+  const primary = kind === "dark" || kind === "add";
+  const button = primary || kind === "soft";
   if (kind === "glass")
     return (
       <Pressable
@@ -48,11 +62,11 @@ export function Tap({
         accessibilityState={{ disabled }}
         onPress={onPress}
       >
-        <Surface interactive dark style={[s.tap, s.glass]}>
+        <Surface interactive style={[s.tap, s.glass]}>
           <Text
             style={[
               s.button,
-              { color: disabled ? "#c4c5c8" : c.paper, fontSize: type.label },
+              { color: disabled ? c.dim : c.ink, fontSize: type.label },
             ]}
           >
             {children}
@@ -71,17 +85,22 @@ export function Tap({
         s.tap,
         s[kind],
         selected && s.active,
-        (pressed || disabled) && { opacity: 0.55 },
+        button
+          ? {
+              backgroundColor: actionColors(primary, pressed, disabled)
+                .backgroundColor,
+            }
+          : (pressed || disabled) && s.pressed,
       ]}
     >
       <Text
         style={[
           s.button,
-          ["dark", "add"].includes(kind) && { color: "white" },
+          button && { color: actionColors(primary, false, disabled).color },
           ["add", "tab", "clear"].includes(kind) && {
             fontSize: type.label,
           },
-          kind === "tab" && selected && { color: c.accent },
+          kind === "tab" && selected && { color: c.ink },
           kind === "tab" && !selected && { color: c.dim },
         ]}
       >
@@ -127,7 +146,7 @@ function Person({ item: x, onPress, compact, stacked, disabled, format }) {
       onPress={onPress}
     >
       {!compact && (
-        <View style={s.avatar}>
+        <View style={[s.avatar, { backgroundColor: avatarFill(x.id) }]}>
           <Text style={s.initials}>{initials}</Text>
         </View>
       )}
@@ -256,7 +275,7 @@ function DueRow({
         onPress={() => (multiple ? expand() : onOpen(person.id, parts[0]))}
       >
         {!compact && (
-          <View style={s.avatar}>
+          <View style={[s.avatar, { backgroundColor: avatarFill(person.id) }]}>
             <Text style={s.initials}>{initials}</Text>
           </View>
         )}
@@ -349,6 +368,7 @@ export function StoreHome({
   const safe = useSafeAreaInsets(),
     { width, fontScale } = useWindowDimensions();
   const { compact, stack: stacked, nav } = layoutFor(width, fontScale);
+  const [focused, setFocused] = useState(false);
   const [masked, mask] = useState(false);
   const [footerHeight, measureFooter] = useState(0);
   // Only the native glass bar overlays content. Reserve its actual height for the last row.
@@ -472,15 +492,16 @@ export function StoreHome({
       ? "Не удалось загрузить график магазина."
       : "");
   const hero = (
-    <ImageBackground
+    <View
       onLayout={(e) => {
-        heroHeight.current = e.nativeEvent.layout.height - space.sheet;
+        heroHeight.current = Math.max(
+          0,
+          e.nativeEvent.layout.height - safe.top,
+        );
       }}
-      resizeMode="stretch"
-      source={require("./assets/metal.jpg")}
       style={{
-        paddingTop: 3,
-        paddingBottom: space.sheet + (compact ? 14 : 21),
+        paddingTop: safe.top + 8,
+        paddingBottom: compact ? 8 : 12,
         paddingHorizontal: edge,
       }}
     >
@@ -529,7 +550,7 @@ export function StoreHome({
         </Text>
         <Text style={s.caption}>{caption}</Text>
       </View>
-    </ImageBackground>
+    </View>
   );
   function change(v) {
     search(v);
@@ -565,7 +586,12 @@ export function StoreHome({
         </Text>
       ) : null}
       <View
-        style={[s.row, s.search, stacked && query.length > 0 && s.vertical]}
+        style={[
+          s.row,
+          s.search,
+          focused && { borderColor: c.ink },
+          stacked && query.length > 0 && s.vertical,
+        ]}
       >
         <TextInput
           ref={searchField}
@@ -576,12 +602,14 @@ export function StoreHome({
           returnKeyType="search"
           style={s.input}
           value={query}
-          onFocus={() =>
+          onBlur={() => setFocused(false)}
+          onFocus={() => {
+            setFocused(true);
             list.current?.scrollToOffset({
               offset: heroHeight.current,
               animated: true,
-            })
-          }
+            });
+          }}
           onChangeText={(v) => change(v)}
         />
         {query.length > 0 && (
@@ -638,8 +666,6 @@ export function StoreHome({
       : x.person.id + "-" + x.date + (follow ? "-" + x.parts[0].plan : "");
   return (
     <View style={s.root}>
-      <StatusBar barStyle="light-content" />
-      <View style={{ height: safe.top, backgroundColor: "#090a0c" }} />
       <FlatList
         key={screen}
         style={s.flex}
@@ -649,7 +675,8 @@ export function StoreHome({
         contentContainerStyle={
           nativeGlass ? { paddingBottom: inset } : undefined
         }
-        scrollIndicatorInsets={nativeGlass ? { bottom: inset } : undefined}
+        scrollIndicatorInsets={{ top: safe.top, bottom: inset }}
+        contentInsetAdjustmentBehavior="never"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -664,7 +691,7 @@ export function StoreHome({
                 s.sheet,
                 {
                   paddingHorizontal: edge,
-                  paddingTop: compact ? 16 : 22,
+                  paddingTop: compact ? 8 : 12,
                   paddingBottom: late ? 10 : 4,
                 },
               ]}
@@ -702,7 +729,7 @@ export function StoreHome({
                         style={({ pressed }) => [
                           s.calendar,
                           {
-                            backgroundColor: chosen ? c.accent : c.secondary,
+                            backgroundColor: chosen ? c.primary : c.secondary,
                             opacity: pressed ? 0.65 : 1,
                           },
                         ]}
@@ -873,6 +900,7 @@ export function StoreHome({
           );
         }}
       />
+      <StatusEdge />
       <View
         onLayout={
           nativeGlass
@@ -910,7 +938,7 @@ export function StoreHome({
                 onPress={() => navigate(key)}
               >
                 <View style={s.iconWrap}>
-                  <Icon name={key} color={selected ? c.accent : c.ink} />
+                  <Icon name={key} color={selected ? c.ink : c.dim} />
                   {badge && (
                     <View style={s.badge}>
                       <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>
@@ -930,7 +958,6 @@ export function StoreHome({
         </Surface>
         <IconButton
           label="Найти клиента"
-          dark={false}
           large={!compact}
           name="search"
           onPress={openSearch}
@@ -941,17 +968,27 @@ export function StoreHome({
 }
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.canvas },
-  card: { backgroundColor: c.paper, paddingHorizontal: 14, overflow: "hidden" },
-  first: { borderTopLeftRadius: 24, borderTopRightRadius: 24 },
-  last: { borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
+  card: {
+    backgroundColor: c.secondary,
+    paddingHorizontal: 16,
+    overflow: "hidden",
+  },
+  first: {
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+  },
+  last: {
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
+  },
   full: { maxWidth: "100%" },
   flex: { flex: 1 },
-  summary: { paddingTop: 22, paddingBottom: 9, gap: 6, alignItems: "center" },
+  summary: { paddingTop: 24, paddingBottom: 8, gap: 8, alignItems: "center" },
   boundary: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
   },
-  payment: { paddingVertical: 19, minHeight: 82, gap: 13 },
+  payment: { paddingVertical: 16, minHeight: 80, gap: 12 },
   identity: { gap: 6, maxWidth: "100%" },
   end: { alignItems: "flex-end", maxWidth: "49%" },
   link: { fontWeight: "600", color: c.accent },
@@ -963,7 +1000,7 @@ const s = StyleSheet.create({
     letterSpacing: -0.6,
   },
   day: {
-    paddingTop: 27,
+    paddingTop: 24,
     paddingBottom: 12,
     flexDirection: "row",
     flexWrap: "wrap",
@@ -971,7 +1008,7 @@ const s = StyleSheet.create({
     alignItems: "baseline",
   },
   dayTitle: {
-    fontWeight: "700",
+    fontWeight: "600",
     fontSize: type.title,
     color: c.ink,
     letterSpacing: -0.75,
@@ -979,9 +1016,9 @@ const s = StyleSheet.create({
   date: { color: c.dim, fontSize: 15, letterSpacing: -0.25 },
   parts: {
     paddingHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: radius.card,
     marginBottom: 16,
-    backgroundColor: c.secondary,
+    backgroundColor: c.paper,
   },
   part: { minHeight: 54, paddingVertical: 10 },
   partName: { fontSize: 15, color: c.ink, flexShrink: 1 },
@@ -1017,10 +1054,10 @@ const s = StyleSheet.create({
     fontSize: type.navigation,
     fontWeight: "600",
     letterSpacing: -0.24,
-    color: c.ink,
+    color: c.dim,
     textAlign: "center",
   },
-  selectedText: { color: c.accent },
+  selectedText: { color: c.ink },
   iconWrap: { width: 68, alignItems: "center" },
   badge: {
     position: "absolute",
@@ -1039,7 +1076,7 @@ const s = StyleSheet.create({
   badgeText: {
     color: c.paper,
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "600",
     includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
@@ -1062,17 +1099,17 @@ const s = StyleSheet.create({
   button: {
     fontSize: type.button,
     fontWeight: "600",
-    letterSpacing: -0.35,
+
     textAlign: "center",
     color: c.ink,
   },
   glass: { paddingHorizontal: 12 },
-  dark: { minHeight: space.action, backgroundColor: c.accent },
-  add: { backgroundColor: c.accent, paddingHorizontal: 18 },
-  soft: { backgroundColor: c.secondary, minHeight: 54 },
+  dark: { minHeight: space.action, borderRadius: radius.control },
+  add: { borderRadius: radius.control, paddingHorizontal: 16 },
+  soft: { ...outline, minHeight: space.action },
   clear: { paddingHorizontal: 8 },
   shop: {
-    color: "white",
+    color: c.ink,
     fontWeight: "600",
     fontSize: type.bar,
     textAlign: "center",
@@ -1081,35 +1118,30 @@ const s = StyleSheet.create({
     flexShrink: 1,
   },
   caption: {
-    color: "#d1d2d8",
+    color: c.dim,
     textAlign: "center",
     fontSize: type.label,
-    letterSpacing: -0.25,
   },
   total: {
-    color: "white",
+    color: c.ink,
     fontWeight: "600",
     letterSpacing: -1.8,
     textAlign: "center",
     fontVariant: ["tabular-nums"],
   },
   sheet: {
-    marginTop: -space.sheet,
     backgroundColor: c.canvas,
-    borderTopLeftRadius: space.sheet,
-    borderTopRightRadius: space.sheet,
     overflow: "hidden",
   },
   title: {
     fontSize: 25,
     color: c.ink,
-    fontWeight: "700",
+    fontWeight: "600",
     letterSpacing: -0.85,
   },
   counter: { fontSize: 18, color: c.dim, fontWeight: "500" },
   search: {
-    borderRadius: 17,
-    backgroundColor: c.secondary,
+    ...outline,
     paddingHorizontal: 15,
     minHeight: 53,
   },
@@ -1128,18 +1160,18 @@ const s = StyleSheet.create({
     justifyContent: "center",
     padding: 8,
     gap: 3,
-    borderRadius: 18,
+    borderRadius: radius.control,
     minWidth: space.touch,
     minHeight: space.touch,
   },
   filters: {
-    padding: 4,
-    borderRadius: 32,
-    backgroundColor: "#e7e9ee",
+    padding: 6,
+    borderRadius: 36,
+    backgroundColor: c.soft,
     gap: 1,
   },
   tab: { flexGrow: 1, flexBasis: 0, paddingHorizontal: 3 },
-  active: { backgroundColor: "white", boxShadow: "0 1px 5px #11121618" },
+  active: segment,
   person: {
     paddingVertical: 20,
     borderBottomWidth: 1,
@@ -1148,7 +1180,7 @@ const s = StyleSheet.create({
   },
   name: {
     fontSize: type.body,
-    letterSpacing: -0.45,
+
     color: c.ink,
     fontWeight: "600",
     flexShrink: 1,
@@ -1162,15 +1194,14 @@ const s = StyleSheet.create({
     maxWidth: "56%",
   },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: c.secondary,
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
     justifyContent: "center",
     alignItems: "center",
   },
-  initials: { color: c.ink, fontWeight: "600", fontSize: 15 },
-  sub: { fontSize: type.caption, letterSpacing: -0.18, color: c.dim },
+  initials: { color: c.ink, fontWeight: "600", fontSize: 13 },
+  sub: { fontSize: type.caption, color: c.dim },
   red: { color: c.negative },
   info: { color: c.dim, fontSize: type.label, lineHeight: 21 },
   empty: { gap: 13, alignItems: "center", paddingVertical: 38 },

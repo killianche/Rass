@@ -1,5 +1,14 @@
 import React from "react";
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { BlurView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  StatusBar,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 import {
   GlassView,
@@ -13,6 +22,31 @@ export const nativeGlass =
   Platform.OS === "ios" &&
   isGlassEffectAPIAvailable() &&
   isLiquidGlassAvailable();
+
+// The scroll view owns its top padding. This overlay consumes no layout space.
+export function StatusEdge() {
+  const { top } = useSafeAreaInsets();
+  const style = [s.edge, { height: top }];
+  return (
+    <>
+      <StatusBar barStyle="dark-content" />
+      {top > 0 &&
+        (Platform.OS === "ios" ? (
+          <BlurView
+            pointerEvents="none"
+            tint="systemChromeMaterialLight"
+            intensity={90}
+            style={style}
+          />
+        ) : (
+          <View
+            pointerEvents="none"
+            style={[style, { backgroundColor: c.canvas }]}
+          />
+        ))}
+    </>
+  );
+}
 
 const drawings = {
   payments: (
@@ -76,11 +110,11 @@ export function Icon({ name, color = c.ink }) {
     </Svg>
   );
 }
-export function Surface({ children, style, dark = false, interactive = false }) {
+export function Surface({ children, style, interactive = false }) {
   if (nativeGlass)
     return (
       <GlassView
-        colorScheme={dark ? "dark" : "light"}
+        colorScheme="light"
         glassEffectStyle="regular"
         isInteractive={interactive}
         style={style}
@@ -88,16 +122,9 @@ export function Surface({ children, style, dark = false, interactive = false }) 
         {children}
       </GlassView>
     );
-  return <View style={[style, dark ? s.dark : s.light]}>{children}</View>;
+  return <View style={[style, s.light]}>{children}</View>;
 }
-export function IconButton({
-  name,
-  label,
-  onPress,
-  disabled,
-  dark = true,
-  large = false,
-}) {
+export function IconButton({ name, label, onPress, disabled, large = false }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -105,10 +132,13 @@ export function IconButton({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [pressed && s.down, disabled && !nativeGlass && s.disabled]}
+      style={({ pressed }) => [
+        pressed && s.down,
+        disabled && !nativeGlass && s.disabled,
+      ]}
     >
-      <Surface interactive dark={dark} style={[s.round, large && s.large]}>
-        <Icon name={name} color={dark ? c.paper : c.ink} />
+      <Surface interactive style={[s.round, large && s.large]}>
+        <Icon name={name} />
       </Surface>
     </Pressable>
   );
@@ -124,10 +154,11 @@ const s = StyleSheet.create({
   large: { width: 58, height: 58, borderRadius: 29 },
   down: { transform: [{ scale: 0.96 }] },
   disabled: { opacity: 0.6 },
-  light: { backgroundColor: c.paper, boxShadow: "0 2px 9px #11121615" },
-  dark: {
-    backgroundColor: "#ffffff22",
-    borderColor: "#ffffff4d",
+  edge: { position: "absolute", top: 0, left: 0, right: 0 },
+  light: {
+    backgroundColor: c.paper,
     borderWidth: 1,
+    borderColor: c.line,
+    boxShadow: c.lift,
   },
 });

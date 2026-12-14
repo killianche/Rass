@@ -9,9 +9,13 @@
     "ios": "expo run:ios"
   },
   "dependencies": {
+    "@expo-google-fonts/cal-sans": "^0.4.1",
+    "@expo-google-fonts/inter": "^0.4.3",
     "expo": "~57.0.19",
+    "expo-blur": "~57.0.3",
     "expo-constants": "~57.0.25",
     "expo-device": "~57.0.2",
+    "expo-font": "~57.0.4",
     "expo-glass-effect": "~57.0.5",
     "expo-notifications": "~57.0.26",
     "expo-secure-store": "~57.0.4",

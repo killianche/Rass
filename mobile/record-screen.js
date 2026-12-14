@@ -1,17 +1,16 @@
+import { StatusEdge } from "./store-controls";
+import { Text } from "./store-type";
 import React from "react";
 import {
   View,
-  Text,
-  ImageBackground,
   ScrollView,
-  StatusBar,
   StyleSheet,
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { amountSize, layoutFor } from "./metrics.mjs";
 import { money } from "./store.mjs";
-import { palette as c, space, type } from "./design";
+import { palette as c, radius, space, type } from "./design";
 import { Tap } from "./store-home";
 
 function day(iso) {
@@ -91,13 +90,12 @@ export function RecordScreen({
         : "К карточке клиента";
   return (
     <View style={s.root}>
-      <StatusBar barStyle="light-content" />
-      <View style={{ height: safe.top, backgroundColor: c.ink }} />
       <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-        <ImageBackground
-          source={require("./assets/metal.jpg")}
-          resizeMode="stretch"
-          style={[s.hero, { paddingHorizontal: edge }]}
+        <View
+          style={[
+            s.hero,
+            { paddingHorizontal: edge, paddingTop: safe.top + 24 },
+          ]}
         >
           <Text style={s.shop}>
             {shop}
@@ -123,7 +121,7 @@ export function RecordScreen({
             {money(value)}
           </Text>
           <Text style={s.name}>{name}</Text>
-        </ImageBackground>
+        </View>
         <View
           style={[
             s.sheet,
@@ -190,33 +188,33 @@ export function RecordScreen({
           </View>
         </View>
       </ScrollView>
+      <StatusEdge />
     </View>
   );
 }
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: c.paper },
   hero: {
-    backgroundColor: c.ink,
-    paddingTop: 24,
-    paddingBottom: space.sheet + 34,
+    backgroundColor: c.canvas,
+    paddingBottom: 12,
     gap: 10,
   },
   shop: {
-    color: "#d1d2d8",
+    color: c.dim,
     fontSize: type.label,
     textAlign: "center",
     marginBottom: 20,
   },
   title: {
-    color: c.paper,
+    color: c.ink,
     fontSize: type.title,
     fontWeight: "600",
     letterSpacing: -0.6,
     textAlign: "center",
   },
-  name: { color: "#e4e5ea", fontSize: type.body, textAlign: "center" },
+  name: { color: c.body, fontSize: type.body, textAlign: "center" },
   value: {
-    color: c.paper,
+    color: c.ink,
     textAlign: "center",
     letterSpacing: -1.4,
     fontWeight: "600",
@@ -225,16 +223,13 @@ const s = StyleSheet.create({
   sheet: {
     flexGrow: 1,
     backgroundColor: c.paper,
-    borderTopLeftRadius: space.sheet,
-    borderTopRightRadius: space.sheet,
-    marginTop: -space.sheet,
     paddingTop: 28,
     gap: 22,
   },
   note: { fontSize: type.body, color: c.ink, letterSpacing: -0.2 },
   group: {
-    backgroundColor: c.canvas,
-    borderRadius: 22,
+    backgroundColor: c.secondary,
+    borderRadius: radius.card,
     paddingHorizontal: 16,
     paddingVertical: 4,
   },
@@ -246,7 +241,7 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   stacked: { flexDirection: "column", alignItems: "flex-start", gap: 6 },
-  border: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#d8dbe1" },
+  border: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line },
   label: { fontSize: type.label, color: c.dim },
   text: {
     fontSize: type.body,

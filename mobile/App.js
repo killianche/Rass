@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  Text,
   View,
   ScrollView,
   Pressable,
@@ -20,7 +19,8 @@ import { Demo } from "./store-demo";
 import { Access } from "./access-screen";
 import { destination } from "./access.mjs";
 import { money } from "./store.mjs";
-import { palette, type, space } from "./design";
+import { Text } from "./store-type";
+import { palette, type, space, radius, actionColors } from "./design";
 import Constants from "expo-constants";
 
 const endpoint =
@@ -52,7 +52,7 @@ function T({ children, size = type.body, bold, color = ink, center }) {
         color,
         fontSize: size,
         textAlign: center ? "center" : "auto",
-        fontWeight: bold ? "700" : "400",
+        fontWeight: bold ? "600" : "400",
         flexShrink: 1,
       }}
     >
@@ -66,21 +66,22 @@ function Button({ children, onPress, light, small }) {
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => ({
-        backgroundColor: light ? soft : green,
-        borderRadius: 15,
+        backgroundColor: actionColors(!light, pressed, false).backgroundColor,
+        borderWidth: light ? 1 : 0,
+        borderColor: palette.line,
+        borderRadius: radius.control,
         padding: small ? 12 : 16,
         minWidth: space.touch,
         minHeight: small ? space.touch : space.action,
         justifyContent: "center",
         alignItems: "center",
-        opacity: pressed ? 0.65 : 1,
       })}
     >
       <T
         size={small ? type.caption : type.button}
         bold
         center
-        color={light ? green : "white"}
+        color={actionColors(!light, false, false).color}
       >
         {children}
       </T>
@@ -93,8 +94,8 @@ function Card({ children }) {
       style={{
         padding: 18,
         gap: 12,
-        borderRadius: 21,
-        backgroundColor: "white",
+        borderRadius: radius.card,
+        backgroundColor: palette.secondary,
       }}
     >
       {children}
@@ -660,7 +661,7 @@ function Main() {
       </>
     );
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#f6f6f8" }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView
         style={{ flex: 1 }}

@@ -1,23 +1,29 @@
+import { StatusEdge } from "./store-controls";
+import { Text, TextInput } from "./store-type";
 import React, { useEffect, useRef, useState } from "react";
 import {
   AppState,
   BackHandler,
-  ImageBackground,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
-  StatusBar,
   StyleSheet,
-  Text,
-  TextInput,
   View,
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { layoutFor } from "./metrics.mjs";
-import { palette as c, space, type } from "./design";
+import {
+  palette as c,
+  actionColors,
+  outline,
+  segment,
+  radius,
+  space,
+  type,
+} from "./design";
 import { credentials } from "./access.mjs";
 
 function Action({
@@ -29,6 +35,7 @@ function Action({
   label,
 }) {
   const tab = kind === "tab";
+  const button = kind === "primary" || kind === "secondary";
   return (
     <Pressable
       accessibilityRole={tab ? "tab" : "button"}
@@ -40,13 +47,20 @@ function Action({
         styles.action,
         styles[kind],
         selected && styles.selected,
-        (pressed || busy) && { opacity: 0.65 },
+        button
+          ? {
+              backgroundColor: actionColors(kind === "primary", pressed, busy)
+                .backgroundColor,
+            }
+          : (pressed || busy) && { opacity: 0.65 },
       ]}
     >
       <Text
         style={[
           styles.buttonText,
-          kind === "primary" && { color: c.paper },
+          button && {
+            color: actionColors(kind === "primary", false, busy).color,
+          },
           kind === "toggle" && { fontSize: 15 },
           tab && { fontSize: type.label, color: selected ? c.ink : c.dim },
         ]}
@@ -274,7 +288,6 @@ export function Access({
       style={styles.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <StatusBar barStyle="light-content" />
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
@@ -282,9 +295,7 @@ export function Access({
         contentContainerStyle={{ flexGrow: 1 }}
         contentInsetAdjustmentBehavior="never"
       >
-        <ImageBackground
-          source={require("./assets/metal.jpg")}
-          resizeMode="stretch"
+        <View
           style={[
             styles.hero,
             {
@@ -298,7 +309,7 @@ export function Access({
         >
           <Text style={styles.word}>Rass</Text>
           <Text style={styles.tagline}>Учёт рассрочек</Text>
-        </ImageBackground>
+        </View>
         <View
           style={[
             styles.sheet,
@@ -476,46 +487,40 @@ export function Access({
           </View>
         </View>
       </ScrollView>
+      <StatusEdge />
     </KeyboardAvoidingView>
   );
 }
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#090a0c" },
+  root: { flex: 1, backgroundColor: c.canvas },
   hero: {
     alignItems: "center",
     justifyContent: "center",
-    paddingBottom: space.sheet + 24,
+    paddingBottom: 24,
     gap: 3,
   },
   word: {
-    color: c.paper,
-    fontWeight: "700",
-    fontSize: 58,
-    letterSpacing: -3.6,
+    color: c.ink,
+    fontFamily: "Cal Sans",
+    fontSize: 54,
+    letterSpacing: -1.5,
   },
-  tagline: { color: "#d0d1d7", fontSize: type.input, letterSpacing: -0.4 },
+  tagline: { color: c.dim, fontSize: type.input, letterSpacing: -0.4 },
   sheet: {
-    marginTop: -space.sheet,
     backgroundColor: c.paper,
-    borderTopLeftRadius: space.sheet,
-    borderTopRightRadius: space.sheet,
     flexGrow: 1,
     paddingTop: 30,
     alignItems: "center",
   },
   column: { gap: 22, maxWidth: 480, width: "100%" },
-  title: { fontSize: 30, letterSpacing: -1, fontWeight: "700", color: c.ink },
+  title: { fontSize: 30, letterSpacing: -1, fontWeight: "600", color: c.ink },
   label: {
     fontSize: type.label,
     color: c.ink,
     fontWeight: "600",
-    letterSpacing: -0.2,
   },
   field: {
-    borderRadius: 17,
-    backgroundColor: c.secondary,
-    borderWidth: 1,
-    borderColor: "transparent",
+    ...outline,
     flexDirection: "row",
     alignItems: "center",
   },
@@ -527,7 +532,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     color: c.ink,
-    letterSpacing: -0.25,
   },
   hint: { fontSize: type.caption, color: c.dim, letterSpacing: -0.2 },
   error: { fontSize: type.label, color: c.negative },
@@ -536,17 +540,17 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 40,
+    borderRadius: radius.control,
   },
-  primary: { backgroundColor: c.accent, marginTop: 4 },
-  secondary: { backgroundColor: c.secondary },
+  primary: { marginTop: 4 },
+  secondary: outline,
   plain: { minHeight: space.touch },
   toggle: { minHeight: space.touch, paddingHorizontal: 14 },
   buttonText: {
     color: c.ink,
     fontWeight: "600",
     fontSize: type.button,
-    letterSpacing: -0.35,
+
     textAlign: "center",
     flexShrink: 1,
   },
@@ -554,28 +558,28 @@ const styles = StyleSheet.create({
   note: { color: c.dim, textAlign: "center", fontSize: 15 },
   tabs: {
     flexDirection: "row",
-    backgroundColor: c.secondary,
-    borderRadius: 32,
-    padding: 4,
+    backgroundColor: c.soft,
+    borderRadius: 36,
+    padding: 6,
   },
   tab: {
+    borderRadius: radius.pill,
     flexGrow: 1,
     flexBasis: 0,
     minHeight: space.touch,
     paddingHorizontal: 5,
   },
-  selected: { backgroundColor: c.paper, boxShadow: "0 1px 5px #11121615" },
+  selected: segment,
   body: {
     fontSize: type.body,
     color: c.dim,
     lineHeight: 23,
-    letterSpacing: -0.25,
   },
   invitation: {
     gap: 6,
     backgroundColor: c.secondary,
     padding: 20,
-    borderRadius: 20,
+    borderRadius: radius.card,
   },
   store: { fontSize: type.title, color: c.ink, fontWeight: "600" },
 });

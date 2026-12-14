@@ -429,3 +429,44 @@ test("Календарь на 30 дней выделяет выбранную д
   assert.equal(days[4].count, 0);
   assert.equal(days.at(-1).date, "2027-01-27");
 });
+
+test("Cal поверх Liquid Glass сохраняет контраст сумм, статусов и состояний кнопок", async () => {
+  const {
+    palette: c,
+    radius,
+    actionColors,
+  } = await import("../mobile/theme.mjs");
+  const luminance = (hex) => {
+    const channels = hex
+      .slice(1)
+      .match(/../g)
+      .map((v) => parseInt(v, 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const readable = (ink, bg) => {
+    const [low, high] = [luminance(ink), luminance(bg)].sort((a, b) => a - b);
+    assert.ok((high + 0.05) / (low + 0.05) >= 4.5, ink + " on " + bg);
+  };
+  assert.equal(c.canvas, "#ffffff");
+  assert.equal(c.secondary, "#f5f5f5");
+  assert.equal(radius.control, 8);
+  assert.equal(radius.card, 12);
+  assert.equal(actionColors(true, false, false).backgroundColor, "#111111");
+  assert.equal(actionColors(true, true, false).backgroundColor, "#242424");
+  for (const bg of [c.canvas, c.secondary, c.soft])
+    for (const ink of [c.ink, c.body, c.dim, c.positive, c.negative, c.accent])
+      readable(ink, bg);
+  for (const primary of [true, false]) {
+    for (const pressed of [true, false]) {
+      const { color, backgroundColor } = actionColors(primary, pressed, false);
+      readable(color, backgroundColor);
+      assert.deepEqual(
+        actionColors(primary, pressed, true),
+        actionColors(primary, false, true),
+      );
+    }
+    const disabled = actionColors(primary, false, true);
+    readable(disabled.color, disabled.backgroundColor);
+  }
+});

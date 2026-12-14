@@ -1,16 +1,14 @@
+import { StatusEdge } from "./store-controls";
+import { Text, TextInput } from "./store-type";
 import { displayPhone } from "./store.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
-  Text,
-  TextInput,
-  StatusBar,
   ScrollView,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
   BackHandler,
-  ImageBackground,
   StyleSheet,
   useWindowDimensions,
 } from "react-native";
@@ -20,7 +18,7 @@ import { Customer } from "./customer";
 import { StoreHome, Tap } from "./store-home";
 import { date, money, preview, digits } from "./store.mjs";
 import { layoutFor } from "./metrics.mjs";
-import { palette as c, space, type } from "./design";
+import { palette as c, outline, radius, space, type } from "./design";
 
 const labels = {
   ...pages,
@@ -142,11 +140,14 @@ export function Store({
       setPending(false);
     }
   }
+  const [focused, setFieldFocus] = useState(null);
   const input = (key, title, placeholder, keyboardType = "default") => (
     <View style={{ gap: 8 }}>
       <Text style={s.label}>{title}</Text>
       <TextInput
-        style={s.input}
+        style={[s.input, focused === key && { borderColor: c.ink }]}
+        onFocus={() => setFieldFocus(key)}
+        onBlur={() => setFieldFocus(null)}
         accessibilityLabel={title}
         placeholderTextColor={c.dim}
         value={form[key] || ""}
@@ -283,23 +284,20 @@ export function Store({
       )}
       {editor !== "home" && (
         <KeyboardAvoidingView
-          style={[StyleSheet.absoluteFill, { backgroundColor: "#090a0c" }]}
+          style={[StyleSheet.absoluteFill, { backgroundColor: c.canvas }]}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <StatusBar barStyle="light-content" />
           <ScrollView
             ref={view}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ flexGrow: 1 }}
           >
-            <ImageBackground
-              source={require("./assets/metal.jpg")}
-              resizeMode="stretch"
+            <View
               style={{
                 paddingTop: safe.top + 5,
                 paddingHorizontal: edge,
-                paddingBottom: 62,
+                paddingBottom: 12,
                 gap: 24,
               }}
             >
@@ -316,7 +314,7 @@ export function Store({
               <Text accessibilityRole="header" style={s.title}>
                 {labels[editor]}
               </Text>
-            </ImageBackground>
+            </View>
             <View
               style={[
                 s.sheet,
@@ -704,6 +702,7 @@ export function Store({
               )}
             </View>
           </ScrollView>
+          <StatusEdge />
         </KeyboardAvoidingView>
       )}
     </View>
@@ -720,34 +719,31 @@ const s = StyleSheet.create({
   sheet: {
     flexGrow: 1,
     backgroundColor: c.paper,
-    borderTopLeftRadius: space.sheet,
-    borderTopRightRadius: space.sheet,
-    marginTop: -space.sheet,
     paddingTop: 28,
     gap: 20,
   },
   title: {
-    color: c.paper,
+    color: c.ink,
     fontSize: 30,
-    fontWeight: "700",
+    fontWeight: "600",
     letterSpacing: -1.1,
   },
   store: {
     fontSize: type.input,
     fontWeight: "600",
-    color: c.paper,
+    color: c.ink,
     flexShrink: 1,
   },
   info: {
     backgroundColor: c.secondary,
-    borderRadius: 20,
+    borderRadius: radius.card,
     padding: 18,
     gap: 12,
   },
   label: {
     fontWeight: "600",
     fontSize: type.label,
-    letterSpacing: -0.25,
+
     color: c.ink,
   },
   bold: {
@@ -761,8 +757,7 @@ const s = StyleSheet.create({
   error: { fontSize: type.label, color: c.negative },
   input: {
     minHeight: 56,
-    borderRadius: 17,
-    backgroundColor: c.secondary,
+    ...outline,
     color: c.ink,
     fontSize: type.input,
     padding: 15,

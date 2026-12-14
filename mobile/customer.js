@@ -1,3 +1,4 @@
+import { Text, TextInput } from "./store-type";
 import {
   parseDay,
   promisedLabel,
@@ -7,22 +8,27 @@ import {
 import React, { useState, useEffect, useRef } from "react";
 import {
   Alert,
-  TextInput,
   View,
-  Text,
   Pressable,
   ScrollView,
   Modal,
-  ImageBackground,
-  StatusBar,
   StyleSheet,
   useWindowDimensions,
   BackHandler,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { layoutFor, amountSize } from "./metrics.mjs";
-import { IconButton } from "./store-controls";
-import { palette as c, space, type } from "./design";
+import { StatusEdge, IconButton } from "./store-controls";
+import {
+  palette as c,
+  avatarFill,
+  actionColors,
+  outline,
+  segment,
+  radius,
+  space,
+  type,
+} from "./design";
 import { RecordScreen } from "./record-screen";
 import { paymentRows } from "./records.mjs";
 import { schedule } from "./schedule.mjs";
@@ -57,7 +63,7 @@ function T({
         color,
         textAlign: center ? "center" : "auto",
         fontVariant: ["tabular-nums"],
-        letterSpacing: -size * 0.025,
+
         flexShrink: 1,
       }}
     >
@@ -70,16 +76,24 @@ function Action({ children, onPress, dark = false, disabled = false }) {
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
+      accessibilityState={{ disabled }}
       onPress={onPress}
       style={({ pressed }) => [
         s.action,
         {
-          backgroundColor: dark ? c.accent : c.secondary,
-          opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+          backgroundColor: actionColors(dark, pressed, disabled)
+            .backgroundColor,
+          borderWidth: dark ? 0 : 1,
+          borderColor: c.line,
         },
       ]}
     >
-      <T b center size={type.button} color={dark ? c.paper : c.ink}>
+      <T
+        b
+        center
+        size={type.button}
+        color={actionColors(dark, false, disabled).color}
+      >
         {children}
       </T>
     </Pressable>
@@ -88,6 +102,7 @@ function Action({ children, onPress, dark = false, disabled = false }) {
 function Receipt({ p, name, onClose, onPay, today }) {
   const [value, set] = useState(String(p.late || p.due)),
     [customDate, setDate] = useState(null),
+    [dateFocused, focusDate] = useState(false),
     [replace, R] = useState(true),
     [uncertain, hold] = useState(false),
     [issue, report] = useState(""),
@@ -188,7 +203,7 @@ function Receipt({ p, name, onClose, onPay, today }) {
                 backgroundColor: c.secondary,
                 padding: 16,
                 gap: 14,
-                borderRadius: 20,
+                borderRadius: radius.card,
               }}
             >
               <View style={receiptLine}>
@@ -220,6 +235,8 @@ function Receipt({ p, name, onClose, onPay, today }) {
                   <>
                     <TextInput
                       autoFocus
+                      onFocus={() => focusDate(true)}
+                      onBlur={() => focusDate(false)}
                       editable={!busy && !uncertain && !conflict}
                       accessibilityLabel="Дата оплаты"
                       keyboardType="number-pad"
@@ -228,8 +245,13 @@ function Receipt({ p, name, onClose, onPay, today }) {
                       style={{
                         fontSize: type.input,
                         color: c.ink,
-                        backgroundColor: c.secondary,
-                        borderRadius: 16,
+                        ...outline,
+                        borderColor:
+                          customDate?.length === 10 && !validDate
+                            ? c.negative
+                            : dateFocused
+                              ? c.ink
+                              : c.line,
                         minHeight: space.touch,
                         paddingHorizontal: 16,
                       }}
@@ -359,24 +381,22 @@ export function Customer({
   const rows = tab === 1 ? schedule(p) : tab === 2 ? paymentRows(p) : [];
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
-      <StatusBar barStyle="light-content" />
       <ScrollView
         ref={scroll}
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={{ paddingBottom: safe.bottom + 20 }}
       >
-        <ImageBackground
-          source={require("./assets/metal.jpg")}
+        <View
           style={{
             paddingTop: safe.top + 6,
-            paddingBottom: 60,
+            paddingBottom: 24,
             paddingHorizontal: edge,
           }}
         >
           <View style={line}>
             <IconButton name="back" label="Назад" onPress={onBack} />
             {!stack && (
-              <View style={s.avatar}>
+              <View style={[s.avatar, { backgroundColor: avatarFill(d.id) }]}>
                 <T size={20} b>
                   {initials}
                 </T>
@@ -389,20 +409,20 @@ export function Customer({
             />
           </View>
           <View style={{ gap: 5, paddingTop: 10 }}>
-            <T b center size={type.title} color="white">
+            <T b center size={type.title} color={c.ink}>
               {d.name}
             </T>
-            <T center size={type.caption} color="#c6c7cd">
+            <T center size={type.caption} color={c.dim}>
               {displayPhone(d.phone)}
             </T>
           </View>
           <View style={{ marginTop: 22, gap: 4 }}>
-            <T center color="#ccced3" size={type.label}>
+            <T center color={c.dim} size={type.label}>
               Остаток · {p.store} · № {p.id}
             </T>
             <T
               center
-              color="white"
+              color={c.ink}
               b
               size={amountSize(
                 p.remaining,
@@ -418,7 +438,7 @@ export function Customer({
             style={{
               height: 6,
               borderRadius: 6,
-              backgroundColor: "#414248",
+              backgroundColor: c.line,
               marginTop: 18,
               marginBottom: 10,
             }}
@@ -426,28 +446,30 @@ export function Customer({
             <View
               style={{
                 width: progress * 100 + "%",
-                backgroundColor: "white",
+                backgroundColor: c.ink,
                 height: 6,
                 borderRadius: 6,
               }}
             />
           </View>
           <View style={detailLine}>
-            <T size={type.caption} color="#d7d7dc">
+            <T size={type.caption} color={c.dim}>
               Внесено {fmt(p.total - p.remaining)} из {fmt(p.total)}
             </T>
-            <T b size={type.caption} color="white">
+            <T b size={type.caption} color={c.ink}>
               {Math.floor(progress * 1000) / 10}%
             </T>
           </View>
-        </ImageBackground>
-        <View
-          style={[
-            s.sheet,
-            { marginTop: -34, paddingHorizontal: edge, gap: 18 },
-          ]}
-        >
-          <View style={{ gap: 6 }}>
+        </View>
+        <View style={{ paddingHorizontal: edge, gap: 16 }}>
+          <View
+            style={{
+              gap: 8,
+              padding: 16,
+              backgroundColor: c.secondary,
+              borderRadius: radius.card,
+            }}
+          >
             <View style={detailLine}>
               <T color={c.dim} size={type.caption}>
                 {p.late ? "Просрочено" : "Платёж"} · {p.store}
@@ -511,15 +533,15 @@ export function Customer({
                   s.tab,
                   {
                     flex: stack ? undefined : i ? 1 : 1.25,
-                    backgroundColor: tab === i ? "white" : c.secondary,
                   },
+                  tab === i && segment,
                 ]}
                 onPress={() => show(i)}
               >
                 <T
                   center
                   size={narrow ? type.caption : type.label}
-                  color={tab === i ? c.accent : c.dim}
+                  color={tab === i ? c.ink : c.dim}
                   b={tab === i}
                 >
                   {t}
@@ -564,7 +586,7 @@ export function Customer({
                         },
                       ]}
                     >
-                      <T color={x.id === p.id ? "white" : c.ink} b>
+                      <T color={x.id === p.id ? c.paper : c.ink} b>
                         {x.store[0]}
                       </T>
                     </View>
@@ -575,9 +597,20 @@ export function Customer({
                       gap: 4,
                     }}
                   >
-                    <T b>{x.store}</T>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        gap: 6,
+                        alignItems: "baseline",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <T b>{x.store}</T>
+                      <T size={type.caption} color={c.dim}>
+                        № {x.id}
+                      </T>
+                    </View>
                     <T size={type.caption} color={x.late ? c.negative : c.dim}>
-                      № {x.id} ·{" "}
                       {x.late ? "Просрочено " + fmt(x.late) : date(x.next)}
                     </T>
                   </View>
@@ -677,6 +710,7 @@ export function Customer({
           )}
         </View>
       </ScrollView>
+      <StatusEdge />
       {receipt && (
         <Modal
           visible
@@ -725,7 +759,7 @@ const s = StyleSheet.create({
   action: {
     minHeight: space.action,
     padding: 12,
-    borderRadius: 36,
+    borderRadius: radius.control,
     justifyContent: "center",
   },
   nav: {
@@ -733,25 +767,25 @@ const s = StyleSheet.create({
     minWidth: 64,
     borderRadius: 30,
     paddingHorizontal: 10,
-    backgroundColor: "#ffffff1a",
+    backgroundColor: c.soft,
     justifyContent: "center",
     alignItems: "center",
   },
   avatar: {
     width: 58,
     height: 58,
-    backgroundColor: "#d6d8dc",
+
     borderRadius: 32,
     alignItems: "center",
     justifyContent: "center",
   },
   sheet: {
-    borderTopLeftRadius: 34,
-    borderTopRightRadius: 34,
-    backgroundColor: "white",
+    backgroundColor: c.paper,
+    borderTopLeftRadius: space.sheet,
+    borderTopRightRadius: space.sheet,
     padding: 22,
   },
-  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" },
+  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: c.scrim },
   chip: {
     paddingHorizontal: 15,
     backgroundColor: c.secondary,
@@ -762,13 +796,13 @@ const s = StyleSheet.create({
   tabs: {
     flexDirection: "row",
     borderRadius: 32,
-    padding: 4,
-    backgroundColor: c.secondary,
+    padding: 6,
+    backgroundColor: c.soft,
   },
   tab: { borderRadius: 26, minHeight: space.touch, justifyContent: "center" },
   seal: {
-    width: 44,
-    height: 44,
+    width: 36,
+    height: 36,
     borderRadius: 22,
     justifyContent: "center",
     alignItems: "center",
