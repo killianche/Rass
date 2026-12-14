@@ -14,7 +14,9 @@ import {
   BackHandler,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { palette as c, space } from "./design";
+import { layoutFor, amountSize } from "./metrics.mjs";
+import { IconButton } from "./store-controls";
+import { palette as c, space, type } from "./design";
 import { schedule } from "./schedule.mjs";
 const fmt = (n) => n.toLocaleString("ru-RU") + " ₽";
 const date = (s, year = false) =>
@@ -33,7 +35,13 @@ const line = {
   justifyContent: "space-between",
   gap: 8,
 };
-function T({ children, size = 16, b = false, color = c.ink, center = false }) {
+function T({
+  children,
+  size = type.body,
+  b = false,
+  color = c.ink,
+  center = false,
+}) {
   return (
     <Text
       style={{
@@ -59,12 +67,12 @@ function Action({ children, onPress, dark = false, disabled = false }) {
       style={({ pressed }) => [
         s.action,
         {
-          backgroundColor: dark ? c.ink : c.secondary,
+          backgroundColor: dark ? c.accent : c.secondary,
           opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
         },
       ]}
     >
-      <T b center size={17} color={dark ? c.paper : c.ink}>
+      <T b center size={type.button} color={dark ? c.paper : c.ink}>
         {children}
       </T>
     </Pressable>
@@ -82,6 +90,9 @@ function Receipt({ p, name, onClose, onPay }) {
   const n = Number(value),
     ok = n > 0 && n <= p.remaining && Number.isSafeInteger(n);
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const { stack } = layoutFor(width, fontScale);
+  const receiptLine = stack || p.remaining >= 10000000 ? s.stack : line;
   async function confirm() {
     if (!ok || lock.current) return;
     lock.current = true;
@@ -123,16 +134,22 @@ function Receipt({ p, name, onClose, onPay }) {
                 style={s.nav}
                 onPress={onClose}
               >
-                <T size={14}>Закрыть</T>
+                <T size={type.caption}>Закрыть</T>
               </Pressable>
             </View>
             <T color={c.dim}>
               {name} · {p.store} · № {p.id}
             </T>
-            <T center size={n > 999999 ? 32 : 46} b>
+            <T center size={amountSize(n, width - 44, fontScale, 46)} b>
               {fmt(n)}
             </T>
-            <View style={{ ...line, justifyContent: "center" }}>
+            <View
+              style={
+                stack
+                  ? s.stack
+                  : { ...line, justifyContent: "center", flexWrap: "wrap" }
+              }
+            >
               {[p.late ? "Вся просрочка" : "По графику", "Весь остаток"].map(
                 (label, i) => (
                   <Pressable
@@ -145,7 +162,7 @@ function Receipt({ p, name, onClose, onPay }) {
                       R(true);
                     }}
                   >
-                    <T size={14} b>
+                    <T center size={type.caption} b>
                       {label}
                     </T>
                   </Pressable>
@@ -160,11 +177,11 @@ function Receipt({ p, name, onClose, onPay }) {
                 borderRadius: 20,
               }}
             >
-              <View style={line}>
+              <View style={receiptLine}>
                 <T color={c.dim}>Остаток сейчас</T>
                 <T>{fmt(p.remaining)}</T>
               </View>
-              <View style={line}>
+              <View style={receiptLine}>
                 <T b>Останется</T>
                 <T b color={n > p.remaining ? c.negative : c.ink}>
                   {n > p.remaining ? "Больше остатка" : fmt(p.remaining - n)}
@@ -180,7 +197,8 @@ function Receipt({ p, name, onClose, onPay }) {
                   accessibilityRole="button"
                   style={({ pressed }) => ({
                     width: "33.33%",
-                    height: 54,
+                    minHeight: 54,
+                    paddingVertical: 8,
                     justifyContent: "center",
                     opacity: pressed ? 0.5 : 1,
                   })}
@@ -199,7 +217,7 @@ function Receipt({ p, name, onClose, onPay }) {
                 </Pressable>
               ))}
             </View>
-            <T size={14} center color={c.dim}>
+            <T size={type.caption} center color={c.dim}>
               Деньги уже получены вне приложения
             </T>
             {!!issue && (
@@ -234,7 +252,9 @@ export function Customer({
   const [id, choose] = useState(focus?.plan),
     [tab, show] = useState(0),
     [pay, open] = useState(null);
-  const narrow = useWindowDimensions().width < 385,
+  const { width, fontScale } = useWindowDimensions();
+  const { stack } = layoutFor(width, fontScale);
+  const narrow = width < 385,
     edge = narrow ? space.compact : space.edge;
   const safe = useSafeAreaInsets();
   const p =
@@ -243,6 +263,7 @@ export function Customer({
     d.plans[0];
   const later =
     focus?.plan === p.id && p.next && focus.date > p.next && focus.days >= 0;
+  const detailLine = stack || p.remaining >= 1000000 ? s.stack : line;
   const scroll = useRef(null);
   useEffect(() => {
     if (!BackHandler?.addEventListener) return;
@@ -279,48 +300,38 @@ export function Customer({
           }}
         >
           <View style={line}>
-            <Pressable
-              accessibilityRole="button"
-              style={s.nav}
-              onPress={onBack}
-            >
-              <T color="white" size={14}>
-                Назад
-              </T>
-            </Pressable>
-            <View style={s.avatar}>
-              <T size={20} b>
-                {initials}
-              </T>
-            </View>
-            <Pressable
-              accessibilityLabel="Действия"
-              accessibilityRole="button"
-              style={s.nav}
-              onPress={onMenu}
-            >
-              <T color="white" size={20}>
-                •••
-              </T>
-            </Pressable>
+            <IconButton name="back" label="Назад" onPress={onBack} />
+            {!stack && (
+              <View style={s.avatar}>
+                <T size={20} b>
+                  {initials}
+                </T>
+              </View>
+            )}
+            <IconButton name="more" label="Действия" onPress={onMenu} />
           </View>
           <View style={{ gap: 5, paddingTop: 10 }}>
-            <T b center size={22} color="white">
+            <T b center size={type.title} color="white">
               {d.name}
             </T>
-            <T center size={14} color="#c6c7cd">
+            <T center size={type.caption} color="#c6c7cd">
               {displayPhone(d.phone)}
             </T>
           </View>
           <View style={{ marginTop: 22, gap: 4 }}>
-            <T center color="#ccced3" size={15}>
+            <T center color="#ccced3" size={type.label}>
               Остаток · {p.store} · № {p.id}
             </T>
             <T
               center
               color="white"
               b
-              size={p.remaining > 999999 ? 33 : narrow ? 46 : 56}
+              size={amountSize(
+                p.remaining,
+                width - 2 * edge,
+                fontScale,
+                narrow ? 46 : 54,
+              )}
             >
               {fmt(p.remaining)}
             </T>
@@ -343,11 +354,11 @@ export function Customer({
               }}
             />
           </View>
-          <View style={line}>
-            <T size={14} color="#d7d7dc">
+          <View style={detailLine}>
+            <T size={type.caption} color="#d7d7dc">
               Внесено {fmt(p.total - p.remaining)} из {fmt(p.total)}
             </T>
-            <T b size={14} color="white">
+            <T b size={type.caption} color="white">
               {Math.floor(progress * 1000) / 10}%
             </T>
           </View>
@@ -359,11 +370,11 @@ export function Customer({
           ]}
         >
           <View style={{ gap: 6 }}>
-            <View style={line}>
-              <T color={c.dim} size={14}>
+            <View style={detailLine}>
+              <T color={c.dim} size={type.caption}>
                 {p.late ? "Просрочено" : "Платёж"} · {p.store}
               </T>
-              <T color={p.late ? c.negative : c.positive} size={13}>
+              <T color={p.late ? c.negative : c.positive} size={type.caption}>
                 {p.late
                   ? "К погашению"
                   : p.remaining
@@ -371,7 +382,7 @@ export function Customer({
                     : "Оплачено"}
               </T>
             </View>
-            <View style={line}>
+            <View style={detailLine}>
               <T b size={narrow ? 20 : 23}>
                 {p.late ? "С " : ""}
                 {date(p.next)}
@@ -382,7 +393,7 @@ export function Customer({
             </View>
           </View>
           {later && (
-            <T color={c.dim} size={14}>
+            <T color={c.dim} size={type.caption}>
               Взнос на {date(focus.date)} — {fmt(focus.value)}. Сначала
               погашаются более ранние взносы этой рассрочки.
             </T>
@@ -398,7 +409,7 @@ export function Customer({
               Отметить оплату
             </Action>
           )}
-          <View style={s.tabs}>
+          <View style={[s.tabs, stack && s.vertical]}>
             {tabs.map((t, i) => (
               <Pressable
                 key={t}
@@ -407,13 +418,18 @@ export function Customer({
                 style={[
                   s.tab,
                   {
-                    flex: i ? 1 : 1.25,
+                    flex: stack ? undefined : i ? 1 : 1.25,
                     backgroundColor: tab === i ? "white" : c.secondary,
                   },
                 ]}
                 onPress={() => show(i)}
               >
-                <T center size={narrow ? 12 : 14} b={tab === i}>
+                <T
+                  center
+                  size={narrow ? type.caption : type.label}
+                  color={tab === i ? c.accent : c.dim}
+                  b={tab === i}
+                >
                   {t}
                 </T>
               </Pressable>
@@ -425,7 +441,10 @@ export function Customer({
                 <Pressable
                   accessibilityRole="button"
                   key={x.id}
-                  style={[line, { minHeight: 54 }]}
+                  style={[
+                    stack || x.remaining >= 10000000 ? s.stack : line,
+                    { minHeight: 54 },
+                  ]}
                   onPress={() => {
                     if (d.other.includes(x))
                       return Alert.alert(
@@ -444,19 +463,28 @@ export function Customer({
                     scroll.current?.scrollTo({ y: 0 });
                   }}
                 >
+                  {!stack && (
+                    <View
+                      style={[
+                        s.seal,
+                        {
+                          backgroundColor: x.id === p.id ? c.ink : c.secondary,
+                        },
+                      ]}
+                    >
+                      <T color={x.id === p.id ? "white" : c.ink} b>
+                        {x.store[0]}
+                      </T>
+                    </View>
+                  )}
                   <View
-                    style={[
-                      s.seal,
-                      { backgroundColor: x.id === p.id ? c.ink : c.secondary },
-                    ]}
+                    style={{
+                      flex: stack || x.remaining >= 10000000 ? undefined : 1,
+                      gap: 4,
+                    }}
                   >
-                    <T color={x.id === p.id ? "white" : c.ink} b>
-                      {x.store[0]}
-                    </T>
-                  </View>
-                  <View style={{ flex: 1, gap: 4 }}>
                     <T b>{x.store}</T>
-                    <T size={13} color={x.late ? c.negative : c.dim}>
+                    <T size={type.caption} color={x.late ? c.negative : c.dim}>
                       № {x.id} ·{" "}
                       {x.late ? "Просрочено " + fmt(x.late) : date(x.next)}
                     </T>
@@ -466,7 +494,9 @@ export function Customer({
               ))}
               <View
                 style={[
-                  line,
+                  stack || all.some((x) => x.remaining >= 1000000)
+                    ? s.stack
+                    : line,
                   {
                     borderTopWidth: 1,
                     borderColor: c.line,
@@ -506,7 +536,7 @@ export function Customer({
                   <View
                     key={i}
                     style={[
-                      line,
+                      stack || x.value >= 1000000 ? s.stack : line,
                       {
                         borderBottomWidth: 1,
                         borderColor: c.line,
@@ -514,14 +544,19 @@ export function Customer({
                       },
                     ]}
                   >
-                    <View style={{ flex: 1, gap: 5 }}>
+                    <View
+                      style={{
+                        flex: stack || x.value >= 1000000 ? undefined : 1,
+                        gap: 5,
+                      }}
+                    >
                       <T b>
                         {date(x.date || x.created, true)}
                         {x.created?.includes("T")
                           ? " · " + x.created.slice(11, 16)
                           : ""}
                       </T>
-                      <T size={13} color={c.dim}>
+                      <T size={type.caption} color={c.dim}>
                         {subtitle}
                       </T>
                     </View>
@@ -552,6 +587,8 @@ export function Customer({
   );
 }
 const s = StyleSheet.create({
+  stack: { gap: 6, alignItems: "stretch" },
+  vertical: { flexDirection: "column", borderRadius: 22 },
   action: {
     minHeight: space.action,
     padding: 12,
@@ -559,7 +596,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   nav: {
-    minHeight: 48,
+    minHeight: space.touch,
     minWidth: 64,
     borderRadius: 30,
     paddingHorizontal: 10,
@@ -587,7 +624,7 @@ const s = StyleSheet.create({
     backgroundColor: c.secondary,
     borderRadius: 28,
     justifyContent: "center",
-    minHeight: 48,
+    minHeight: space.touch,
   },
   tabs: {
     flexDirection: "row",
@@ -595,7 +632,7 @@ const s = StyleSheet.create({
     padding: 4,
     backgroundColor: c.secondary,
   },
-  tab: { borderRadius: 26, minHeight: 48, justifyContent: "center" },
+  tab: { borderRadius: 26, minHeight: space.touch, justifyContent: "center" },
   seal: {
     width: 44,
     height: 44,

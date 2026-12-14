@@ -12,9 +12,12 @@ import {
   Keyboard,
   BackHandler,
   Platform,
+  Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { palette as c, space } from "./design";
+import { amountSize, layoutFor } from "./metrics.mjs";
+import { Icon, IconButton, Surface } from "./store-controls";
+import { palette as c, space, type } from "./design";
 import { money, date, visible, totals, agenda, arrears } from "./store.mjs";
 
 export function Tap({
@@ -43,7 +46,10 @@ export function Tap({
         style={[
           s.button,
           ["dark", "glass", "add"].includes(kind) && { color: "white" },
-          ["glass", "add", "tab", "clear"].includes(kind) && { fontSize: 14 },
+          ["glass", "add", "tab", "clear"].includes(kind) && {
+            fontSize: type.label,
+          },
+          kind === "tab" && selected && { color: c.accent },
           kind === "tab" && !selected && { color: c.dim },
         ]}
       >
@@ -52,7 +58,8 @@ export function Tap({
     </Pressable>
   );
 }
-function Person({ item: x, onPress, compact, stacked, disabled }) {
+function Person({ item: x, onPress, compact, stacked, disabled, format }) {
+  stacked ||= x.remaining >= 10000000;
   const late = x.late > 0;
   const left =
     x.count === 0
@@ -80,7 +87,7 @@ function Person({ item: x, onPress, compact, stacked, disabled }) {
         ", телефон заканчивается на " +
         suffix +
         ", остаток " +
-        money(x.remaining) +
+        format(x.remaining) +
         ", " +
         left
       }
@@ -94,10 +101,10 @@ function Person({ item: x, onPress, compact, stacked, disabled }) {
       )}
       <View style={{ flex: 1, gap: 7 }}>
         <View style={[s.row, stacked && s.stack]}>
-          <Text numberOfLines={stacked ? undefined : 2} style={s.name}>
-            {x.name}
+          <Text style={s.name}>{x.name}</Text>
+          <Text style={[s.amount, stacked && s.full]}>
+            {format(x.remaining)}
           </Text>
-          <Text style={s.amount}>{money(x.remaining)}</Text>
         </View>
         <View style={[s.row, stacked && s.stack]}>
           <Text style={s.sub}>•• {suffix}</Text>
@@ -156,8 +163,19 @@ function range(day, period) {
   );
 }
 
-function DueRow({ item, late, busy, open, expand, onOpen, compact, stacked }) {
+function DueRow({
+  item,
+  late,
+  busy,
+  open,
+  expand,
+  onOpen,
+  compact,
+  stacked,
+  format,
+}) {
   const { person, parts, value, days } = item;
+  stacked ||= value >= 10000000;
   const multiple = parts.length > 1;
   const reference = multiple
     ? count(parts.length, "рассрочка", "рассрочки", "рассрочек")
@@ -180,7 +198,7 @@ function DueRow({ item, late, busy, open, expand, onOpen, compact, stacked }) {
           person.name,
           "телефон заканчивается на " + suffix,
           age,
-          money(value),
+          format(value),
           reference,
         ]
           .filter(Boolean)
@@ -215,7 +233,7 @@ function DueRow({ item, late, busy, open, expand, onOpen, compact, stacked }) {
             )}
           </View>
           <View style={[s.identity, !stacked && s.end]}>
-            <Text style={s.due}>{money(value)}</Text>
+            <Text style={s.due}>{format(value)}</Text>
             {late && (
               <Text style={[s.sub, multiple && s.link]}>{reference}</Text>
             )}
@@ -234,7 +252,7 @@ function DueRow({ item, late, busy, open, expand, onOpen, compact, stacked }) {
                 ", рассрочка номер " +
                 part.plan +
                 ", " +
-                money(part.value)
+                format(part.value)
               }
               onPress={() => onOpen(person.id, part)}
               style={({ pressed }) => [
@@ -248,7 +266,9 @@ function DueRow({ item, late, busy, open, expand, onOpen, compact, stacked }) {
                 № {part.plan}
                 {late ? " · с " + date(part.date) : ""}
               </Text>
-              <Text style={s.amount}>{money(part.value)}</Text>
+              <Text style={[s.amount, stacked && s.full]}>
+                {format(part.value)}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -278,11 +298,28 @@ export function StoreHome({
     [expanded, toggle] = useState(null);
   const safe = useSafeAreaInsets(),
     { width, fontScale } = useWindowDimensions();
-  const compact = width < 375 || fontScale > 1.18,
-    stacked = fontScale > 1.28;
+  const { compact, stack: stacked, nav } = layoutFor(width, fontScale);
+  const [masked, mask] = useState(false);
+  const format = masked ? () => "•••• ₽" : money;
   const edge = compact ? space.compact : space.edge;
   const directory = screen === "clients",
     late = screen === "late";
+  const searchField = useRef(null);
+  const focusOnMount = useRef(false);
+  useEffect(() => {
+    if (directory && focusOnMount.current) {
+      focusOnMount.current = false;
+      searchField.current?.focus();
+    }
+  }, [directory]);
+  function openSearch() {
+    if (directory) {
+      searchField.current?.focus();
+      return;
+    }
+    focusOnMount.current = true;
+    navigate("clients");
+  }
   const sum = useMemo(() => totals(rows), [rows]);
   const ready = !!businessDay && rows.every((r) => Array.isArray(r.events));
   const unpaid = useMemo(
@@ -354,36 +391,48 @@ export function StoreHome({
         paddingHorizontal: edge,
       }}
     >
-      <View style={[s.row, { flexWrap: "wrap" }]}>
-        <Text style={[s.shop, compact && { fontSize: 18 }]} numberOfLines={2}>
+      <View style={s.row}>
+        {shop.role === "owner" && !demo ? (
+          <IconButton
+            name="clients"
+            label="Сотрудники"
+            onPress={onTeam}
+            disabled={busy}
+          />
+        ) : (
+          <IconButton
+            name={masked ? "hide" : "eye"}
+            label={masked ? "Показать суммы" : "Скрыть суммы в списках"}
+            onPress={() => mask(!masked)}
+          />
+        )}
+        <Text style={s.shop} accessibilityRole="header">
           {shop.name}
         </Text>
-        {shop.role === "owner" && !demo && (
-          <Tap kind="glass" onPress={onTeam} disabled={busy} label="Сотрудники">
-            {compact ? "Команда" : "Сотрудники"}
-          </Tap>
-        )}
-        <Tap kind="glass" onPress={onMenu} disabled={busy}>
-          {demo ? "Демо" : "Профиль"}
-        </Tap>
+        <IconButton
+          name="more"
+          label={demo ? "Демо" : "Профиль"}
+          onPress={onMenu}
+          disabled={busy}
+        />
       </View>
       <View style={s.summary}>
         <Text style={s.caption}>{title}</Text>
         <Text
-          adjustsFontSizeToFit
-          numberOfLines={1}
           selectable
           style={[
             s.total,
             {
-              fontSize: Math.min(
-                compact ? 40 : 52,
-                (width - 2 * edge) / (money(value).length * 0.6),
+              fontSize: amountSize(
+                masked ? 0 : value,
+                width - 2 * edge,
+                fontScale,
+                compact ? 46 : 54,
               ),
             },
           ]}
         >
-          {ready || directory ? money(value) : "—"}
+          {ready || directory ? format(value) : "—"}
         </Text>
         <Text style={s.caption}>{caption}</Text>
       </View>
@@ -422,8 +471,11 @@ export function StoreHome({
           Поиск по паспорту откроется после проверки магазина.
         </Text>
       ) : null}
-      <View style={[s.row, s.search]}>
+      <View
+        style={[s.row, s.search, stacked && query.length > 0 && s.vertical]}
+      >
         <TextInput
+          ref={searchField}
           accessibilityLabel="Поиск по имени или телефону"
           placeholder="Имя или телефон"
           placeholderTextColor={c.dim}
@@ -546,8 +598,16 @@ export function StoreHome({
         renderItem={({ item, index }) => {
           if (directory)
             return (
-              <View style={{ paddingHorizontal: edge }}>
+              <View
+                style={[
+                  s.card,
+                  { marginHorizontal: edge },
+                  index === 0 && s.first,
+                  index === result.length - 1 && s.last,
+                ]}
+              >
                 <Person
+                  format={format}
                   item={item}
                   compact={compact}
                   stacked={stacked}
@@ -561,6 +621,9 @@ export function StoreHome({
             );
           const key = keyFor(item);
           const showDate = !late && item.date !== result[index - 1]?.date;
+          const endDate =
+            index === result.length - 1 ||
+            (!late && item.date !== result[index + 1]?.date);
           return (
             <View style={{ paddingHorizontal: edge }}>
               {showDate && (
@@ -577,16 +640,25 @@ export function StoreHome({
                   )}
                 </View>
               )}
-              <DueRow
-                item={item}
-                compact={compact}
-                stacked={stacked}
-                late={late}
-                busy={busy}
-                onOpen={onOpen}
-                open={expanded === key}
-                expand={() => toggle(expanded === key ? null : key)}
-              />
+              <View
+                style={[
+                  s.card,
+                  (showDate || index === 0) && s.first,
+                  endDate && s.last,
+                ]}
+              >
+                <DueRow
+                  format={format}
+                  item={item}
+                  compact={compact}
+                  stacked={stacked}
+                  late={late}
+                  busy={busy}
+                  onOpen={onOpen}
+                  open={expanded === key}
+                  expand={() => toggle(expanded === key ? null : key)}
+                />
+              </View>
             </View>
           );
         }}
@@ -600,48 +672,62 @@ export function StoreHome({
           },
         ]}
       >
-        <View style={[s.row, s.nav]}>
+        <Surface style={[s.row, s.nav]}>
           {screens.map(([key, name]) => {
             const selected = screen === key,
               badge = key === "late" && unpaid.length > 0;
+            const label = name + (badge ? ", " + people(unpaid.length) : "");
             return (
               <Pressable
                 key={key}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
-                accessibilityLabel={
-                  name + (badge ? ", " + people(unpaid.length) : "")
-                }
+                accessibilityLabel={label}
+                onLongPress={() => Alert.alert(label)}
                 style={({ pressed }) => [
                   s.navItem,
-                  key === "late" && s.wide,
+                  key === "late" && nav === "labels" && s.wide,
                   selected && s.chosen,
                   pressed && s.pressed,
                 ]}
                 onPress={() => navigate(key)}
               >
-                <Text
-                  style={[s.navText, compact && s.small, selected && s.white]}
-                >
-                  {name}
-                </Text>
-                {badge && (
-                  <View style={[s.badge, selected && s.badgeOn]}>
-                    <Text style={[s.badgeText, selected && s.white]}>
-                      {unpaid.length > 99 ? "99+" : unpaid.length}
-                    </Text>
-                  </View>
+                <View style={s.iconWrap}>
+                  <Icon name={key} color={selected ? c.accent : c.ink} />
+                  {badge && (
+                    <View style={s.badge}>
+                      <Text style={s.badgeText} maxFontSizeMultiplier={1.2}>
+                        {unpaid.length > 99 ? "99+" : unpaid.length}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                {nav === "labels" && (
+                  <Text style={[s.navText, selected && s.selectedText]}>
+                    {name}
+                  </Text>
                 )}
               </Pressable>
             );
           })}
-        </View>
+        </Surface>
+        <IconButton
+          label="Найти клиента"
+          dark={false}
+          large={!compact}
+          name="search"
+          onPress={openSearch}
+        />
       </View>
     </View>
   );
 }
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: c.paper },
+  root: { flex: 1, backgroundColor: c.canvas },
+  card: { backgroundColor: c.paper, paddingHorizontal: 14, overflow: "hidden" },
+  first: { borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  last: { borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
+  full: { maxWidth: "100%" },
   flex: { flex: 1 },
   summary: { paddingTop: 22, paddingBottom: 9, gap: 6, alignItems: "center" },
   boundary: {
@@ -649,19 +735,19 @@ const s = StyleSheet.create({
     borderColor: c.line,
   },
   payment: { paddingVertical: 19, minHeight: 82, gap: 13 },
-  identity: { gap: 6 },
+  identity: { gap: 6, maxWidth: "100%" },
   end: { alignItems: "flex-end", maxWidth: "49%" },
-  link: { textDecorationLine: "underline", color: c.ink },
+  link: { fontWeight: "600", color: c.accent },
   due: {
     color: c.ink,
-    fontSize: 18,
+    fontSize: type.amount,
     fontVariant: ["tabular-nums"],
     fontWeight: "600",
     letterSpacing: -0.6,
   },
   day: {
     paddingTop: 27,
-    paddingBottom: 2,
+    paddingBottom: 12,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 9,
@@ -669,7 +755,7 @@ const s = StyleSheet.create({
   },
   dayTitle: {
     fontWeight: "700",
-    fontSize: 22,
+    fontSize: type.title,
     color: c.ink,
     letterSpacing: -0.75,
   },
@@ -685,57 +771,64 @@ const s = StyleSheet.create({
   vertical: { flexDirection: "column", alignItems: "stretch" },
   pressed: { opacity: 0.58 },
   footer: {
-    backgroundColor: c.paper,
+    backgroundColor: c.canvas,
     paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: c.line,
-  },
-  nav: { gap: 2 },
-  navItem: {
-    alignContent: "center",
-    flex: 1,
-    minHeight: 50,
-    paddingHorizontal: 2,
-    paddingVertical: 9,
-    borderRadius: 32,
-    alignItems: "center",
-    justifyContent: "center",
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 5,
+    gap: 8,
+    alignItems: "center",
   },
-  wide: { flex: 1.32 },
-  chosen: { backgroundColor: c.ink },
+  nav: { flex: 1, padding: 4, borderRadius: 40, gap: 0 },
+  navItem: {
+    flex: 1,
+    minHeight: 58,
+    paddingVertical: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 32,
+    gap: 4,
+  },
+  wide: { flex: 1.22 },
+  chosen: { backgroundColor: c.selected },
   navText: {
+    fontSize: type.navigation,
     fontWeight: "600",
-    fontSize: 15,
-    letterSpacing: -0.42,
-    color: c.dim,
+    letterSpacing: -0.24,
+    color: c.ink,
     textAlign: "center",
-    flexShrink: 1,
   },
-  small: { fontSize: 13 },
+  selectedText: { color: c.accent },
+  iconWrap: { width: 68, alignItems: "center" },
   badge: {
-    backgroundColor: "#FCEBE8",
-    paddingHorizontal: 6,
-    minWidth: 20,
-    minHeight: 20,
-    borderRadius: 14,
+    position: "absolute",
+    top: -6,
+    left: 39,
+    minWidth: 18,
+    minHeight: 18,
+    paddingHorizontal: 3,
+    backgroundColor: c.negative,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: c.paper,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeOn: { backgroundColor: "#ffffff2b" },
-  badgeText: { color: c.negative, fontSize: 12, fontWeight: "700" },
-  white: { color: c.paper },
+  badgeText: {
+    color: c.paper,
+    fontSize: 11,
+    fontWeight: "700",
+    includeFontPadding: false,
+    fontVariant: ["tabular-nums"],
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 9,
   },
-  stack: { flexDirection: "column", alignItems: "flex-start", gap: 3 },
+  stack: { flexDirection: "column", alignItems: "stretch", gap: 6 },
   tap: {
-    minHeight: 48,
+    minHeight: space.touch,
+    minWidth: space.touch,
     paddingHorizontal: 14,
     paddingVertical: 10,
     alignItems: "center",
@@ -743,7 +836,7 @@ const s = StyleSheet.create({
     borderRadius: 32,
   },
   button: {
-    fontSize: 16,
+    fontSize: type.button,
     fontWeight: "600",
     letterSpacing: -0.35,
     textAlign: "center",
@@ -755,19 +848,25 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#ffffff24",
   },
-  dark: { minHeight: 57, backgroundColor: c.ink },
-  add: { backgroundColor: c.ink, paddingHorizontal: 18 },
+  dark: { minHeight: space.action, backgroundColor: c.accent },
+  add: { backgroundColor: c.accent, paddingHorizontal: 18 },
   soft: { backgroundColor: c.secondary, minHeight: 54 },
   clear: { paddingHorizontal: 8 },
   shop: {
     color: "white",
     fontWeight: "600",
-    fontSize: 22,
+    fontSize: type.bar,
+    textAlign: "center",
     letterSpacing: -0.8,
     flexGrow: 1,
     flexShrink: 1,
   },
-  caption: { color: "#d1d2d8", fontSize: 14, letterSpacing: -0.25 },
+  caption: {
+    color: "#d1d2d8",
+    textAlign: "center",
+    fontSize: type.label,
+    letterSpacing: -0.25,
+  },
   total: {
     color: "white",
     fontWeight: "600",
@@ -777,7 +876,7 @@ const s = StyleSheet.create({
   },
   sheet: {
     marginTop: -space.sheet,
-    backgroundColor: c.paper,
+    backgroundColor: c.canvas,
     borderTopLeftRadius: space.sheet,
     borderTopRightRadius: space.sheet,
     overflow: "hidden",
@@ -797,15 +896,18 @@ const s = StyleSheet.create({
   },
   input: {
     color: c.ink,
-    fontSize: 16,
-    flex: 1,
+    fontSize: type.input,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    minHeight: space.touch,
     minWidth: 0,
     paddingVertical: 14,
   },
   filters: {
     padding: 4,
     borderRadius: 32,
-    backgroundColor: c.secondary,
+    backgroundColor: "#e7e9ee",
     gap: 1,
   },
   tab: { flexGrow: 1, flexBasis: 0, paddingHorizontal: 3 },
@@ -817,14 +919,14 @@ const s = StyleSheet.create({
     gap: 12,
   },
   name: {
-    fontSize: 17,
+    fontSize: type.body,
     letterSpacing: -0.45,
     color: c.ink,
     fontWeight: "600",
     flexShrink: 1,
   },
   amount: {
-    fontSize: 16,
+    fontSize: type.amount,
     fontWeight: "600",
     color: c.ink,
     letterSpacing: -0.38,
@@ -840,8 +942,8 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   initials: { color: c.ink, fontWeight: "600", fontSize: 15 },
-  sub: { fontSize: 14, letterSpacing: -0.18, color: c.dim },
+  sub: { fontSize: type.caption, letterSpacing: -0.18, color: c.dim },
   red: { color: c.negative },
-  info: { color: c.dim, fontSize: 15, lineHeight: 21 },
+  info: { color: c.dim, fontSize: type.label, lineHeight: 21 },
   empty: { gap: 13, alignItems: "center", paddingVertical: 38 },
 });

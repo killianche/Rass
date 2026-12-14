@@ -230,3 +230,27 @@ test("Просрочки объединяются по человеку, не с
   assert.deepEqual(ledger.arrears([paid]), []);
   assert.equal(ledger.agenda([paid], 7).total, 100);
 });
+
+test("Мобильные размеры Rass учитывают системный текст, узкое окно и большие суммы", async () => {
+  const rules = await import("../mobile/metrics.mjs").catch(() => null);
+  assert.ok(rules, "Нужна общая шкала размеров");
+  const { metrics, layoutFor, amountSize } = rules;
+  assert.equal(metrics("ios").body, 17);
+  assert.equal(metrics("android").body, 16);
+  for (const os of ["android", "ios"]) {
+    const m = metrics(os);
+    assert.ok(m.touch >= 48 && m.action >= m.touch);
+    assert.equal(m.icon, 24);
+    assert.ok(m.caption >= 14 && m.navigation >= 12);
+  }
+  assert.equal(layoutFor(390, 1).nav, "labels");
+  assert.equal(layoutFor(320, 1).nav, "labels");
+  assert.equal(layoutFor(320, 2).nav, "icons");
+  assert.ok(layoutFor(360, 1.5).stack);
+  assert.ok(layoutFor(430, 2).stack);
+  assert.equal(layoutFor(390, 1).stack, false);
+  assert.equal(amountSize(26100, 382, 1), 54);
+  assert.ok(amountSize(1000000000, 288, 1) < amountSize(26100, 288, 1));
+  assert.ok(amountSize(26100, 320, 1.3) * 1.3 >= amountSize(26100, 320, 1));
+  assert.ok(amountSize(1000000000, 280, 2) >= 20);
+});

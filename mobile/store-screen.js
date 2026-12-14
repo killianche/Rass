@@ -18,7 +18,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Customer } from "./customer";
 import { StoreHome, Tap } from "./store-home";
 import { date, money, preview, digits } from "./store.mjs";
-import { palette as c, space } from "./design";
+import { layoutFor } from "./metrics.mjs";
+import { palette as c, space, type } from "./design";
 
 const labels = {
   lookup: "Поиск по паспорту",
@@ -80,7 +81,8 @@ export function Store({
     [uncertain, hold] = useState(false);
   const lock = useRef(false),
     safe = useSafeAreaInsets(),
-    { width } = useWindowDimensions();
+    { width, fontScale } = useWindowDimensions();
+  const { stack } = layoutFor(width, fontScale);
   const d = data.detail,
     write = shop.role !== "read",
     blocked = busy || pending;
@@ -402,11 +404,11 @@ export function Store({
                     "Сумма рассрочки",
                     "number-pad",
                   )}
-                  <View style={s.line}>
-                    <View style={{ flex: 1 }}>
+                  <View style={stack ? { gap: 16 } : s.line}>
+                    <View style={!stack && { flex: 1 }}>
                       {input("months", "Месяцев", "От 1 до 120", "number-pad")}
                     </View>
-                    <View style={{ flex: 1.35 }}>
+                    <View style={!stack && { flex: 1.35 }}>
                       {input(
                         "first",
                         "Первый платёж",
@@ -570,6 +572,7 @@ export function Store({
 }
 const s = StyleSheet.create({
   line: {
+    flexWrap: "wrap",
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
@@ -590,7 +593,12 @@ const s = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: -1.1,
   },
-  store: { fontSize: 17, fontWeight: "600", color: c.paper, flexShrink: 1 },
+  store: {
+    fontSize: type.input,
+    fontWeight: "600",
+    color: c.paper,
+    flexShrink: 1,
+  },
   info: {
     backgroundColor: c.secondary,
     borderRadius: 20,
@@ -599,7 +607,7 @@ const s = StyleSheet.create({
   },
   label: {
     fontWeight: "600",
-    fontSize: 15,
+    fontSize: type.label,
     letterSpacing: -0.25,
     color: c.ink,
   },
@@ -610,14 +618,14 @@ const s = StyleSheet.create({
     color: c.ink,
     flexShrink: 1,
   },
-  note: { fontSize: 15, color: c.dim, lineHeight: 22, flexShrink: 1 },
-  error: { fontSize: 15, color: c.negative },
+  note: { fontSize: type.label, color: c.dim, lineHeight: 22, flexShrink: 1 },
+  error: { fontSize: type.label, color: c.negative },
   input: {
     minHeight: 56,
     borderRadius: 17,
     backgroundColor: c.secondary,
     color: c.ink,
-    fontSize: 17,
+    fontSize: type.input,
     padding: 15,
   },
   code: { fontSize: 29, fontWeight: "600", letterSpacing: 1.3, color: c.ink },

@@ -16,7 +16,8 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { palette as c, space } from "./design";
+import { layoutFor } from "./metrics.mjs";
+import { palette as c, space, type } from "./design";
 import { credentials } from "./access.mjs";
 
 function Action({
@@ -47,7 +48,7 @@ function Action({
           styles.buttonText,
           kind === "primary" && { color: c.paper },
           kind === "toggle" && { fontSize: 15 },
-          tab && { fontSize: 15, color: selected ? c.ink : c.dim },
+          tab && { fontSize: type.label, color: selected ? c.ink : c.dim },
         ]}
       >
         {children}
@@ -124,7 +125,8 @@ export function Access({
   onRetry,
 }) {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  const { stack } = layoutFor(width, fontScale);
   const [register, setRegister] = useState(false);
   const [form, setForm] = useState({});
   const [errors, setErrors] = useState({});
@@ -373,7 +375,7 @@ export function Access({
                 </Action>
               ))}
             {setup && !invite && (
-              <View style={styles.tabs}>
+              <View style={[styles.tabs, stack && { flexDirection: "column" }]}>
                 <Action
                   busy={busy}
                   kind="tab"
@@ -491,7 +493,7 @@ const styles = StyleSheet.create({
     fontSize: 58,
     letterSpacing: -3.6,
   },
-  tagline: { color: "#d0d1d7", fontSize: 17, letterSpacing: -0.4 },
+  tagline: { color: "#d0d1d7", fontSize: type.input, letterSpacing: -0.4 },
   sheet: {
     marginTop: -space.sheet,
     backgroundColor: c.paper,
@@ -503,7 +505,12 @@ const styles = StyleSheet.create({
   },
   column: { gap: 22, maxWidth: 480, width: "100%" },
   title: { fontSize: 30, letterSpacing: -1, fontWeight: "700", color: c.ink },
-  label: { fontSize: 15, color: c.ink, fontWeight: "600", letterSpacing: -0.2 },
+  label: {
+    fontSize: type.label,
+    color: c.ink,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
   field: {
     borderRadius: 17,
     backgroundColor: c.secondary,
@@ -516,14 +523,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flex: 1,
     minHeight: 56,
-    fontSize: 17,
+    fontSize: type.input,
     paddingHorizontal: 16,
     paddingVertical: 12,
     color: c.ink,
     letterSpacing: -0.25,
   },
-  hint: { fontSize: 14, color: c.dim, letterSpacing: -0.2 },
-  error: { fontSize: 15, color: c.negative },
+  hint: { fontSize: type.caption, color: c.dim, letterSpacing: -0.2 },
+  error: { fontSize: type.label, color: c.negative },
   action: {
     minHeight: space.action,
     padding: 12,
@@ -531,14 +538,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 40,
   },
-  primary: { backgroundColor: c.ink, marginTop: 4 },
+  primary: { backgroundColor: c.accent, marginTop: 4 },
   secondary: { backgroundColor: c.secondary },
   plain: { minHeight: space.touch },
   toggle: { minHeight: space.touch, paddingHorizontal: 14 },
   buttonText: {
     color: c.ink,
     fontWeight: "600",
-    fontSize: 17,
+    fontSize: type.button,
     letterSpacing: -0.35,
     textAlign: "center",
     flexShrink: 1,
@@ -551,14 +558,24 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     padding: 4,
   },
-  tab: { flex: 1, minHeight: space.touch, paddingHorizontal: 5 },
+  tab: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: space.touch,
+    paddingHorizontal: 5,
+  },
   selected: { backgroundColor: c.paper, boxShadow: "0 1px 5px #11121615" },
-  body: { fontSize: 16, color: c.dim, lineHeight: 23, letterSpacing: -0.25 },
+  body: {
+    fontSize: type.body,
+    color: c.dim,
+    lineHeight: 23,
+    letterSpacing: -0.25,
+  },
   invitation: {
     gap: 6,
     backgroundColor: c.secondary,
     padding: 20,
     borderRadius: 20,
   },
-  store: { fontSize: 22, color: c.ink, fontWeight: "600" },
+  store: { fontSize: type.title, color: c.ink, fontWeight: "600" },
 });

@@ -1,0 +1,65 @@
+name: Rass native display checks
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  EXPO_PUBLIC_DEMO: '1'
+  EXPO_NO_TELEMETRY: '1'
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Compile offline demo for Simulator
+        working-directory: mobile
+        run: |
+          npm ci
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install --repo-update
+          xcodebuild -quiet -workspace Rass.xcworkspace -scheme Rass -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO build
+      - name: Capture iPhone with Dynamic Type
+        run: bash ci/preview-iphone.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Rass-iPhone
+          path: previews/*.png
+          if-no-files-found: error
+          retention-days: 7
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile offline demo for emulator
+        working-directory: mobile
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Capture Android with font scaling
+        run: bash ci/preview-android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Rass-Android
+          path: previews/*.png
+          if-no-files-found: error
+          retention-days: 7
