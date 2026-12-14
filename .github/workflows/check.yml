@@ -1,0 +1,56 @@
+name: Rass checks and Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  EXPO_PUBLIC_DEMO: '1'
+  EXPO_NO_TELEMETRY: '1'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - run: node --test server/test.mjs server/mobile.test.mjs
+      - run: cd design/reference/v1 && sha256sum --check SHA256SUMS
+      - run: npm ci --prefix mobile
+      - run: cd mobile && npx expo install --check && npx expo export --platform ios --platform android
+  apk:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generate Android
+        working-directory: mobile
+        run: |
+          npm ci
+          RASS_BUILD_NUMBER="$GITHUB_RUN_NUMBER" npx expo prebuild --platform android --no-install
+      - name: Build demo for ARM64 devices
+        working-directory: mobile/android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rass-Android-demo-${{ github.run_number }}
+          path: mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14

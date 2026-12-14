@@ -1,0 +1,72 @@
+name: Rass iOS
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload signed demo to TestFlight
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+jobs:
+  ios:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      EXPO_PUBLIC_DEMO: '1'
+      EXPO_NO_TELEMETRY: '1'
+      RASS_DISTRIBUTION: ${{ inputs.testflight && '1' || '0' }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Test and prepare
+        run: |
+          node --test ../server/test.mjs ../server/mobile.test.mjs
+          xcodebuild -version
+          npm ci
+          RASS_BUILD_NUMBER="$((GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))" npx expo prebuild --platform ios --no-install
+          cd ios && pod install --repo-update
+      - name: Compile simulator demo
+        if: ${{ !inputs.testflight }}
+        run: |
+          xcodebuild -quiet -workspace ios/Rass.xcworkspace -scheme Rass -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO build
+          ditto -c -k --keepParent "$RUNNER_TEMP/DD/Build/Products/Release-iphonesimulator/Rass.app" "$RUNNER_TEMP/Rass-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.testflight }}
+        with:
+          name: Rass-iOS-simulator
+          path: ${{ runner.temp }}/Rass-simulator.zip
+          if-no-files-found: error
+      - name: Sign and export
+        if: inputs.testflight
+        env:
+          P12: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          CERT_PASS: ${{ secrets.APPLE_CERT_P12_PASSWORD }}
+          PROFILE: ${{ secrets.APPLE_PROFILE_BASE64 }}
+        run: bash ../ci/sign-ios.sh
+      - name: TestFlight only
+        if: inputs.testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/private_keys"
+          key="$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'unlink "$key"' EXIT
+          printf '%s' "${ASC_KEY_P8:?}" | base64 -D > "$key"
+          xcrun altool --upload-app -f "$RUNNER_TEMP"/export/*.ipa -t ios --apiKey "${ASC_KEY_ID:?}" --apiIssuer "${ASC_ISSUER_ID:?}"
