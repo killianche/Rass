@@ -1,5 +1,7 @@
 import { schedule } from "./schedule.mjs";
-export const money = (n) => n.toLocaleString("ru-RU") + " ₽";
+// Let thousands wrap if necessary, but keep the currency with the final group.
+export const money = (n) =>
+  n.toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ") + "\u00a0₽";
 export const date = (iso) =>
   new Date(iso.slice(0, 10) + "T12:00:00Z").toLocaleDateString("ru-RU", {
     day: "numeric",

@@ -1,4 +1,4 @@
-import { displayPhone } from "./store.mjs";
+import { displayPhone, money as fmt } from "./store.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Alert,
@@ -18,7 +18,6 @@ import { layoutFor, amountSize } from "./metrics.mjs";
 import { IconButton } from "./store-controls";
 import { palette as c, space, type } from "./design";
 import { schedule } from "./schedule.mjs";
-const fmt = (n) => n.toLocaleString("ru-RU") + " ₽";
 const date = (s, year = false) =>
   s
     ? new Date(s.slice(0, 10) + "T12:00:00Z").toLocaleDateString("ru-RU", {
@@ -124,14 +123,14 @@ function Receipt({ p, name, onClose, onPay }) {
           ]}
         >
           <ScrollView contentContainerStyle={{ gap: 15 }}>
-            <View style={line}>
-              <T size={23} b>
+            <View style={stack ? s.stack : line}>
+              <T size={type.title} b>
                 Отметить оплату
               </T>
               <Pressable
                 accessibilityRole="button"
                 disabled={busy || uncertain}
-                style={s.nav}
+                style={[s.nav, stack && { backgroundColor: c.secondary }]}
                 onPress={onClose}
               >
                 <T size={type.caption}>Закрыть</T>

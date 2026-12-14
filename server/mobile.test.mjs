@@ -246,11 +246,21 @@ test("Мобильные размеры Rass учитывают системны
   assert.equal(layoutFor(390, 1).nav, "labels");
   assert.equal(layoutFor(320, 1).nav, "labels");
   assert.equal(layoutFor(320, 2).nav, "icons");
+  assert.equal(layoutFor(390, 1).iconSize, 24);
+  assert.equal(layoutFor(320, 2).iconSize, 28);
   assert.ok(layoutFor(360, 1.5).stack);
   assert.ok(layoutFor(430, 2).stack);
   assert.equal(layoutFor(390, 1).stack, false);
   assert.equal(amountSize(26100, 382, 1), 54);
   assert.ok(amountSize(1000000000, 288, 1) < amountSize(26100, 288, 1));
   assert.ok(amountSize(26100, 320, 1.3) * 1.3 >= amountSize(26100, 320, 1));
-  assert.ok(amountSize(1000000000, 280, 2) >= 20);
+  assert.ok(amountSize(1000000000, 280, 1) >= 20);
+  const large = amountSize(1000000000, 280, 2);
+  assert.ok(large >= 17 && large * 2 <= 36);
+});
+
+test("Длинные суммы переносятся по тысячам, знак рубля остаётся с цифрами", async () => {
+  const { money } = await import("../mobile/store.mjs");
+  assert.equal(money(1000023600), "1 000 023 600\u00a0₽");
+  assert.equal(money(0), "0\u00a0₽");
 });

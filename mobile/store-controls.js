@@ -1,12 +1,13 @@
 import React from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 import {
   GlassView,
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from "expo-glass-effect";
-import { palette as c, space, type } from "./design";
+import { layoutFor } from "./metrics.mjs";
+import { palette as c, space } from "./design";
 
 const nativeGlass =
   Platform.OS === "ios" &&
@@ -57,11 +58,13 @@ const drawings = {
   back: <Path d="M20 12H4m7-7-7 7 7 7" />,
 };
 export function Icon({ name, color = c.ink }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { iconSize } = layoutFor(width, fontScale);
   return (
     <Svg
       accessible={false}
-      width={type.icon}
-      height={type.icon}
+      width={iconSize}
+      height={iconSize}
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}

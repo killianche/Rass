@@ -17,7 +17,8 @@ import { Store } from "./store-screen";
 import { Demo } from "./store-demo";
 import { Access } from "./access-screen";
 import { destination } from "./access.mjs";
-import { palette } from "./design";
+import { money } from "./store.mjs";
+import { palette, type, space } from "./design";
 import Constants from "expo-constants";
 
 const endpoint =
@@ -28,7 +29,6 @@ const endpoint =
       : "http://127.0.0.1:4187/api"
     : "");
 const { ink, ink: green, secondary: soft, dim: muted, negative: red } = palette;
-const money = (n) => n.toLocaleString("ru-RU") + " ₽";
 const date = (s) => s.slice(0, 10).split("-").reverse().join(".");
 const roles = {
   client: "Клиент",
@@ -42,13 +42,14 @@ const row = {
   gap: 10,
   justifyContent: "space-between",
 };
-function T({ children, size = 16, bold, color = ink }) {
+function T({ children, size = type.body, bold, color = ink, center }) {
   return (
     <Text
       selectable
       style={{
         color,
         fontSize: size,
+        textAlign: center ? "center" : "auto",
         fontWeight: bold ? "700" : "400",
         flexShrink: 1,
       }}
@@ -66,11 +67,19 @@ function Button({ children, onPress, light, small }) {
         backgroundColor: light ? soft : green,
         borderRadius: 15,
         padding: small ? 12 : 16,
+        minWidth: space.touch,
+        minHeight: small ? space.touch : space.action,
+        justifyContent: "center",
         alignItems: "center",
         opacity: pressed ? 0.65 : 1,
       })}
     >
-      <T size={small ? 14 : 16} bold color={light ? green : "white"}>
+      <T
+        size={small ? type.caption : type.button}
+        bold
+        center
+        color={light ? green : "white"}
+      >
         {children}
       </T>
     </Pressable>
@@ -568,7 +577,7 @@ function Main() {
         )}
         {data.notices.map((n) => (
           <Card key={n.id}>
-            <T color={muted} size={13}>
+            <T color={muted} size={type.caption}>
               {date(n.created)}
             </T>
             <T>{n.body}</T>
@@ -583,7 +592,7 @@ function Main() {
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <View style={{ ...row, padding: 18 }}>
+        <View style={{ ...row, padding: 18, flexWrap: "wrap" }}>
           <T size={24} color={green} bold>
             Rass
           </T>
