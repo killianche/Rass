@@ -1,11 +1,9 @@
+import { displayPhone } from "./store.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Alert,
   View,
   Text,
-  TextInput,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   Modal,
@@ -17,11 +15,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { palette as c, space } from "./design";
-import { schedule, demoPlan, createDemo, applyPayment } from "./schedule.mjs";
+import { schedule } from "./schedule.mjs";
 const fmt = (n) => n.toLocaleString("ru-RU") + " ₽";
 const date = (s, year = false) =>
   s
-    ? new Date(s + "T12:00:00Z").toLocaleDateString("ru-RU", {
+    ? new Date(s.slice(0, 10) + "T12:00:00Z").toLocaleDateString("ru-RU", {
         day: "numeric",
         month: "long",
         ...(year ? { year: "numeric" } : {}),
@@ -75,6 +73,9 @@ function Action({ children, onPress, dark = false, disabled = false }) {
 function Receipt({ p, name, onClose, onPay }) {
   const [value, set] = useState(String(p.late || p.due)),
     [replace, R] = useState(true),
+    [uncertain, hold] = useState(false),
+    [issue, report] = useState(""),
+    [conflict, stale] = useState(false),
     [busy, B] = useState(false);
   const key = useRef(Date.now() + "-" + Math.random()),
     lock = useRef(false);
@@ -85,11 +86,14 @@ function Receipt({ p, name, onClose, onPay }) {
     if (!ok || lock.current) return;
     lock.current = true;
     B(true);
+    report("");
     try {
-      await onPay(p, n, key.current);
-      onClose();
+      await onPay(p, n, key.current, uncertain);
+      onClose(false);
     } catch (e) {
-      Alert.alert("Rass", e.message);
+      report(e.message);
+      hold(!!e.uncertain);
+      stale(e.status === 409);
       lock.current = false;
       B(false);
     }
@@ -99,7 +103,7 @@ function Receipt({ p, name, onClose, onPay }) {
       visible
       transparent
       animationType="slide"
-      onRequestClose={() => !busy && onClose()}
+      onRequestClose={() => !busy && !uncertain && onClose()}
     >
       <View style={s.overlay}>
         <View
@@ -115,7 +119,7 @@ function Receipt({ p, name, onClose, onPay }) {
               </T>
               <Pressable
                 accessibilityRole="button"
-                disabled={busy}
+                disabled={busy || uncertain}
                 style={s.nav}
                 onPress={onClose}
               >
@@ -133,7 +137,7 @@ function Receipt({ p, name, onClose, onPay }) {
                 (label, i) => (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={busy}
+                    disabled={busy || uncertain}
                     style={s.chip}
                     key={label}
                     onPress={() => {
@@ -171,7 +175,7 @@ function Receipt({ p, name, onClose, onPay }) {
               {"123456789 0⌫".split("").map((k) => (
                 <Pressable
                   key={k}
-                  disabled={busy || k === " "}
+                  disabled={busy || uncertain || conflict || k === " "}
                   accessibilityLabel={k === "⌫" ? "Удалить цифру" : k}
                   accessibilityRole="button"
                   style={({ pressed }) => ({
@@ -198,8 +202,17 @@ function Receipt({ p, name, onClose, onPay }) {
             <T size={14} center color={c.dim}>
               Деньги уже получены вне приложения
             </T>
-            <Action dark disabled={busy || !ok} onPress={confirm}>
-              {busy ? "Сохранение…" : "Записать " + fmt(n)}
+            {!!issue && (
+              <Text accessibilityRole="alert" style={{ color: c.negative }}>
+                {issue}
+              </Text>
+            )}
+            <Action dark disabled={busy || !ok || conflict} onPress={confirm}>
+              {busy
+                ? "Сохранение…"
+                : uncertain
+                  ? "Проверить оплату " + fmt(n)
+                  : "Записать " + fmt(n)}
             </Action>
           </ScrollView>
         </View>
@@ -214,7 +227,8 @@ export function Customer({
   onAdd,
   onInvite,
   onMenu,
-  reset,
+  message,
+  onRefresh,
 }) {
   const [id, choose] = useState(null),
     [tab, show] = useState(0),
@@ -228,6 +242,7 @@ export function Customer({
     d.plans[0];
   const scroll = useRef(null);
   useEffect(() => {
+    if (!BackHandler?.addEventListener) return;
     const h = BackHandler.addEventListener("hardwareBackPress", () => {
       onBack();
       return true;
@@ -267,7 +282,7 @@ export function Customer({
               onPress={onBack}
             >
               <T color="white" size={14}>
-                {reset ? "Демо" : "Назад"}
+                Назад
               </T>
             </Pressable>
             <View style={s.avatar}>
@@ -291,7 +306,7 @@ export function Customer({
               {d.name}
             </T>
             <T center size={14} color="#c6c7cd">
-              {d.phone}
+              {displayPhone(d.phone)}
             </T>
           </View>
           <View style={{ marginTop: 22, gap: 4 }}>
@@ -363,6 +378,12 @@ export function Customer({
               </T>
             </View>
           </View>
+          {!!message && (
+            <>
+              <T color={c.negative}>{message}</T>
+              <Action onPress={onRefresh}>Обновить</Action>
+            </>
+          )}
           {onPay && p.remaining > 0 && (
             <Action dark onPress={() => open(p)}>
               Отметить оплату
@@ -485,7 +506,12 @@ export function Customer({
                     ]}
                   >
                     <View style={{ flex: 1, gap: 5 }}>
-                      <T b>{date(x.date || x.created, true)}</T>
+                      <T b>
+                        {date(x.date || x.created, true)}
+                        {x.created?.includes("T")
+                          ? " · " + x.created.slice(11, 16)
+                          : ""}
+                      </T>
                       <T size={13} color={c.dim}>
                         {subtitle}
                       </T>
@@ -502,9 +528,13 @@ export function Customer({
         <Receipt
           p={pay}
           name={d.name}
-          onClose={() => open(null)}
+          onClose={(refresh = true) => {
+            open(null);
+            if (refresh) onRefresh?.();
+          }}
           onPay={async (...args) => {
             await onPay(...args);
+            choose(args[0].id);
             show(2);
           }}
         />
@@ -565,121 +595,3 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
 });
-function AddDemo({ save, close }) {
-  const [sum, S] = useState("30000"),
-    [months, M] = useState("6"),
-    [date, D] = useState("18.01.2027");
-  const field = (label, val, set, number = true) => (
-    <View style={{ gap: 6 }}>
-      <T color={c.dim}>{label}</T>
-      <TextInput
-        accessibilityLabel={label}
-        value={val}
-        onChangeText={set}
-        keyboardType={number ? "number-pad" : "default"}
-        style={{
-          padding: 15,
-          fontSize: 18,
-          borderRadius: 15,
-          color: c.ink,
-          backgroundColor: c.secondary,
-        }}
-      />
-    </View>
-  );
-  return (
-    <Modal transparent onRequestClose={close}>
-      <KeyboardAvoidingView
-        style={s.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={[s.sheet, { maxHeight: "92%" }]}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 18, paddingBottom: 24 }}
-          >
-            <T size={24} b>
-              Новая рассрочка
-            </T>
-            <T>Адам Аушев · Орбита · Демо</T>
-            {field("Остаток после первого взноса, ₽", sum, S)}
-            {field("Количество месяцев", months, M)}
-            {field("Первый платёж, ДД.ММ.ГГГГ", date, D, false)}
-            <Action
-              dark
-              onPress={() => {
-                try {
-                  save(Number(sum), Number(months), date);
-                } catch (e) {
-                  Alert.alert("Rass", e.message);
-                }
-              }}
-            >
-              Записать
-            </Action>
-            <Action onPress={close}>Отмена</Action>
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-export function Demo() {
-  const [plans, set] = useState(() => [demoPlan()]),
-    [adding, add] = useState(false),
-    [version, reload] = useState(0);
-  function reset(late) {
-    set([demoPlan(late)]);
-    reload((v) => v + 1);
-  }
-  function menu() {
-    Alert.alert(
-      "Rass · Демо",
-      "Вымышленные данные на 13 декабря 2026 года. Изменения сохраняются до перезапуска.",
-      [
-        { text: "Обычный график", onPress: () => reset(false) },
-        { text: "Две просрочки", onPress: () => reset(true) },
-        { text: "Закрыть", style: "cancel" },
-      ],
-    );
-  }
-  return (
-    <>
-      <Customer
-        key={version}
-        reset={reset}
-        detail={{
-          name: "Адам Аушев",
-          phone: "+7 900 000-00-00",
-          plans,
-          other: [
-            {
-              id: 875,
-              store: "Меридиан",
-              remaining: 36000,
-              next: "2026-12-24",
-              due: 9000,
-            },
-          ],
-        }}
-        onAdd={() => add(true)}
-        onPay={(p, n) =>
-          set(plans.map((x) => (x.id === p.id ? applyPayment(x, n) : x)))
-        }
-        onBack={menu}
-        onMenu={menu}
-      />
-      {adding && (
-        <AddDemo
-          close={() => add(false)}
-          save={(sum, months, date) => {
-            const plan = createDemo(1042 + plans.length, sum, months, date);
-            set([plan, ...plans]);
-            reload((v) => v + 1);
-            add(false);
-          }}
-        />
-      )}
-    </>
-  );
-}

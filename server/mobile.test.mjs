@@ -84,3 +84,81 @@ test("Пароль без обрезки, старый вход и отдель�
     credentials({ ...valid, password: "x".repeat(129) }, true).errors.password,
   );
 });
+
+test("Поиск по имени и телефону, ближайший взнос и просрочка без изменения итогов", async () => {
+  const store = await import("../mobile/store.mjs").catch(() => null);
+  assert.ok(store, "Нужны фильтры магазина");
+  const rows = [
+    {
+      name: "Лейла Саидова",
+      phone: "79111111110",
+      today: 0,
+      late: 0,
+      remaining: 0,
+      next: null,
+    },
+    {
+      name: "Пётр Петров",
+      phone: "79112223344",
+      today: 100,
+      late: 0,
+      remaining: 300,
+      next: "2026-12-14",
+    },
+    {
+      name: "Лейла Саидова",
+      phone: "79111111111",
+      today: 0,
+      late: 90,
+      remaining: 900,
+      next: "2026-12-01",
+    },
+  ];
+  assert.deepEqual(store.visible(rows, "8 (911) 222-33-44", "all"), [rows[1]]);
+  assert.deepEqual(store.visible(rows, "петр", "today"), [rows[1]]);
+  assert.deepEqual(store.visible(rows, "Саидова Лейла", "late"), [rows[2]]);
+  assert.deepEqual(store.visible(rows, "", "all"), [rows[2], rows[1], rows[0]]);
+  assert.deepEqual(store.visible(rows, "петр", "late"), []);
+  assert.deepEqual(store.totals(rows), {
+    remaining: 1200,
+    today: 100,
+    late: 90,
+  });
+});
+test("Предпросмотр рассрочки без округления суммы и подмены несуществующей даты", async () => {
+  const store = await import("../mobile/store.mjs").catch(() => null);
+  assert.ok(store, "Нужен предпросмотр");
+  const draft = { total: "10 000", months: "3", first: "31.01.2027" };
+  assert.deepEqual(
+    store.preview(draft).rows.map((x) => [x.date, x.value]),
+    [
+      ["2027-01-31", 3333],
+      ["2027-02-28", 3333],
+      ["2027-03-31", 3334],
+    ],
+  );
+  for (const patch of [
+    { total: "1e5" },
+    { total: "2" },
+    { first: "29.02.2027" },
+    { months: "121" },
+    { total: "10,01" },
+  ])
+    assert.ok(store.preview({ ...draft, ...patch }).error);
+});
+test("Сборка с сервером требует адрес HTTPS API без встроенных данных доступа", async () => {
+  const cfg = await import("../ci/endpoint.mjs").catch(() => null);
+  assert.ok(cfg, "Нужна проверка адреса сервера для сборки");
+  for (const url of [
+    "",
+    "http://example.com/api",
+    "https://example.com",
+    "https://name@example.com/api",
+    "https://example.com/api?q=1",
+  ])
+    assert.throws(() => cfg.checkEndpoint(url));
+  assert.equal(
+    cfg.checkEndpoint("https://test.example.com/api"),
+    "https://test.example.com/api",
+  );
+});

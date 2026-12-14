@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   Text,
   View,
-  TextInput,
   ScrollView,
   Pressable,
   Alert,
@@ -14,7 +13,8 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Secure from "expo-secure-store";
-import { Customer, Demo } from "./customer";
+import { Store } from "./store";
+import { Demo } from "./store-demo";
 import { Access } from "./access-screen";
 import { destination } from "./access.mjs";
 import { palette } from "./design";
@@ -29,7 +29,7 @@ const endpoint =
     : "");
 const { ink, ink: green, secondary: soft, dim: muted, negative: red } = palette;
 const money = (n) => n.toLocaleString("ru-RU") + " ₽";
-const date = (s) => s.split("-").reverse().join(".");
+const date = (s) => s.slice(0, 10).split("-").reverse().join(".");
 const roles = {
   client: "Клиент",
   owner: "Владелец",
@@ -90,43 +90,7 @@ function Card({ children }) {
     </View>
   );
 }
-function Input({
-  label,
-  value,
-  onChangeText,
-  type = "default",
-  secret = false,
-  hint,
-}) {
-  return (
-    <View style={{ gap: 6 }}>
-      <T size={14} color={muted}>
-        {label}
-      </T>
-      <TextInput
-        accessibilityLabel={label}
-        autoCapitalize="none"
-        autoCorrect={false}
-        secureTextEntry={secret}
-        value={value || ""}
-        onChangeText={onChangeText}
-        keyboardType={type}
-        placeholder={hint}
-        placeholderTextColor="#758883"
-        style={{
-          fontSize: 17,
-          color: ink,
-          backgroundColor: "white",
-          borderColor: "#c9dcd4",
-          borderWidth: 1,
-          borderRadius: 14,
-          padding: 14,
-        }}
-      />
-    </View>
-  );
-}
-function Plan({ p, pay }) {
+function Plan({ p }) {
   const [open, set] = useState(false);
   return (
     <Card>
@@ -161,7 +125,7 @@ function Plan({ p, pay }) {
             : money(p.due) + " до " + date(p.next)}
         </T>
       )}
-      {pay && p.remaining > 0 && <Button onPress={pay}>Отметить оплату</Button>}
+
       <Button light small onPress={() => set(!open)}>
         {open ? "Скрыть" : "История оплат · " + p.payments.length}
       </Button>
@@ -186,7 +150,15 @@ function Plan({ p, pay }) {
 export default function App() {
   return (
     <SafeAreaProvider>
-      {process.env.EXPO_PUBLIC_DEMO === "1" || !endpoint ? <Demo /> : <Main />}
+      {process.env.EXPO_PUBLIC_DEMO === "1" ? (
+        <Demo />
+      ) : !endpoint ? (
+        <SafeAreaView>
+          <T>Не задан адрес тестового сервера Rass.</T>
+        </SafeAreaView>
+      ) : (
+        <Main />
+      )}
     </SafeAreaProvider>
   );
 }
@@ -229,6 +201,7 @@ function Main() {
       if (!r.ok || !x || x.error) {
         const err = Error(x?.error || "Сервис временно недоступен");
         err.uncertain = r.status >= 500;
+        err.status = r.status;
         throw err;
       }
       return x;
@@ -294,7 +267,10 @@ function Main() {
       c = null;
     }
     if (h) Object.assign(state, await api("list", { shop: h }, key));
-    if (c) state.detail = await api("detail", { shop: h, client: c }, key);
+    if (c) {
+      state.detail = await api("detail", { shop: h, client: c }, key);
+      state.clientId = c;
+    }
     D(state);
     H(h);
     C(c);
@@ -391,49 +367,56 @@ function Main() {
       clearInterval(timer);
     };
   }, [session, shop, client, !!data]);
-  const field = (k, label, type, secret, hint) => (
-    <Input
-      {...{ label, type, secret, hint }}
-      value={form[k]}
-      onChangeText={(v) => F((f) => ({ ...f, [k]: v }))}
-    />
-  );
+  async function perform(op, args = {}) {
+    if (lock.current) throw Error("Дождитесь обновления и повторите действие.");
+    lock.current = true;
+    B(true);
+    E("");
+    try {
+      if (op === "open") return await load(session, shop, args.client);
+      if (op === "refresh") return await load();
+      const result = await api(op, args);
+      if (result.recorded === false)
+        throw Error(
+          "Запись не найдена. Проверьте данные перед повторной отправкой.",
+        );
+      if (
+        result.recorded ||
+        ["add", "pay", "plan", "role", "remove"].includes(op)
+      ) {
+        try {
+          await load(session, shop, op === "add" ? result.id : client);
+        } catch (e) {
+          if (!e.uncertain) throw e;
+          D(null);
+          E("Запись сохранена. Обновите данные.");
+        }
+      }
+      return result;
+    } catch (e) {
+      if (e.message === "Войдите снова") {
+        await reset();
+        E("Сессия истекла. Войдите снова.");
+      } else if (e.message === "Нет доступа") {
+        D(null);
+        H(null);
+        C(null);
+        go("home");
+        E("Доступ изменился. Обновите данные.");
+      }
+      throw e;
+    } finally {
+      B(false);
+      lock.current = false;
+    }
+  }
   const button = (label, fn, light = false) => (
     <Button light={light} onPress={() => run(fn)}>
       {label}
     </Button>
   );
-  const save =
-    (op, args = {}, h = shop, c = client) =>
-    async () => {
-      const result = await api(op, args);
-      go("home");
-      await load(session, h, op === "add" ? result.id : c);
-    };
-  const codeButton = (label, op, role) =>
-    button(
-      label,
-      async () => {
-        const x = await api(op, { role });
-        go("code", x);
-      },
-      true,
-    );
-  const current = data?.shops.find((x) => x.id === shop),
-    write = current && current.role !== "read",
-    d = data?.detail;
-  const plans = (items, editable = false) =>
-    items.map((p) => (
-      <Plan
-        key={p.id}
-        p={p}
-        pay={
-          editable
-            ? () => go("pay", { p, request: Date.now() + "-" + Math.random() })
-            : null
-        }
-      />
-    ));
+  const current = data?.shops.find((x) => x.id === shop);
+  const plans = (items) => items.map((p) => <Plan key={p.id} p={p} />);
   const join = (
     <Button light onPress={() => go("join", { from: page })}>
       Ввести код приглашения
@@ -528,225 +511,26 @@ function Main() {
         )}
       </>
     );
-  else if (page === "code")
-    screen = (
-      <Card>
-        <T>Одноразовый код на 15 минут</T>
-        {title(form.code)}
-        <T>
-          Покажите код лично получателю после проверки его личности. В
-          приложении нужно открыть «Профиль» и ввести код.
-        </T>
-      </Card>
-    );
-  else if (page === "team")
-    screen = (
-      <>
-        {title("Сотрудники")}
-        {codeButton("Пригласить сотрудника", "staff", "edit")}
-        {codeButton("Пригласить для просмотра", "staff", "read")}
-        {data.team?.map((m) => (
-          <Card key={m.id}>
-            <T bold>
-              {m.name} · {roles[m.role]}
-            </T>
-            {m.role !== "owner" &&
-              button("Отключить доступ", save("remove", { id: m.id }), true)}
-          </Card>
-        ))}
-      </>
-    );
-  else if (page === "lookup")
-    screen = (
-      <>
-        {title("Поиск по паспорту")}
-        {field("passport", "Серия и номер", "number-pad", false, "0000 000000")}
-        <T color={muted}>
-          Тестовая версия. Используйте только вымышленные данные.
-        </T>
-        {button("Найти клиента", async () => {
-          const x = await api("lookup", form);
-          if (x.existing) {
-            await load(session, shop, x.existing);
-            go("home");
-          } else
-            go(x.found ? "found" : "add", { passport: form.passport, ...x });
-        })}
-      </>
-    );
-  else if (page === "found")
-    screen = (
-      <>
-        {title(form.name)}
-        <T>{form.phone}</T>
-        {button(
-          "Добавить в мой магазин",
-          save("add", { passport: form.passport, found: true }),
-        )}
-        {form.plans.length ? plans(form.plans) : <T>Рассрочек пока нет</T>}
-      </>
-    );
-  else if (page === "add")
-    screen = (
-      <>
-        {title("Новый клиент")}
-        <T>Профиль не найден. Укажите данные клиента.</T>
-        {field("name", "Имя и фамилия")}
-        {field("phone", "Телефон с кодом страны", "phone-pad")}
-        {button("Добавить клиента", save("add", form))}
-      </>
-    );
-  else if (page === "plan")
-    screen = (
-      <>
-        {title("Новая рассрочка")}
-        <T>{d?.name}</T>
-        {field("total", "Осталось выплатить, ₽", "number-pad")}
-        {field("months", "Количество месяцев", "number-pad")}
-        {field("first", "Первый платёж", "default", false, "ДД.ММ.ГГГГ")}
-        <T color={muted}>
-          Платежи раз в месяц. Если был первый взнос, вычтите его из суммы.
-        </T>
-        {button(
-          "Записать",
-          save("plan", {
-            request: form.request,
-            total: Number(form.total),
-            months: Number(form.months),
-            first: form.first?.split(".").reverse().join("-"),
-          }),
-        )}
-      </>
-    );
-  else if (page === "pay")
-    screen = (
-      <>
-        {title("Отметить оплату")}
-        <T>
-          {d?.name} · №{form.p.id}
-        </T>
-        <T>Остаток {money(form.p.remaining)}</T>
-        {field("value", "Уже получено, ₽", "number-pad")}
-        <T color={muted}>
-          Запись в истории. Деньги со счёта клиента не списываются.
-        </T>
-        {button(
-          "Подтвердить получение",
-          save("pay", {
-            plan: form.p.id,
-            value: Number(form.value),
-            request: form.request,
-          }),
-        )}
-      </>
-    );
-  else if (d?.plans.length && current) {
-    return (
-      <Customer
-        key={client}
-        detail={d}
-        onBack={() => select(shop)}
-        onMenu={() => go("menu")}
-        onAdd={
-          write
-            ? () => go("plan", { request: Date.now() + "-" + Math.random() })
-            : undefined
-        }
-        onInvite={
-          write && d.canInvite
-            ? () => run(async () => go("code", await api("invite")))
-            : undefined
-        }
-        onPay={
-          write
-            ? async (p, value, request) => {
-                await api("pay", { plan: p.id, value, request });
-                try {
-                  await load();
-                } catch {
-                  D(null);
-                  Alert.alert(
-                    "Платёж записан",
-                    "Обновите данные для просмотра остатка",
-                  );
-                }
-              }
-            : undefined
-        }
-      />
-    );
-  } else if (d)
-    screen = (
-      <>
-        {title(d.name)}
-        <T color={muted}>
-          {d.phone} · {d.linked ? "Аккаунт привязан" : "Без аккаунта"}
-        </T>
-        {write && (
-          <Button
-            onPress={() =>
-              go("plan", { request: Date.now() + "-" + Math.random() })
-            }
-          >
-            Новая рассрочка
-          </Button>
-        )}
-        {write &&
-          d.canInvite &&
-          codeButton("Привязать аккаунт клиента", "invite")}
-        {plans(d.plans, write)}
-        {d.other.length > 0 && (
-          <>
-            <T bold>Другие магазины</T>
-            {d.other.length ? plans(d.other) : <T>Нет других рассрочек</T>}
-          </>
-        )}
-      </>
-    );
   else if (current)
-    screen = (
-      <>
-        <T color={green} bold>
-          {current.name} · №{current.id}
-        </T>
-        {!current.verified && (
-          <T color={muted}>Поиск станет доступен после проверки магазина.</T>
-        )}
-        {title("Клиенты")}
-        {write && !!current.verified && (
-          <Button onPress={() => go("lookup")}>
-            Найти или добавить по паспорту
-          </Button>
-        )}
-        {field("query", "Поиск по имени или телефону")}
-        {data.clients
-          .filter((x) =>
-            (x.name + " " + x.phone)
-              .toLowerCase()
-              .includes((form.query || "").toLowerCase()),
-          )
-          .map((x) => (
-            <Pressable key={x.id} onPress={() => select(shop, x.id)}>
-              <Card>
-                <View style={row}>
-                  <T bold size={18}>
-                    {x.name}
-                  </T>
-                  <T color={green}>→</T>
-                </View>
-                <T color={muted}>{x.phone}</T>
-              </Card>
-            </Pressable>
-          ))}
-        {!data.clients.length && (
-          <T color={muted}>Здесь появятся клиенты вашего магазина.</T>
-        )}
-        {current.role === "owner" && (
-          <Button light onPress={() => go("team")}>
-            Сотрудники
-          </Button>
-        )}
-      </>
+    return (
+      <Store
+        key={shop + ":" + current.role}
+        shop={current}
+        data={data}
+        busy={busy}
+        error={error}
+        perform={perform}
+        onMenu={() => {
+          if (!lock.current) go("menu");
+        }}
+        onBack={() => {
+          if (!lock.current) {
+            C(null);
+            D({ ...data, detail: undefined, clientId: undefined });
+            E("");
+          }
+        }}
+      />
     );
   else
     screen = (

@@ -2,8 +2,12 @@ name: Rass iOS
 on:
   workflow_dispatch:
     inputs:
+      connected:
+        description: Use isolated test API instead of the offline demo
+        type: boolean
+        default: false
       testflight:
-        description: Upload signed demo to TestFlight
+        description: Upload signed build to TestFlight
         required: true
         type: boolean
         default: false
@@ -18,7 +22,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 75
     env:
-      EXPO_PUBLIC_DEMO: '1'
+      EXPO_PUBLIC_DEMO: ${{ inputs.connected && '0' || '1' }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.connected && vars.RASS_TEST_API_URL || '' }}
       EXPO_NO_TELEMETRY: '1'
       RASS_DISTRIBUTION: ${{ inputs.testflight && '1' || '0' }}
     defaults:
@@ -33,12 +38,13 @@ jobs:
           node-version: '22.x'
       - name: Test and prepare
         run: |
+          node ../ci/endpoint.mjs
           node --test ../server/test.mjs ../server/mobile.test.mjs
           xcodebuild -version
           npm ci
           RASS_BUILD_NUMBER="$((GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))" npx expo prebuild --platform ios --no-install
           cd ios && pod install --repo-update
-      - name: Compile simulator demo
+      - name: Compile simulator app
         if: ${{ !inputs.testflight }}
         run: |
           xcodebuild -quiet -workspace ios/Rass.xcworkspace -scheme Rass -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO build

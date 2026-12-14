@@ -16,6 +16,9 @@ const digest = (s) => createHash("sha256").update(s).digest("hex");
 function check(ok, message = "Нет доступа") {
   if (!ok) throw new Error(message);
 }
+function conflict(message = "Параметры записи изменились. Проверьте историю.") {
+  throw Object.assign(Error(message), { status: 409 });
+}
 function field(x, max = 80) {
   check(
     typeof x === "string" && x.trim() && x.length <= max,
@@ -30,7 +33,9 @@ function amount(n) {
   );
   return n;
 }
-const day = () => new Date(Date.now() + 10800000).toISOString().slice(0, 10);
+const timestamp = () =>
+  new Date(Date.now() + 10800000).toISOString().slice(0, 19) + "+03:00";
+const day = () => timestamp().slice(0, 10);
 export function balance(plan, paid, today = day()) {
   const { first, months, total } = plan,
     start = new Date(first + "T00:00:00Z");
@@ -70,6 +75,8 @@ export function app(
  CREATE TABLE IF NOT EXISTS invites(key TEXT PRIMARY KEY,shop INTEGER,client INTEGER,role TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY,client INTEGER,total INTEGER,months INTEGER,first TEXT,author INTEGER,created TEXT,request TEXT UNIQUE);
  CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY,plan INTEGER,value INTEGER,author INTEGER,created TEXT,request TEXT UNIQUE);
+ CREATE INDEX IF NOT EXISTS plans_by_client ON plans(client);
+ CREATE INDEX IF NOT EXISTS payments_by_plan ON payments(plan);
  CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,user INTEGER,body TEXT,created TEXT,onceKey TEXT UNIQUE);
  `);
   const all = (sql, ...p) => db.prepare(sql).all(...p),
@@ -137,6 +144,52 @@ export function app(
         ),
       };
     });
+  }
+  function clients(shop) {
+    const today = day();
+    const rows = all(
+      `SELECT c.id,a.name,a.phone FROM clients c JOIN persons a ON c.person=a.id
+        WHERE c.shop=? ORDER BY c.id DESC`,
+      shop,
+    );
+    const byId = new Map(
+      rows.map((row) => [
+        row.id,
+        Object.assign(row, {
+          remaining: 0,
+          next: null,
+          due: 0,
+          today: 0,
+          late: 0,
+          count: 0,
+        }),
+      ]),
+    );
+    const debts = all(
+      `SELECT p.client,p.total,p.months,p.first,coalesce(sum(t.value),0) paid
+      FROM clients c JOIN plans p ON p.client=c.id LEFT JOIN payments t ON t.plan=p.id
+      WHERE c.shop=? GROUP BY p.id`,
+      shop,
+    );
+    for (const plan of debts) {
+      const row = byId.get(plan.client);
+      row.count++;
+      if (plan.total === plan.paid) continue;
+      const b = balance(plan, plan.paid, today);
+      row.remaining += b.remaining;
+      row.late += b.late;
+      if (b.next && (!row.next || b.next < row.next)) {
+        row.next = b.next;
+        row.due = 0;
+      }
+      if (b.next === row.next) row.due += b.due;
+      if (b.next === today) row.today += b.due;
+      else if (b.late && b.remaining > b.late) {
+        const afterLate = balance(plan, plan.paid + b.late, today);
+        if (afterLate.next === today) row.today += afterLate.due;
+      }
+    }
+    return rows;
   }
   function remind() {
     for (const { user } of all(
@@ -302,10 +355,7 @@ export function app(
     check(role);
     if (op === "list")
       return {
-        clients: all(
-          "SELECT c.id,a.name,a.phone FROM clients c JOIN persons a ON a.id=c.person WHERE c.shop=? ORDER BY c.id DESC",
-          shop,
-        ),
+        clients: clients(shop),
         team:
           role === "owner"
             ? all(
@@ -314,8 +364,20 @@ export function app(
               )
             : [],
       };
+    if (op === "role") {
+      check(role === "owner" && ["edit", "read"].includes(b.role));
+      check(
+        run(
+          "UPDATE members SET role=? WHERE shop=? AND user=? AND role!='owner'",
+          b.role,
+          shop,
+          b.id,
+        ).changes,
+      );
+      return {};
+    }
     if (op === "remove") {
-      check(role === "owner" && b.id !== uid);
+      check(role === "owner" && Number.isSafeInteger(b.id) && b.id !== uid);
       run("DELETE FROM members WHERE shop=? AND user=?", shop, b.id);
       return {};
     }
@@ -419,10 +481,29 @@ export function app(
       );
       return { code };
     }
-    if (op === "plan") {
+    if (op === "plan" || op === "checkPlan") {
       const { first, months, total } = b;
-      const request = uid + ":" + field(b.request);
-      if (one("SELECT 1 FROM plans WHERE request=?", request)) return {};
+      const raw = field(b.request),
+        request = "store:" + raw;
+      const prior = one(
+        "SELECT id,author,client,total,months,first FROM plans WHERE request IN (?,?)",
+        request,
+        uid + ":" + raw,
+      );
+      if (prior) {
+        if (
+          prior.author !== uid ||
+          prior.client !== client ||
+          prior.total !== total ||
+          prior.months !== months ||
+          prior.first !== first
+        )
+          conflict();
+        return op === "checkPlan"
+          ? { recorded: true, id: prior.id }
+          : { id: prior.id };
+      }
+      if (op === "checkPlan") return { recorded: false };
       check(
         Number.isInteger(months) &&
           months >= 1 &&
@@ -436,7 +517,7 @@ export function app(
           new Date(first).toISOString().startsWith(first),
         "Проверьте дату",
       );
-      run(
+      const created = run(
         "INSERT INTO plans(client,total,months,first,author,created,request) VALUES(?,?,?,?,?,?,?)",
         client,
         total,
@@ -447,23 +528,56 @@ export function app(
         request,
       );
       notify(c.user, "Новая рассрочка на " + total + " ₽");
-      return {};
+      return { id: created.lastInsertRowid };
     }
-    if (op === "pay") {
+    if (op === "pay" || op === "checkPayment") {
       const value = amount(b.value),
-        request = uid + ":" + field(b.request);
-      if (one("SELECT 1 FROM payments WHERE request=?", request)) return {};
-      const p = plans("c.id", client).find((p) => p.id === b.plan);
+        raw = field(b.request),
+        request = "store:" + raw;
+      const prior = one(
+        `SELECT t.id,t.plan,t.author,t.value,p.client FROM payments t JOIN plans p ON p.id=t.plan
+          WHERE t.request IN (?,?)`,
+        request,
+        uid + ":" + raw,
+      );
+      if (prior) {
+        if (
+          prior.author !== uid ||
+          prior.client !== client ||
+          prior.plan !== b.plan ||
+          prior.value !== value
+        )
+          conflict();
+        return op === "checkPayment"
+          ? { recorded: true, id: prior.id }
+          : { id: prior.id };
+      }
+      if (op === "checkPayment") return { recorded: false };
+      const p = plans("c.id", client, true).find((p) => p.id === b.plan);
+      if (p && b.expected !== undefined && b.expected !== p.remaining) {
+        const last = p.payments[0];
+        conflict(
+          "Остаток изменился. Проверьте историю перед записью." +
+            (last
+              ? " Последняя запись " +
+                last.value +
+                " ₽ · " +
+                last.employee +
+                " · " +
+                last.created.slice(0, 16).replace("T", " ")
+              : ""),
+        );
+      }
       check(
         p && value <= p.remaining,
         "Сумма больше остатка. Обновите карточку",
       );
-      run(
+      const created = run(
         "INSERT INTO payments(plan,value,author,created,request) VALUES(?,?,?,?,?)",
         p.id,
         value,
         uid,
-        day(),
+        timestamp(),
         request,
       );
       notify(
@@ -475,7 +589,7 @@ export function app(
           (p.remaining - value) +
           " ₽",
       );
-      return {};
+      return { id: created.lastInsertRowid };
     }
     check(false);
   }
@@ -498,7 +612,7 @@ export function app(
       flush();
       res.end(JSON.stringify(result));
     } catch (e) {
-      res.statusCode = 400;
+      res.statusCode = e.status === 409 ? 409 : 400;
       res.end(
         JSON.stringify({
           error:

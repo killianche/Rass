@@ -73,7 +73,12 @@ test("Два магазина, сотрудник, единый профиль �
   const x = await b("lookup", { shop: second, passport: "0000123456" });
   assert.equal(x.plans[0].remaining, 3000);
   const { id: other } = await b("add", { shop: second, passport, found: true });
-  await b("plan", { ...args, shop: second, client: other });
+  await b("plan", {
+    ...args,
+    shop: second,
+    client: other,
+    request: "second-store",
+  });
   assert.equal((await c("state")).plans.length, 2);
   await assert.rejects(b("detail", { shop: second, client }));
   await assert.rejects(b("invite", { shop: second, client: other }));
@@ -166,4 +171,153 @@ test("Регистрация, старый пароль, предпросмот�
   assert.equal((await send("state", {}, other)).shops[0].role, "read");
   await send("logout", {}, other);
   await assert.rejects(send("state", {}, other), /Войдите снова/);
+});
+
+async function storeFixture(t) {
+  const { server, db } = app(":memory:", false, "y".repeat(32));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+  async function send(key, op, body = {}) {
+    const response = await fetch(
+      "http://127.0.0.1:" + server.address().port + "/api",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + key },
+        body: JSON.stringify({ op, ...body }),
+      },
+    );
+    const result = await response.json();
+    if (!response.ok)
+      throw Object.assign(Error(result.error), { status: response.status });
+    return result;
+  }
+  async function user(login) {
+    const { key } = await send("", "register", {
+      login,
+      name: login,
+      password: "y".repeat(16),
+    });
+    return (op, body) => send(key, op, body);
+  }
+  const a = await user("owner");
+  const { id: shop } = await a("createShop", { name: "Орбита" });
+  const { id: second } = await a("createShop", { name: "Второй" });
+  db.exec("UPDATE shops SET verified=1");
+  const { id: client } = await a("add", {
+    shop,
+    name: "Пример",
+    phone: "79000000000",
+    passport: "0000 000001",
+  });
+  const { id: other } = await a("add", {
+    shop: second,
+    passport: "0000 000001",
+    found: true,
+  });
+  const first = new Date(Date.now() + 10800000).toISOString().slice(0, 10);
+  const args = {
+    shop,
+    client,
+    total: 12000,
+    first,
+    months: 3,
+    request: "op-A",
+  };
+  return { a, shop, second, client, other, args, user, db };
+}
+
+test("Список магазина суммирует взносы одного дня и просрочку только своих клиентов", async (t) => {
+  const { a, shop, second, other, args } = await storeFixture(t);
+  await a("plan", args);
+  await a("plan", { ...args, total: 3000, request: "B" });
+  await a("plan", { ...args, shop: second, client: other, request: "C" });
+  const [row] = (await a("list", { shop })).clients;
+  assert.equal(row.remaining, 15000);
+  assert.equal(row.due, 5000);
+  assert.equal(row.today, 5000);
+  assert.equal(row.next, args.first);
+  assert.equal("passport" in row, false);
+  await a("plan", { ...args, total: 6000, first: "2020-01-31", request: "D" });
+  const [late] = (await a("list", { shop })).clients;
+  assert.equal(late.late, 6000);
+  assert.equal(late.today, 5000);
+  assert.equal(late.next, "2020-01-31");
+  assert.equal(late.remaining, 21000);
+});
+test("Ключ рассрочки связан с параметрами, клиентом, магазином и сотрудником", async (t) => {
+  const { a, shop, second, other, args, user } = await storeFixture(t);
+  const e = await user("staff");
+  await e("join", await a("staff", { shop, role: "edit" }));
+  assert.deepEqual(await a("checkPlan", args), { recorded: false });
+  const result = await a("plan", args);
+  assert.deepEqual(await a("checkPlan", args), {
+    recorded: true,
+    id: result.id,
+  });
+  assert.deepEqual(await a("plan", args), result);
+  for (const patch of [
+    { total: 10000 },
+    { months: 4 },
+    { first: "2020-02-01" },
+    { shop: second, client: other },
+  ])
+    await assert.rejects(a("plan", { ...args, ...patch }), { status: 409 });
+  await assert.rejects(e("plan", args), { status: 409 });
+  assert.equal((await a("detail", args)).plans.length, 1);
+});
+test("Оплата после потери ответа, изменение суммы и одновременная работа двух сотрудников", async (t) => {
+  const { a, shop, client, args, user, db } = await storeFixture(t);
+  const e = await user("clerk");
+  await e("join", await a("staff", { shop, role: "edit" }));
+  await a("plan", args);
+  await a("plan", { ...args, request: "op-B" });
+  const { plans } = await a("detail", args);
+  const body = {
+    shop,
+    client,
+    plan: plans[0].id,
+    request: "money-1",
+    value: 4000,
+    expected: 12000,
+  };
+  assert.deepEqual(await a("checkPayment", body), { recorded: false });
+  const original = await a("pay", body);
+  assert.deepEqual(await a("checkPayment", body), {
+    recorded: true,
+    id: original.id,
+  });
+  assert.deepEqual(await a("pay", body), original);
+  await assert.rejects(a("pay", { ...body, value: 1000 }), { status: 409 });
+  await assert.rejects(a("pay", { ...body, plan: plans[1].id }), {
+    status: 409,
+  });
+  await assert.rejects(e("pay", body), { status: 409 });
+  await assert.rejects(e("pay", { ...body, request: "money-2" }), {
+    status: 409,
+  });
+  assert.equal(db.prepare("select count(*) n from payments").get().n, 1);
+  await e("pay", { ...body, request: "money-2", expected: 8000 });
+  const p = (await a("detail", args)).plans[0];
+  assert.equal(p.remaining, 4000);
+  assert.equal(p.payments[0].employee, "clerk");
+  assert.match(p.payments[0].created, /T\d\d:\d\d/);
+});
+test("Владелец меняет права сотрудника, наблюдатель не может повысить себе роль", async (t) => {
+  const { a, shop, args, user } = await storeFixture(t);
+  const e = await user("reader");
+  await e("join", await a("staff", { shop, role: "read" }));
+  const { u } = await e("state");
+  const change = { shop, id: u.id, role: "edit" };
+  await assert.rejects(e("role", change));
+  await assert.rejects(a("role", { ...change, role: "owner" }));
+  await a("role", change);
+  await e("plan", args);
+  await a("role", { ...change, role: "read" });
+  await assert.rejects(e("plan", { ...args, request: "C" }));
+  await a("remove", { shop, id: u.id });
+  await assert.rejects(e("detail", args));
 });
