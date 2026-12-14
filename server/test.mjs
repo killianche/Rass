@@ -439,3 +439,198 @@ test("Проверка неотправленной операции не соз
   await assert.rejects(log.send("plan", { ...args, total: 0 }, a));
   assert.equal(saved, null);
 });
+
+test("Первый взнос, сверка при потере ответа, совпадение графика и остатка", async (t) => {
+  const { a, shop, args } = await storeFixture(t);
+  const body = { ...args, deposit: 3000 };
+  const result = await a("plan", body);
+  assert.equal((await a("checkPlan", body)).id, result.id);
+  await assert.rejects(a("checkPlan", args), { status: 409 });
+  await assert.rejects(a("plan", { ...body, deposit: 5000 }), { status: 409 });
+  for (const deposit of [-1, 1.5, "100", 11999, 12000])
+    await assert.rejects(a("plan", { ...args, deposit, request: "bad" }));
+  const [plan] = (await a("detail", args)).plans;
+  assert.equal(plan.payments.length, 1);
+  assert.equal(plan.payments[0].value, 3000);
+  assert.equal(plan.remaining, 9000);
+  assert.equal((await a("list", { shop })).clients[0].today, 3000);
+  await a("pay", {
+    ...args,
+    plan: result.id,
+    value: 1000,
+    expected: 9000,
+    request: "B",
+  });
+  const [p] = (await a("detail", args)).plans;
+  assert.deepEqual([p.remaining, p.due, p.payments.length], [8000, 2000, 2]);
+});
+
+test("Исправление только владельцем, сверка версии, неизменяемая история и журнал магазина", async (t) => {
+  const { a, shop, args, client, second, user, db } = await storeFixture(t);
+  const e = await user("seller");
+  await e("join", await a("staff", { shop, role: "edit" }));
+  const { id: plan } = await e("plan", { ...args, deposit: 3000 });
+  const pay = {
+    shop,
+    client,
+    plan,
+    value: 3000,
+    request: "paid",
+    expected: 9000,
+  };
+  const { id: payment } = await e("pay", pay);
+  const read = async () => (await a("detail", args)).plans[0];
+  const change = {
+    shop,
+    client,
+    plan,
+    payment,
+    value: 1000,
+    reason: "Ошибка суммы",
+    version: (await read()).version,
+    request: "revision",
+  };
+  await assert.rejects(e("correct", change));
+  await assert.rejects(a("correct", { ...change, reason: "  " }));
+  await assert.rejects(a("correct", { ...change, value: 11000 }));
+  await assert.rejects(a("correct", { ...change, shop: second }));
+  const saved = await a("correct", change);
+  assert.deepEqual(await a("correct", change), saved);
+  await assert.rejects(a("correct", { ...change, value: 1100 }), {
+    status: 409,
+  });
+  await assert.rejects(a("correct", { ...change, request: "stale" }), {
+    status: 409,
+  });
+  const p = await read();
+  assert.equal(p.payments[0].value, 1000);
+  assert.equal(p.payments[0].employee, "seller");
+  assert.equal(p.payments[0].correction.reason, change.reason);
+  assert.equal(p.remaining, 8000);
+  assert.equal((await a("list", { shop })).clients[0].today, 2000);
+  assert.equal(
+    db.prepare("SELECT value FROM payments WHERE id=?").get(payment).value,
+    3000,
+  );
+  assert.equal((await e("pay", pay)).id, payment);
+  const terms = {
+    ...args,
+    plan,
+    total: 15000,
+    deposit: 2000,
+    version: p.version,
+    reason: "Уточнение суммы",
+    request: "fix",
+  };
+  await assert.rejects(e("terms", terms));
+  await a("terms", terms);
+  assert.equal((await read()).remaining, 12000);
+  assert.equal((await e("checkPlan", { ...args, deposit: 3000 })).id, plan);
+  await assert.rejects(e("activity", { shop }));
+  const events = (await a("activity", { shop })).items;
+  assert.deepEqual(
+    events.map((x) => x.kind),
+    ["terms", "correct", "pay", "plan"],
+  );
+  assert.equal(events[1].data.previous, 3000);
+  assert.equal(events[1].employee, "owner");
+  assert.equal(events[2].employee, "seller");
+  assert.deepEqual((await a("activity", { shop: second })).items, []);
+});
+
+test("Заметки магазина, обещанная дата, частичный взнос, погашение и отзыв прав", async (t) => {
+  const { a, shop, client, args, user, second, other } = await storeFixture(t);
+  const e = await user("manager");
+  await e("join", await a("staff", { shop, role: "edit" }));
+  const { id: plan } = await a("plan", {
+    ...args,
+    months: 1,
+    first: "2020-01-01",
+  });
+  const detail = async () => await a("detail", args);
+  const promise = {
+    shop,
+    client,
+    plan,
+    version: (await detail()).plans[0].version,
+    date: args.first,
+    request: "follow",
+  };
+  await assert.rejects(e("promise", { ...promise, date: "2020-01-01" }));
+  await assert.rejects(e("promise", { ...promise, date: "2029-02-29" }));
+  await e("promise", promise);
+  await e("promise", promise);
+  const note = {
+    shop,
+    client,
+    text: "Перезвонить после обеда",
+    request: "note-1",
+  };
+  await e("note", note);
+  await e("note", note);
+  assert.equal((await detail()).notes.length, 1);
+  assert.equal(
+    (await a("detail", { shop: second, client: other })).notes.length,
+    0,
+  );
+  assert.equal(
+    (await a("detail", { shop: second, client: other })).other[0].promise,
+    undefined,
+  );
+  const row = async () => (await a("list", { shop })).clients[0];
+  assert.equal((await row()).late, 12000);
+  assert.equal((await row()).events[0].promise, args.first);
+  await e("pay", { shop, client, plan, value: 2000, request: "partial" });
+  assert.equal((await row()).events[0].promise, args.first);
+  await e("pay", { shop, client, plan, value: 10000, request: "rest" });
+  assert.equal((await detail()).plans[0].promise, null);
+  assert.equal((await row()).late, 0);
+  await a("role", { shop, id: (await e("state")).u.id, role: "read" });
+  await assert.rejects(e("note", { ...note, request: "unauthorized" }));
+  await assert.rejects(e("promise", promise));
+  await a("remove", { shop, id: (await e("state")).u.id });
+  await assert.rejects(e("detail", args));
+});
+
+test("Директор фильтрует журнал по сотруднику, видит смену прав и отзыв, журнал не теряет автора", async (t) => {
+  const { a, shop, args, user } = await storeFixture(t);
+  const e = await user("cashier");
+  await e("join", await a("staff", { shop, role: "edit" }));
+  const { id } = (await e("state")).u;
+  await e("plan", args);
+  await a("role", { shop, id, role: "read" });
+  await a("remove", { shop, id });
+  const log = await a("activity", { shop });
+  assert.deepEqual(
+    log.items.map((x) => x.kind),
+    ["remove", "role", "plan"],
+  );
+  assert.equal(log.items[0].name, "cashier");
+  assert.deepEqual(
+    (await a("activity", { shop, employee: id })).items.map((x) => x.kind),
+    ["plan"],
+  );
+  await assert.rejects(e("activity", { shop, employee: id }));
+});
+
+test("Дата фактической оплаты отделена от времени записи и участвует в сверке", async (t) => {
+  const { a, shop, client, args } = await storeFixture(t);
+  const { id: plan } = await a("plan", args);
+  const pay = {
+    shop,
+    client,
+    plan,
+    request: "old-date",
+    value: 500,
+    paidOn: "2025-02-02",
+  };
+  await assert.rejects(a("pay", { ...pay, paidOn: "2099-12-01" }));
+  await assert.rejects(a("pay", { ...pay, paidOn: "2025-02-29" }));
+  await a("pay", pay);
+  await assert.rejects(a("checkPayment", { ...pay, paidOn: "2025-02-03" }), {
+    status: 409,
+  });
+  const [entry] = (await a("detail", args)).plans[0].payments;
+  assert.equal(entry.paidOn, "2025-02-02");
+  assert.equal(entry.created.slice(0, 10), args.first);
+});

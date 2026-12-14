@@ -31,6 +31,7 @@ export function RecordScreen({
   result,
   onDone,
   onRetry,
+  onCorrect,
   error,
   busy,
 }) {
@@ -41,7 +42,9 @@ export function RecordScreen({
   const payment = result ? result.payment : true;
   const missing = result && !result.recorded;
   const title = !result
-    ? "Детали оплаты"
+    ? entry?.initial
+      ? "Первоначальный взнос"
+      : "Детали оплаты"
     : result.conflict
       ? "Проверьте данные"
       : missing
@@ -59,6 +62,13 @@ export function RecordScreen({
           ? " · " + entry.created.slice(11, 16)
           : ""),
     ]);
+    if (entry.paidOn) rows.push(["Дата оплаты", day(entry.paidOn)]);
+    if (entry.correction)
+      rows.push(
+        ["До исправления", money(entry.correction.previous)],
+        ["Причина", entry.correction.reason],
+        ["Исправил", entry.editor],
+      );
     if (entry.employee) rows.push(["Сотрудник", entry.employee]);
     rows.push(
       ["До оплаты", money(entry.before)],
@@ -66,6 +76,7 @@ export function RecordScreen({
     );
   } else if (plan && !payment) {
     rows.push(
+      ...(plan.deposit ? [["Первоначальный взнос", money(plan.deposit)]] : []),
       ["Первый платёж", day(plan.first)],
       ["Срок", plan.months + " мес."],
       ["Остаток сейчас", money(plan.remaining)],
@@ -158,6 +169,11 @@ export function RecordScreen({
               <Text accessibilityRole="alert" style={s.error}>
                 {error}
               </Text>
+            )}
+            {onCorrect && (
+              <Tap kind="soft" onPress={onCorrect}>
+                Исправить запись
+              </Tap>
             )}
             {missing && !result.conflict && (
               <Tap disabled={busy} onPress={onRetry}>

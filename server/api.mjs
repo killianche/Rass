@@ -1,3 +1,4 @@
+import { operations } from "./operations.mjs";
 import { statement } from "../mobile/store.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
@@ -38,7 +39,8 @@ const timestamp = () =>
   new Date(Date.now() + 10800000).toISOString().slice(0, 19) + "+03:00";
 const day = () => timestamp().slice(0, 10);
 export function balance(plan, paid, today = day()) {
-  const { first, months, total } = plan,
+  const { first, months } = plan,
+    total = plan.total - (plan.deposit ?? 0),
     start = new Date(first + "T00:00:00Z");
   let next = null,
     due = 0,
@@ -83,6 +85,20 @@ export function app(
   const all = (sql, ...p) => db.prepare(sql).all(...p),
     one = (sql, ...p) => db.prepare(sql).get(...p),
     run = (sql, ...p) => db.prepare(sql).run(...p);
+  if (!all("PRAGMA table_info(plans)").some((col) => col.name === "deposit"))
+    db.exec("ALTER TABLE plans ADD COLUMN deposit INTEGER NOT NULL DEFAULT 0");
+  if (!all("PRAGMA table_info(payments)").some((col) => col.name === "paidOn"))
+    db.exec("ALTER TABLE payments ADD COLUMN paidOn TEXT");
+  const ops = operations(db, {
+    all,
+    one,
+    run,
+    field,
+    check,
+    conflict,
+    timestamp,
+    day,
+  });
   const notices = [];
   function notify(user, body, key = null) {
     if (
@@ -125,24 +141,54 @@ export function app(
   }
   function plans(where, id, staff = false) {
     return all(
-      "SELECT p.id,p.total,p.months,p.first,p.created,s.name AS store,c.shop FROM plans p JOIN clients c ON c.id=p.client JOIN persons a ON a.id=c.person JOIN shops s ON s.id=c.shop WHERE " +
+      "SELECT p.id,p.total,p.deposit,p.months,p.first,p.created,p.version,p.promised,p.agreed,s.name AS store,c.shop FROM current_plans p JOIN clients c ON c.id=p.client JOIN persons a ON a.id=c.person JOIN shops s ON s.id=c.shop WHERE " +
         where +
         "=? ORDER BY p.id DESC",
       id,
     ).map((p) => {
       const payments = all(
-        "SELECT value,created" +
-          (staff ? ",t.id AS id,u.name AS employee" : "") +
-          " FROM payments t JOIN users u ON u.id=t.author WHERE plan=? ORDER BY t.id DESC",
+        "SELECT value,created,paidOn" +
+          (staff
+            ? ",t.id AS id,u.name AS employee,t.correction,t.edited,(SELECT name FROM users WHERE id=t.editor) AS editor"
+            : "") +
+          " FROM current_payments t JOIN users u ON u.id=t.author WHERE plan=? ORDER BY t.id DESC",
         p.id,
       );
+      const { promised, agreed, version, ...base } = p;
+      const amounts = balance(
+        p,
+        payments.reduce((a, x) => a + x.value, 0),
+      );
+      if (staff)
+        for (const x of payments)
+          if (x.correction) x.correction = JSON.parse(x.correction);
       return {
-        ...p,
-        payments,
-        ...balance(
-          p,
-          payments.reduce((a, x) => a + x.value, 0),
-        ),
+        ...base,
+        ...(staff
+          ? {
+              version,
+              promise: amounts.late && amounts.next < agreed ? promised : null,
+            }
+          : {}),
+        payments: p.deposit
+          ? [
+              ...payments,
+              {
+                initial: true,
+                value: p.deposit,
+                created: p.created,
+                ...(staff
+                  ? {
+                      employee: one(
+                        "SELECT u.name FROM users u JOIN plans p ON u.id=p.author WHERE p.id=?",
+                        p.id,
+                      ).name,
+                    }
+                  : {}),
+              },
+            ]
+          : payments,
+        ...amounts,
       };
     });
   }
@@ -154,8 +200,8 @@ export function app(
     );
     const byId = new Map(rows.map((r) => [r.id, []]));
     const debts = all(
-      `SELECT p.id,p.client,p.total,p.months,p.first,p.total-coalesce(sum(t.value),0) AS remaining
-      FROM clients c JOIN plans p ON p.client=c.id LEFT JOIN payments t ON t.plan=p.id
+      `SELECT p.id,p.client,p.promised,p.agreed,p.total,p.deposit,p.months,p.first,p.total-p.deposit-coalesce(sum(t.value),0) AS remaining
+      FROM clients c JOIN current_plans p ON p.client=c.id LEFT JOIN current_payments t ON t.plan=p.id
       WHERE c.shop=? GROUP BY p.id`,
       shop,
     );
@@ -338,21 +384,35 @@ export function app(
             : [],
       };
     }
-    if (op === "role") {
-      check(role === "owner" && ["edit", "read"].includes(b.role));
-      check(
-        run(
-          "UPDATE members SET role=? WHERE shop=? AND user=? AND role!='owner'",
-          b.role,
-          shop,
-          b.id,
-        ).changes,
-      );
-      return {};
+    if (op === "activity") {
+      check(role === "owner");
+      return ops.list(shop, b.before, b.employee);
     }
-    if (op === "remove") {
+    if (op === "role" || op === "remove") {
       check(role === "owner" && Number.isSafeInteger(b.id) && b.id !== uid);
-      run("DELETE FROM members WHERE shop=? AND user=?", shop, b.id);
+      if (op === "role") check(["edit", "read"].includes(b.role));
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const changed =
+          op === "role"
+            ? run(
+                "UPDATE members SET role=? WHERE shop=? AND user=? AND role!='owner'",
+                b.role,
+                shop,
+                b.id,
+              )
+            : run(
+                "DELETE FROM members WHERE shop=? AND user=? AND role!='owner'",
+                shop,
+                b.id,
+              );
+        check(changed.changes);
+        ops.access(shop, uid, op, b.id, op === "role" ? b.role : null);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
       return {};
     }
     if (op === "staff") {
@@ -429,9 +489,12 @@ export function app(
       shop,
     );
     check(c);
+    if (["terms", "correct", "promise", "note"].includes(op))
+      return ops.change(b, uid, role, plans);
     if (op === "detail") {
       audit(c.person);
       return {
+        notes: ops.notes(client),
         name: c.name,
         phone: c.phone,
         linked: !!c.user,
@@ -456,11 +519,11 @@ export function app(
       return { code };
     }
     if (op === "plan" || op === "checkPlan") {
-      const { first, months, total } = b;
+      const { first, months, total, deposit = 0 } = b;
       const raw = field(b.request),
         request = "store:" + raw;
       const prior = one(
-        "SELECT id,author,client,total,months,first FROM plans WHERE request IN (?,?)",
+        "SELECT id,author,client,total,deposit,months,first FROM plans WHERE request IN (?,?)",
         request,
         uid + ":" + raw,
       );
@@ -469,6 +532,7 @@ export function app(
           prior.author !== uid ||
           prior.client !== client ||
           prior.total !== total ||
+          prior.deposit !== deposit ||
           prior.months !== months ||
           prior.first !== first
         )
@@ -482,7 +546,9 @@ export function app(
         Number.isInteger(months) &&
           months >= 1 &&
           months <= 120 &&
-          amount(total) >= months,
+          Number.isSafeInteger(deposit) &&
+          deposit >= 0 &&
+          amount(total) - deposit >= months,
         "Проверьте сумму и срок до 120 месяцев",
       );
       check(
@@ -492,9 +558,10 @@ export function app(
         "Проверьте дату",
       );
       const created = run(
-        "INSERT INTO plans(client,total,months,first,author,created,request) VALUES(?,?,?,?,?,?,?)",
+        "INSERT INTO plans(client,total,deposit,months,first,author,created,request) VALUES(?,?,?,?,?,?,?,?)",
         client,
         total,
+        deposit,
         months,
         first,
         uid,
@@ -505,11 +572,21 @@ export function app(
       return { id: created.lastInsertRowid };
     }
     if (op === "pay" || op === "checkPayment") {
+      const paidOn = b.paidOn ?? null;
+      check(
+        paidOn === null ||
+          (typeof paidOn === "string" &&
+            /^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(paidOn) &&
+            paidOn <= day() &&
+            Number.isFinite(Date.parse(paidOn)) &&
+            new Date(paidOn).toISOString().startsWith(paidOn)),
+        "Проверьте дату оплаты",
+      );
       const value = amount(b.value),
         raw = field(b.request),
         request = "store:" + raw;
       const prior = one(
-        `SELECT t.id,t.plan,t.author,t.value,p.client FROM payments t JOIN plans p ON p.id=t.plan
+        `SELECT t.id,t.plan,t.author,t.value,t.paidOn,p.client FROM payments t JOIN plans p ON p.id=t.plan
           WHERE t.request IN (?,?)`,
         request,
         uid + ":" + raw,
@@ -519,7 +596,8 @@ export function app(
           prior.author !== uid ||
           prior.client !== client ||
           prior.plan !== b.plan ||
-          prior.value !== value
+          prior.value !== value ||
+          prior.paidOn !== paidOn
         )
           conflict();
         return op === "checkPayment"
@@ -547,12 +625,13 @@ export function app(
         "Сумма больше остатка. Обновите карточку",
       );
       const created = run(
-        "INSERT INTO payments(plan,value,author,created,request) VALUES(?,?,?,?,?)",
+        "INSERT INTO payments(plan,value,author,created,request,paidOn) VALUES(?,?,?,?,?,?)",
         p.id,
         value,
         uid,
         timestamp(),
         request,
+        paidOn,
       );
       notify(
         c.user,

@@ -1,7 +1,13 @@
-import { displayPhone, money as fmt } from "./store.mjs";
+import {
+  parseDay,
+  promisedLabel,
+  displayPhone,
+  money as fmt,
+} from "./store.mjs";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Alert,
+  TextInput,
   View,
   Text,
   Pressable,
@@ -79,8 +85,9 @@ function Action({ children, onPress, dark = false, disabled = false }) {
     </Pressable>
   );
 }
-function Receipt({ p, name, onClose, onPay }) {
+function Receipt({ p, name, onClose, onPay, today }) {
   const [value, set] = useState(String(p.late || p.due)),
+    [customDate, setDate] = useState(null),
     [replace, R] = useState(true),
     [uncertain, hold] = useState(false),
     [issue, report] = useState(""),
@@ -89,7 +96,9 @@ function Receipt({ p, name, onClose, onPay }) {
   const key = useRef(Date.now() + "-" + Math.random()),
     lock = useRef(false);
   const n = Number(value),
-    ok = n > 0 && n <= p.remaining && Number.isSafeInteger(n);
+    paidOn = customDate === null ? null : parseDay(customDate),
+    validDate = customDate === null || (paidOn && paidOn <= today),
+    ok = validDate && n > 0 && n <= p.remaining && Number.isSafeInteger(n);
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const { stack } = layoutFor(width, fontScale);
@@ -100,7 +109,7 @@ function Receipt({ p, name, onClose, onPay }) {
     B(true);
     report("");
     try {
-      await onPay(p, n, key.current, uncertain);
+      await onPay(p, n, key.current, uncertain, paidOn);
       onClose(false);
     } catch (e) {
       report(e.message);
@@ -124,7 +133,11 @@ function Receipt({ p, name, onClose, onPay }) {
             { maxHeight: "94%", paddingBottom: Math.max(16, insets.bottom) },
           ]}
         >
-          <ScrollView contentContainerStyle={{ gap: 15 }}>
+          <ScrollView
+            automaticallyAdjustKeyboardInsets
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: 12 }}
+          >
             <View style={stack ? s.stack : line}>
               <T size={type.title} b>
                 Отметить оплату
@@ -189,6 +202,63 @@ function Receipt({ p, name, onClose, onPay }) {
                 </T>
               </View>
             </View>
+            {!!today && (
+              <View style={{ gap: 6 }}>
+                <Pressable
+                  disabled={busy || uncertain || conflict}
+                  accessibilityRole="button"
+                  onPress={() => setDate(customDate === null ? "" : null)}
+                  style={{ minHeight: space.touch, justifyContent: "center" }}
+                >
+                  <T center color={c.accent}>
+                    {customDate === null
+                      ? "Дата оплаты · сегодня"
+                      : "Вернуть сегодняшнюю дату"}
+                  </T>
+                </Pressable>
+                {customDate !== null && (
+                  <>
+                    <TextInput
+                      autoFocus
+                      editable={!busy && !uncertain && !conflict}
+                      accessibilityLabel="Дата оплаты"
+                      keyboardType="number-pad"
+                      placeholder="ДД.ММ.ГГГГ"
+                      placeholderTextColor={c.dim}
+                      style={{
+                        fontSize: type.input,
+                        color: c.ink,
+                        backgroundColor: c.secondary,
+                        borderRadius: 16,
+                        minHeight: space.touch,
+                        paddingHorizontal: 16,
+                      }}
+                      value={customDate}
+                      onChangeText={(x) => {
+                        const digits = x.replace(/[^0-9]/g, "").slice(0, 8);
+                        setDate(
+                          [
+                            digits.slice(0, 2),
+                            digits.slice(2, 4),
+                            digits.slice(4),
+                          ]
+                            .filter(Boolean)
+                            .join("."),
+                        );
+                      }}
+                    />
+                    {!validDate && (
+                      <T
+                        size={type.caption}
+                        color={customDate.length === 10 ? c.negative : c.dim}
+                      >
+                        Введите дату получения денег не позднее сегодняшней
+                      </T>
+                    )}
+                  </>
+                )}
+              </View>
+            )}
             <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
               {"123456789 0⌫".split("").map((k) => (
                 <Pressable
@@ -247,6 +317,9 @@ export function Customer({
   onAdd,
   onInvite,
   onMenu,
+  today,
+  onPromise,
+  onCorrect,
   message,
   onRefresh,
 }) {
@@ -309,7 +382,11 @@ export function Customer({
                 </T>
               </View>
             )}
-            <IconButton name="more" label="Действия" onPress={onMenu} />
+            <IconButton
+              name="more"
+              label="Действия"
+              onPress={() => onMenu(p)}
+            />
           </View>
           <View style={{ gap: 5, paddingTop: 10 }}>
             <T b center size={type.title} color="white">
@@ -393,6 +470,15 @@ export function Customer({
               </T>
             </View>
           </View>
+          {!!p.promise && (
+            <T
+              size={type.label}
+              color={p.promise < today ? c.negative : c.accent}
+              b
+            >
+              {promisedLabel(p.promise, today)}
+            </T>
+          )}
           {later && (
             <T color={c.dim} size={type.caption}>
               Взнос на {date(focus.date)} — {fmt(focus.value)}. Сначала
@@ -408,6 +494,11 @@ export function Customer({
           {onPay && p.remaining > 0 && (
             <Action dark onPress={() => open(p)}>
               Отметить оплату
+            </Action>
+          )}
+          {onPromise && p.late > 0 && (
+            <Action onPress={() => onPromise(p)}>
+              {p.promise ? "Изменить обещанную дату" : "Обещанная оплата"}
             </Action>
           )}
           <View style={[s.tabs, stack && s.vertical]}>
@@ -534,7 +625,9 @@ export function Customer({
                 const subtitle =
                   tab === 1
                     ? "Взнос " + x.index + " из " + p.months
-                    : "Остаток " +
+                    : (x.correction ? "Исправлено · " : "") +
+                      (x.initial ? "Первоначальный взнос · " : "") +
+                      "Остаток " +
                       fmt(x.after) +
                       (x.employee ? " · " + x.employee : "");
                 const Row = tab === 2 ? Pressable : View;
@@ -549,7 +642,7 @@ export function Customer({
                 return (
                   <Row
                     {...historyProps}
-                    key={x.id ?? i}
+                    key={x.initial ? "deposit" : (x.id ?? i)}
                     style={[
                       stack || x.value >= 1000000 ? s.stack : line,
                       {
@@ -567,8 +660,8 @@ export function Customer({
                       }}
                     >
                       <T b>
-                        {date(x.date || x.created, true)}
-                        {x.created?.includes("T")
+                        {date(x.date || x.paidOn || x.created, true)}
+                        {!x.paidOn && x.created?.includes("T")
                           ? " · " + x.created.slice(11, 16)
                           : ""}
                       </T>
@@ -595,12 +688,21 @@ export function Customer({
             shop={receipt.plan.store}
             plan={receipt.plan}
             entry={receipt.entry}
+            onCorrect={
+              onCorrect && !receipt.entry.initial
+                ? () => {
+                    viewReceipt(null);
+                    onCorrect(receipt.plan, receipt.entry);
+                  }
+                : undefined
+            }
             onDone={() => viewReceipt(null)}
           />
         </Modal>
       )}
       {pay && (
         <Receipt
+          today={today}
           p={pay}
           name={d.name}
           onClose={(refresh = true) => {

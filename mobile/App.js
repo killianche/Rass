@@ -413,7 +413,17 @@ function Main() {
       }
       if (
         result.recorded ||
-        ["add", "pay", "plan", "role", "remove"].includes(op)
+        [
+          "add",
+          "pay",
+          "plan",
+          "role",
+          "remove",
+          "correct",
+          "terms",
+          "note",
+          "promise",
+        ].includes(op)
       ) {
         try {
           await load(session, shop, op === "add" ? result.id : client);

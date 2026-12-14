@@ -17,7 +17,9 @@ export function visible(rows, query, filter) {
   return rows
     .filter(
       (r) =>
-        (filter === "all" || r[filter] > 0) &&
+        (filter === "closed"
+          ? r.count > 0 && !r.remaining
+          : filter === "all" || r[filter] > 0) &&
         (phone
           ? digits(r.phone).includes(phone)
           : parts.every((p) => fold(r.name).includes(p))),
@@ -38,18 +40,25 @@ export function totals(rows) {
     { remaining: 0, today: 0, late: 0 },
   );
 }
-export function preview(draft) {
+export function preview(draft, paid = 0) {
   const raw = (draft.total || "").replace(/\s/g, "");
+  const upfront = (draft.deposit || "0").replace(/\s/g, "");
+  const deposit = Number(upfront);
   const total = Number(raw),
     months = Number(draft.months);
   const first = (draft.first || "").trim().split(".").reverse().join("-");
   if (!/^\d+$/.test(raw) || total < 1 || total > 1e9)
     return { error: "Введите целую сумму от 1 до 1 000 000 000 ₽." };
+  if (!/^\d+$/.test(upfront) || deposit >= total)
+    return {
+      error:
+        "Взнос должен быть меньше полной суммы. Если взноса нет, оставьте поле пустым.",
+    };
   if (
     !/^\d+$/.test(draft.months) ||
     months < 1 ||
     months > 120 ||
-    months > total
+    months > total - deposit
   )
     return {
       error:
@@ -61,8 +70,13 @@ export function preview(draft) {
     !new Date(first).toISOString().startsWith(first)
   )
     return { error: "Введите существующую дату в формате ДД.ММ.ГГГГ." };
-  const args = { total, months, first };
-  return { args, rows: schedule({ ...args, remaining: total }) };
+  if (total - deposit < paid)
+    return { error: "Остаток меньше уже внесённой суммы." };
+  const args = { total, months, first, deposit };
+  return {
+    args,
+    rows: schedule({ ...args, remaining: total - deposit - paid }),
+  };
 }
 export function statement(plans, today) {
   let next = null,
@@ -82,6 +96,9 @@ export function statement(plans, today) {
         late += row.value;
         if (!missed) {
           missed = { plan: p.id, date: row.date, days, value: 0 };
+          const promise =
+            p.promise || (row.date < p.agreed ? p.promised : null);
+          if (promise) missed.promise = promise;
           events.push(missed);
         }
         missed.value += row.value;
@@ -108,13 +125,18 @@ export function statement(plans, today) {
 }
 
 // Keep the plan ids so a grouped sum can never be submitted as one payment.
-export function agenda(rows, period) {
+export function agenda(rows, period, selected = null) {
   const items = [];
   let total = 0;
   for (const person of rows) {
     const dates = new Map();
     for (const part of person.events) {
-      if (part.days < 0 || part.days >= period) continue;
+      if (
+        part.days < 0 ||
+        part.days >= period ||
+        (selected && part.date !== selected)
+      )
+        continue;
       const { date, days } = part;
       if (!dates.has(date))
         dates.set(date, { person, date, days, value: 0, parts: [] });
@@ -130,6 +152,17 @@ export function agenda(rows, period) {
       a.days - b.days || a.person.name.localeCompare(b.person.name, "ru"),
   );
   return { items, total };
+}
+
+export function calendar(today, period, items) {
+  const counts = new Map();
+  for (const item of items)
+    counts.set(item.date, (counts.get(item.date) || 0) + item.parts.length);
+  const start = Date.parse(today);
+  return Array.from({ length: period }, (_, i) => {
+    const date = new Date(start + i * 86400000).toISOString().slice(0, 10);
+    return { date, count: counts.get(date) || 0 };
+  });
 }
 
 export function arrears(rows, byValue = false) {
@@ -155,4 +188,38 @@ export function arrears(rows, byValue = false) {
 
 export function displayPhone(phone) {
   return phone.replace(/^7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4");
+}
+
+// A promise concerns one overdue plan, even if the same person has other debts.
+export function promises(rows) {
+  return arrears(rows)
+    .flatMap(({ person, parts }) =>
+      parts
+        .filter((x) => x.promise)
+        .map((x) => ({
+          person,
+          parts: [x],
+          value: x.value,
+          date: x.date,
+          days: -x.days,
+          promise: x.promise,
+        })),
+    )
+    .sort((a, b) => a.promise.localeCompare(b.promise) || b.days - a.days);
+}
+export function promisedLabel(iso, today) {
+  if (iso === today) return "Обещано сегодня";
+  return (
+    (iso < today ? "Срок прошёл · " : "Обещано · ") +
+    date(iso) +
+    (today?.slice(0, 4) !== iso.slice(0, 4) ? " " + iso.slice(0, 4) : "")
+  );
+}
+export function parseDay(raw) {
+  const iso = (raw || "").trim().split(".").reverse().join("-");
+  return /^20\d\d-\d\d-\d\d$/.test(iso) &&
+    Number.isFinite(Date.parse(iso)) &&
+    new Date(iso).toISOString().startsWith(iso)
+    ? iso
+    : null;
 }

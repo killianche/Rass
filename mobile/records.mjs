@@ -25,7 +25,10 @@ export function journal(storage, endpoint, user) {
     if (await read())
       throw Error("Сначала проверьте предыдущую запись. Откройте Rass заново.");
     const { shop, client, request, plan, value, months, total, first } = args;
-    const details = op === "pay" ? { plan, value } : { total, months, first };
+    const details =
+      op === "pay"
+        ? { plan, value, ...(args.paidOn ? { paidOn: args.paidOn } : {}) }
+        : { total, months, first, deposit: args.deposit ?? 0 };
     const body = { shop, client, request, ...details };
     try {
       await storage.setItemAsync(key, JSON.stringify({ endpoint, op, body }));

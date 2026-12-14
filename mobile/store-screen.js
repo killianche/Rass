@@ -15,6 +15,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Workbook, pages, localDay, requestId } from "./workbook";
 import { Customer } from "./customer";
 import { StoreHome, Tap } from "./store-home";
 import { date, money, preview, digits } from "./store.mjs";
@@ -22,6 +23,7 @@ import { layoutFor } from "./metrics.mjs";
 import { palette as c, space, type } from "./design";
 
 const labels = {
+  ...pages,
   lookup: "Поиск по паспорту",
   add: "Новый клиент",
   found: "Клиент найден",
@@ -106,6 +108,12 @@ export function Store({
     if (["add", "found"].includes(page))
       go("lookup", { passport: form.passport });
     else if (["member", "code"].includes(page)) go("team");
+    else if (page === "confirm") go(form.previous, form);
+    else if (page === "activity")
+      form.member
+        ? go("member", { member: form.member })
+        : go(demo ? "demo" : "team");
+    else if (["notes", "terms"].includes(page)) go("actions", { p: form.p });
     else if (page === "remove") go("member", form);
     else if (page !== "home") go("home");
     else if (d) closeClient();
@@ -147,7 +155,7 @@ export function Store({
         autoCorrect={false}
         onChangeText={(text) => {
           let value = text;
-          if (key === "first" && /^\d{8}$/.test(text))
+          if ((key === "first" || key === "date") && /^\d{8}$/.test(text))
             value = text.replace(/^(..)(..)(....)$/, "$1.$2.$3");
           if (key === "passport" && /^\d{10}$/.test(text))
             value = text.slice(0, 4) + " " + text.slice(4);
@@ -167,7 +175,35 @@ export function Store({
   const invite = () => run(async () => go("invite", await perform("invite")));
   const note = problem || error;
   const main = page === "home" && !d;
-  const plan = page === "plan" ? preview(form) : null;
+  const editing = page === "terms";
+  const paid = editing
+    ? form.p.total - (form.p.deposit || 0) - form.p.remaining
+    : 0;
+  const plan = page === "plan" || editing ? preview(form, paid) : null;
+  function finish(id, tab) {
+    setFocus({ plan: id, tab });
+    go("home");
+  }
+  async function log(before, member = form.member) {
+    const result = await perform("activity", { before, employee: member?.id });
+    if (before)
+      setForm((old) => ({
+        ...result,
+        member,
+        items: [...old.items, ...result.items],
+      }));
+    else go("activity", { ...result, member });
+  }
+  const openLog = () => button("Журнал действий", () => log(), "soft");
+  const tools = (next, p, entry) => {
+    setFocus({ plan: p.id, tab: entry ? 2 : 0 });
+    go(next, {
+      p,
+      entry,
+      request: requestId(),
+      date: p.promise ? localDay(p.promise) : "",
+    });
+  };
   const issue = note ? (
     <Text
       selectable
@@ -220,19 +256,23 @@ export function Store({
             detail={d}
             focus={focus}
             onBack={closeClient}
-            onMenu={demo ? () => go("demo") : onMenu}
+            today={data.businessDay}
+            onMenu={(p) => tools("actions", p)}
+            onPromise={write ? (p) => tools("promise", p) : undefined}
+            onCorrect={owner ? (p, x) => tools("correct", p, x) : undefined}
             onAdd={write ? newPlan : undefined}
             onInvite={write && d.canInvite ? invite : undefined}
             message={note}
             onRefresh={() => run(() => perform("refresh"))}
             onPay={
               write
-                ? (p, value, request, check) =>
+                ? (p, value, request, check, paidOn) =>
                     perform(check ? "checkPayment" : "pay", {
                       plan: p.id,
                       value,
                       request,
                       expected: p.remaining,
+                      paidOn,
                     })
                 : undefined
             }
@@ -392,7 +432,25 @@ export function Store({
                   )}
                 </>
               )}
-              {editor === "plan" && (
+              {pages[editor] && (
+                <Workbook
+                  demo={demo}
+                  page={editor}
+                  form={form}
+                  person={d}
+                  owner={owner}
+                  write={write}
+                  today={data.businessDay}
+                  go={go}
+                  button={button}
+                  input={input}
+                  perform={perform}
+                  issue={issue}
+                  finish={finish}
+                  log={log}
+                />
+              )}
+              {(editor === "plan" || editing) && (
                 <>
                   <View>
                     <Text style={s.bold}>{d.name}</Text>
@@ -400,8 +458,14 @@ export function Store({
                   </View>
                   {input(
                     "total",
-                    "Остаток после первого взноса, ₽",
-                    "Сумма рассрочки",
+                    "Полная сумма, ₽",
+                    "Например, 60 000",
+                    "number-pad",
+                  )}
+                  {input(
+                    "deposit",
+                    "Первоначальный взнос, ₽",
+                    "0",
                     "number-pad",
                   )}
                   <View style={stack ? { gap: 16 } : s.line}>
@@ -417,27 +481,82 @@ export function Store({
                       )}
                     </View>
                   </View>
+                  {editing &&
+                    input(
+                      "reason",
+                      "Причина изменения",
+                      "Почему меняются условия",
+                    )}
+                  {paid > 0 && <Note>Уже учтено по графику {money(paid)}</Note>}
                   {!plan.error && (
                     <View style={s.info}>
                       <View style={s.line}>
-                        <Text style={s.bold}>График</Text>
-                        <Text style={s.bold}>{money(plan.args.total)}</Text>
+                        <Text style={s.bold}>Остаток</Text>
+                        <Text style={s.bold}>
+                          {money(plan.args.total - plan.args.deposit - paid)}
+                        </Text>
                       </View>
-                      {plan.rows.map((x) => (
-                        <View key={x.index} style={s.line}>
-                          <Note>
-                            {date(x.date)} {x.date.slice(0, 4)}
-                          </Note>
-                          <Text style={s.label}>{money(x.value)}</Text>
-                        </View>
-                      ))}
+                      <Note>
+                        {plan.rows.length
+                          ? "График платежей"
+                          : "Погашено полностью"}
+                      </Note>
+                      {(form.expand ? plan.rows : plan.rows.slice(0, 3)).map(
+                        (x) => (
+                          <View key={x.index} style={s.line}>
+                            <Note>
+                              {date(x.date)} {x.date.slice(0, 4)}
+                            </Note>
+                            <Text style={s.label}>{money(x.value)}</Text>
+                          </View>
+                        ),
+                      )}
+                      {plan.rows.length > 3 && (
+                        <Tap
+                          kind="clear"
+                          onPress={() =>
+                            setForm({ ...form, expand: !form.expand })
+                          }
+                        >
+                          {form.expand
+                            ? "Свернуть"
+                            : "Весь график · " + plan.rows.length}
+                        </Tap>
+                      )}
                     </View>
                   )}
                   {issue}
                   {button(
-                    uncertain ? "Проверить запись" : "Создать рассрочку",
+                    editing
+                      ? "Проверить изменение"
+                      : uncertain
+                        ? "Проверить запись"
+                        : "Создать рассрочку",
                     async () => {
                       if (plan.error) throw Error(plan.error);
+                      if (editing) {
+                        const reason = form.reason?.trim();
+                        if (!reason || reason.length > 250)
+                          throw Error("Укажите причину до 250 символов.");
+                        if (
+                          Object.entries(plan.args).every(
+                            ([k, v]) => v === (form.p[k] ?? 0),
+                          )
+                        )
+                          throw Error("Условия не изменились.");
+                        return go("confirm", {
+                          ...form,
+                          previous: "terms",
+                          body: {
+                            ...plan.args,
+                            reason,
+                            request: form.request,
+                            plan: form.p.id,
+                            version: form.p.version,
+                          },
+                          remaining: plan.args.total - plan.args.deposit - paid,
+                        });
+                      }
                       const saved = await perform(
                         uncertain ? "checkPlan" : "plan",
                         {
@@ -456,6 +575,7 @@ export function Store({
                   {issue}
                   {button("Пригласить сотрудника", code("edit"))}
                   {button("Пригласить для просмотра", code("read"), "soft")}
+                  {openLog()}
                   <Text style={s.bold}>Команда · {data.team.length}</Text>
                   {data.team.map((m) => (
                     <Info key={m.id} title={m.name}>
@@ -486,6 +606,11 @@ export function Store({
                     доступе только для просмотра изменять записи нельзя.
                   </Note>
                   {issue}
+                  {button(
+                    "Действия сотрудника",
+                    () => log(undefined, staff),
+                    "soft",
+                  )}
                   {button(
                     staff.role === "read"
                       ? "Разрешить запись"
@@ -551,6 +676,8 @@ export function Store({
                     сохраняются до перезапуска приложения. Не вводите настоящие
                     персональные данные.
                   </Note>
+                  {issue}
+                  {owner && openLog()}
                   <Tap onPress={back}>Вернуться</Tap>
                   <Tap
                     kind="soft"

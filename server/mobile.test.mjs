@@ -309,3 +309,123 @@ test("До подтверждения обновлённой карточки п
   await records().clear();
   assert.equal(disk, null);
 });
+
+test("Первоначальный взнос учитывается один раз и не сдвигает первый срок", async () => {
+  const { preview, statement } = await import("../mobile/store.mjs");
+  const draft = {
+    total: "60 000",
+    deposit: "12 000",
+    months: "4",
+    first: "31.01.2027",
+  };
+  const form = preview(draft);
+  assert.equal(form.args.deposit, 12000);
+  assert.deepEqual(
+    form.rows.map((x) => x.value),
+    [12000, 12000, 12000, 12000],
+  );
+  for (const deposit of ["60000", "59999", "-1", "1,5", "1e3"])
+    assert.ok(preview({ ...draft, deposit }).error);
+  const p = createDemo(1, 60000, 4, draft.first, 12000);
+  assert.equal(p.remaining, 48000);
+  assert.equal(p.payments[0].initial, true);
+  assert.equal(statement([p], "2027-01-31").today, 12000);
+  assert.equal(applyPayment(p, 3000).due, 9000);
+  assert.deepEqual(balance(p, 3000, "2027-02-01"), {
+    remaining: 45000,
+    late: 9000,
+    due: 9000,
+    next: "2027-01-31",
+  });
+});
+
+test("Обещанные оплаты относятся к конкретной рассрочке. Остальная просрочка не исчезает", async () => {
+  const store = await import("../mobile/store.mjs");
+  const rows = [
+    {
+      id: 1,
+      name: "А",
+      late: 9000,
+      events: [
+        { days: -10, plan: 4, value: 5000, promise: "2027-01-06" },
+        { days: -5, plan: 7, value: 4000 },
+      ],
+    },
+    {
+      id: 2,
+      name: "Б",
+      late: 2000,
+      events: [{ days: -2, plan: 3, value: 2000, promise: "2027-01-03" }],
+    },
+  ];
+  const list = store.promises(rows);
+  assert.deepEqual(
+    list.map((x) => [x.person.id, x.value, x.parts[0].plan]),
+    [
+      [2, 2000, 3],
+      [1, 5000, 4],
+    ],
+  );
+  assert.equal(store.arrears(rows)[0].value, 9000);
+  assert.equal(
+    store.promisedLabel("2027-01-06", "2027-01-06"),
+    "Обещано сегодня",
+  );
+  assert.match(store.promisedLabel("2027-01-03", "2027-01-06"), /прошёл/);
+  const clients = [
+    { name: "Активный", count: 1, remaining: 500 },
+    { name: "Закрытый", count: 1, remaining: 0 },
+    { name: "Новый", count: 0, remaining: 0 },
+  ];
+  assert.deepEqual(store.visible(clients, "", "closed"), [clients[1]]);
+});
+
+test("Демонстрация пересчитывает остатки после исправления и не теряет обещание при частичном взносе", async () => {
+  const { changeDemo } = await import("../mobile/schedule.mjs");
+  const plan = demoPlan(true);
+  const due = changeDemo(plan, "promise", { date: "2026-12-15" });
+  const paid = changeDemo(due, "pay", { value: 2000 });
+  assert.equal(paid.late, 10000);
+  assert.equal(paid.promise, "2026-12-15");
+  const row = paid.payments[0];
+  const fixed = changeDemo(paid, "correct", {
+    payment: row.id,
+    value: 3000,
+    reason: "Ошибка",
+  });
+  assert.equal(fixed.remaining, 27000);
+  assert.equal(fixed.late, 9000);
+  assert.equal(fixed.payments[0].correction.previous, 2000);
+  assert.equal(changeDemo(fixed, "pay", { value: 9000 }).promise, null);
+  assert.equal(
+    changeDemo(fixed, "terms", {
+      total: 75000,
+      deposit: 15000,
+      months: 10,
+      first: plan.first,
+    }).remaining,
+    27000,
+  );
+});
+
+test("Календарь на 30 дней выделяет выбранную дату, не смешивает клиентов и учитывает частичные взносы", () => {
+  const one = customer(1, [
+    single(1, day),
+    single(2, "2027-01-01", 30),
+    single(3, "2027-01-01", 50),
+  ]);
+  const two = customer(2, [single(4, "2027-01-01"), single(5, "2027-01-28")]);
+  const slice = ledger.agenda([one, two], 30, "2027-01-01");
+  assert.equal(slice.total, 180);
+  assert.deepEqual(
+    slice.items.map((x) => x.value),
+    [80, 100],
+  );
+  assert.equal(ledger.agenda([one, two], 30, "2027-01-02").items.length, 0);
+  const days = ledger.calendar(day, 30, ledger.agenda([one, two], 30).items);
+  assert.equal(days.length, 30);
+  assert.equal(days[3].date, "2027-01-01");
+  assert.equal(days[3].count, 3);
+  assert.equal(days[4].count, 0);
+  assert.equal(days.at(-1).date, "2027-01-27");
+});

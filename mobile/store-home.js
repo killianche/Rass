@@ -6,6 +6,7 @@ import {
   Pressable,
   ImageBackground,
   FlatList,
+  ScrollView,
   StatusBar,
   StyleSheet,
   useWindowDimensions,
@@ -18,7 +19,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { amountSize, layoutFor } from "./metrics.mjs";
 import { Icon, IconButton, Surface } from "./store-controls";
 import { palette as c, space, type } from "./design";
-import { money, date, visible, totals, agenda, arrears } from "./store.mjs";
+import {
+  money,
+  date,
+  visible,
+  totals,
+  agenda,
+  calendar,
+  arrears,
+  promises,
+  promisedLabel,
+} from "./store.mjs";
 
 export function Tap({
   children,
@@ -135,6 +146,7 @@ const periods = [
 const orders = [
   [false, "По сроку"],
   [true, "По сумме"],
+  ["promise", "Обещания"],
 ];
 function count(n, one, few, many) {
   const end = n % 10;
@@ -164,6 +176,7 @@ function range(day, period) {
 }
 
 function DueRow({
+  today,
   item,
   late,
   busy,
@@ -187,6 +200,11 @@ function DueRow({
     .map((x) => x[0])
     .join("")
     .toUpperCase();
+  const promised = parts
+    .map((x) => x.promise)
+    .filter(Boolean)
+    .sort()[0];
+  const reminder = promised ? promisedLabel(promised, today) : "";
   const age = late
     ? count(days, "день", "дня", "дней") + " · с " + date(item.date)
     : "";
@@ -198,6 +216,7 @@ function DueRow({
           person.name,
           "телефон заканчивается на " + suffix,
           age,
+          reminder,
           format(value),
           reference,
         ]
@@ -224,7 +243,14 @@ function DueRow({
           <View style={[s.identity, !stacked && s.flex]}>
             <Text style={s.name}>{person.name}</Text>
             {late ? (
-              <Text style={[s.sub, s.red]}>{age}</Text>
+              <>
+                <Text style={[s.sub, s.red]}>{age}</Text>
+                {!!reminder && (
+                  <Text style={[s.sub, promised < today ? s.red : s.link]}>
+                    {reminder}
+                  </Text>
+                )}
+              </>
             ) : (
               <Text style={s.sub}>
                 <Text style={multiple && s.link}>{reference}</Text>
@@ -265,6 +291,7 @@ function DueRow({
               <Text style={s.partName}>
                 № {part.plan}
                 {late ? " · с " + date(part.date) : ""}
+                {part.promise ? "\n" + promisedLabel(part.promise, today) : ""}
               </Text>
               <Text style={[s.amount, stacked && s.full]}>
                 {format(part.value)}
@@ -294,7 +321,9 @@ export function StoreHome({
   const [query, search] = useState(""),
     [screen, select] = useState("payments"),
     [period, setPeriod] = useState(7),
+    [selectedDay, pick] = useState(null),
     [byValue, sort] = useState(false),
+    [filter, filterBy] = useState("all"),
     [expanded, toggle] = useState(null);
   const safe = useSafeAreaInsets(),
     { width, fontScale } = useWindowDimensions();
@@ -326,14 +355,39 @@ export function StoreHome({
     () => (ready ? arrears(rows, byValue) : []),
     [rows, byValue, ready],
   );
-  const upcoming = useMemo(
+  const follow = late && byValue === "promise";
+  const promised = useMemo(
+    () => (follow && ready ? promises(rows) : []),
+    [follow, ready, rows],
+  );
+  const allDays = useMemo(
     () => (ready ? agenda(rows, period) : { items: [], total: 0 }),
     [rows, period, ready],
   );
+  const days = useMemo(
+    () =>
+      ready && period === 30
+        ? calendar(businessDay, period, allDays.items)
+        : [],
+    [ready, period, businessDay, allDays],
+  );
+  const selected = days.some((x) => x.date === selectedDay)
+    ? selectedDay
+    : null;
+  const upcoming = useMemo(
+    () => (selected ? agenda(rows, period, selected) : allDays),
+    [selected, period, rows, allDays],
+  );
   const result = useMemo(
     () =>
-      directory ? visible(rows, query, "all") : late ? unpaid : upcoming.items,
-    [directory, rows, query, late, unpaid, upcoming],
+      directory
+        ? visible(rows, query, filter)
+        : follow
+          ? promised
+          : late
+            ? unpaid
+            : upcoming.items,
+    [directory, rows, query, filter, follow, promised, late, unpaid, upcoming],
   );
   const list = useRef(null),
     heroHeight = useRef(0);
@@ -352,6 +406,7 @@ export function StoreHome({
       if (expanded) toggle(null);
       else if (directory && query) search("");
       else if (screen !== "payments") navigate("payments");
+      else if (selected) pick(null);
       else return false;
       return true;
     });
@@ -361,17 +416,31 @@ export function StoreHome({
   const title = directory
     ? "Остаток по магазину"
     : late
-      ? "Просрочено"
-      : period === 1
-        ? "Ожидается сегодня"
-        : "Ожидается за " + period + " дней";
-  const value = directory ? sum.remaining : late ? sum.late : upcoming.total;
+      ? follow
+        ? "Просрочено по обещаниям"
+        : "Просрочено"
+      : selected
+        ? "Ожидается за день"
+        : period === 1
+          ? "Ожидается сегодня"
+          : "Ожидается за " + period + " дней";
+  const value = directory
+    ? sum.remaining
+    : follow
+      ? promised.reduce((n, x) => n + x.value, 0)
+      : late
+        ? sum.late
+        : upcoming.total;
   const caption = directory
     ? people(rows.length)
     : late
-      ? people(unpaid.length)
+      ? follow
+        ? count(promised.length, "обещание", "обещания", "обещаний")
+        : people(unpaid.length)
       : ready
-        ? range(businessDay, period)
+        ? selected
+          ? date(selected) + " " + selected.slice(0, 4)
+          : range(businessDay, period)
         : "";
   const problem =
     error ||
@@ -497,6 +566,25 @@ export function StoreHome({
           </Tap>
         )}
       </View>
+      <View style={[s.row, s.filters, stacked && s.vertical]}>
+        {[
+          ["all", "Все"],
+          ["remaining", "С долгом"],
+          ["closed", "Закрытые"],
+        ].map(([key, title]) => (
+          <Tap
+            key={key}
+            kind="tab"
+            selected={filter === key}
+            onPress={() => {
+              filterBy(key);
+              top();
+            }}
+          >
+            {title}
+          </Tap>
+        ))}
+      </View>
     </View>
   ) : (
     <View style={[s.row, s.filters, stacked && s.vertical]}>
@@ -508,7 +596,10 @@ export function StoreHome({
           onPress={() => {
             toggle(null);
             if (late) sort(key);
-            else setPeriod(key);
+            else {
+              pick(null);
+              setPeriod(key);
+            }
             top();
           }}
         >
@@ -517,7 +608,10 @@ export function StoreHome({
       ))}
     </View>
   );
-  const keyFor = (x) => (directory ? String(x.id) : x.person.id + "-" + x.date);
+  const keyFor = (x) =>
+    directory
+      ? String(x.id)
+      : x.person.id + "-" + x.date + (follow ? "-" + x.parts[0].plan : "");
   return (
     <View style={s.root}>
       <StatusBar barStyle="light-content" />
@@ -548,6 +642,89 @@ export function StoreHome({
               ]}
             >
               {controls}
+              {!late && !directory && !!days.length && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingVertical: 12 }}
+                >
+                  {days.map(({ date: iso, count: n }) => {
+                    const chosen = iso === selected;
+                    const month = new Date(iso + "T12:00:00Z")
+                      .toLocaleDateString("ru-RU", {
+                        month: "short",
+                        timeZone: "UTC",
+                      })
+                      .replace(".", "");
+                    return (
+                      <Pressable
+                        key={iso}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: chosen }}
+                        accessibilityLabel={
+                          date(iso) +
+                          ", " +
+                          count(n, "взнос", "взноса", "взносов")
+                        }
+                        onPress={() => {
+                          pick(chosen ? null : iso);
+                          toggle(null);
+                          top();
+                        }}
+                        style={({ pressed }) => [
+                          s.calendar,
+                          {
+                            backgroundColor: chosen ? c.accent : c.secondary,
+                            opacity: pressed ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: type.caption,
+                            color: chosen ? c.paper : c.dim,
+                          }}
+                        >
+                          {month}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: type.body,
+                            fontWeight: "600",
+                            color: chosen ? c.paper : c.ink,
+                          }}
+                        >
+                          {Number(iso.slice(-2))}
+                        </Text>
+                        <View
+                          style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: 3,
+                            backgroundColor: n
+                              ? chosen
+                                ? c.paper
+                                : c.accent
+                              : "transparent",
+                          }}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
+              {!late && !directory && !!selected && (
+                <Tap
+                  kind="clear"
+                  onPress={() => {
+                    pick(null);
+                    toggle(null);
+                    top();
+                  }}
+                >
+                  Показать все 30 дней
+                </Tap>
+              )}
               {!!problem && (
                 <View>
                   <Text accessibilityRole="alert" style={s.red}>
@@ -570,10 +747,14 @@ export function StoreHome({
                   : directory
                     ? "Никого не нашли"
                     : late
-                      ? "Просрочек нет"
-                      : period === 1
-                        ? "Сегодня платежей нет"
-                        : "На эти даты платежей нет"}
+                      ? follow
+                        ? "Нет обещанных оплат"
+                        : "Просрочек нет"
+                      : selected
+                        ? "На этот день платежей нет"
+                        : period === 1
+                          ? "Сегодня платежей нет"
+                          : "На эти даты платежей нет"}
               </Text>
               {directory && query ? (
                 <Tap kind="soft" onPress={() => change("")}>
@@ -652,6 +833,7 @@ export function StoreHome({
                   item={item}
                   compact={compact}
                   stacked={stacked}
+                  today={businessDay}
                   late={late}
                   busy={busy}
                   onOpen={onOpen}
@@ -903,6 +1085,15 @@ const s = StyleSheet.create({
     minHeight: space.touch,
     minWidth: 0,
     paddingVertical: 14,
+  },
+  calendar: {
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 8,
+    gap: 3,
+    borderRadius: 18,
+    minWidth: space.touch,
+    minHeight: space.touch,
   },
   filters: {
     padding: 4,
