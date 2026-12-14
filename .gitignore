@@ -29,3 +29,4 @@ credentials.json
 !/design/reference/
 *.keystore
 *.env
+/builds/
