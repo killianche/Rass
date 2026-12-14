@@ -1,5 +1,12 @@
 name: Rass native display checks
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to capture
+        type: choice
+        default: both
+        options: [both, iphone, android]
 permissions:
   contents: read
 env:
@@ -7,6 +14,7 @@ env:
   EXPO_NO_TELEMETRY: '1'
 jobs:
   iphone:
+    if: inputs.platform != 'android'
     runs-on: macos-26
     timeout-minutes: 55
     steps:
@@ -34,6 +42,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   android:
+    if: inputs.platform != 'iphone'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
