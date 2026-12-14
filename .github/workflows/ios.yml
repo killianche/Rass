@@ -2,6 +2,10 @@ name: Rass iOS
 on:
   workflow_dispatch:
     inputs:
+      intel:
+        description: Use a backup Intel Mac when Apple Silicon runners are unavailable
+        type: boolean
+        default: false
       connected:
         description: Use isolated test API instead of the offline demo
         type: boolean
@@ -19,7 +23,7 @@ concurrency:
 jobs:
   ios:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 75
     env:
       EXPO_PUBLIC_DEMO: ${{ inputs.connected && '0' || '1' }}
@@ -36,6 +40,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      - name: Select Xcode 26 on the backup Mac
+        if: inputs.intel
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
       - name: Test and prepare
         run: |
           node ../ci/endpoint.mjs
