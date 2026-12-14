@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { destination, credentials } from "../mobile/access.mjs";
 import { schedule, demoPlan, applyPayment } from "../mobile/schedule.mjs";
 import { balance } from "./api.mjs";
 test("Мобильный график совпадает с сервером, включая округление и конец месяца", () => {
@@ -38,4 +39,48 @@ test("Дополнительная рассрочка с остатком в п�
   );
   assert.equal(applyPayment(p, 3333).next, "2027-02-28");
   assert.throws(() => createDemo(1, 10000, 6, "31.02.2027"));
+});
+
+test("Первый вход ведёт к настройке, единственному магазину или выбору", async () => {
+  assert.deepEqual(destination({ shops: [], linked: false }), {
+    page: "setup",
+    shop: null,
+  });
+  assert.deepEqual(destination({ shops: [], linked: true }), {
+    page: "home",
+    shop: null,
+  });
+  assert.deepEqual(destination({ shops: [{ id: 8 }], linked: true }), {
+    page: "home",
+    shop: 8,
+  });
+  const multiple = { shops: [{ id: 1 }, { id: 4 }] };
+  assert.deepEqual(destination(multiple), { page: "choose", shop: null });
+  assert.deepEqual(destination(multiple, 4), { page: "home", shop: 4 });
+  assert.deepEqual(destination(multiple, 7), { page: "choose", shop: null });
+  assert.deepEqual(destination({ ...multiple, linked: true }, null), {
+    page: "home",
+    shop: null,
+  });
+});
+test("Пароль без обрезки, старый вход и отдельные ошибки регистрации", async () => {
+  const valid = { login: " Orbita_1 ", password: "  пароль", name: " Тест " };
+  assert.deepEqual(credentials(valid, false).args, {
+    login: "orbita_1",
+    password: "  пароль",
+  });
+  assert.ok(credentials(valid, true).errors.password);
+  assert.deepEqual(
+    Object.keys(
+      credentials({ ...valid, name: " ", login: "я" }, true).errors,
+    ).sort(),
+    ["login", "name", "password"],
+  );
+  assert.equal(
+    credentials({ ...valid, password: "🌎".repeat(15) }, true).args.name,
+    "Тест",
+  );
+  assert.ok(
+    credentials({ ...valid, password: "x".repeat(129) }, true).errors.password,
+  );
 });

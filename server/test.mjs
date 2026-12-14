@@ -38,7 +38,7 @@ test("Два магазина, сотрудник, единый профиль �
   async function user(login) {
     const { key } = await api("", "register", {
       login,
-      password: "test-only",
+      password: "x".repeat(16),
       name: login,
     });
     return (op, args) => api(key, op, args);
@@ -104,4 +104,66 @@ test("Два магазина, сотрудник, единый профиль �
     2,
   );
   assert.ok(db.prepare("SELECT count(*) n FROM access_log").get().n >= 4);
+});
+
+test("Регистрация, старый пароль, предпросмотр и одноразовое приглашение", async (t) => {
+  const { server, db } = app(":memory:", false, "x".repeat(32));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+  async function send(op, args = {}, key = "") {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/api`,
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + key },
+        body: JSON.stringify({ op, ...args }),
+      },
+    );
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    return result;
+  }
+  const account = {
+    login: "tester",
+    name: "Тест",
+    password: "а".repeat(13) + "🌍",
+  };
+  await assert.rejects(send("register", account), /15/);
+  account.password += " ";
+  const { key } = await send("register", account);
+  const mismatch = await send("login", {
+    ...account,
+    password: account.password.trim(),
+  }).catch((e) => e.message);
+  assert.equal(typeof mismatch, "string");
+  await assert.rejects(
+    send("login", { ...account, login: "unknown" }),
+    (e) => e.message === mismatch,
+  );
+  await send("login", { ...account, login: " TESTER " });
+  const { scryptSync } = await import("node:crypto");
+  const legacy = "x".repeat(8);
+  db.prepare("UPDATE users SET salt=?,password=? WHERE login=?").run(
+    "salt",
+    scryptSync(legacy, "salt", 64),
+    account.login,
+  );
+  await send("login", { login: account.login, password: legacy });
+  const { id: shop } = await send("createShop", { name: "Тест" }, key);
+  const code = await send("staff", { shop, role: "read" }, key);
+  const { key: other } = await send("register", {
+    ...account,
+    login: "worker",
+  });
+  assert.equal((await send("preview", code, other)).role, "read");
+  assert.equal((await send("state", {}, other)).shops.length, 0);
+  assert.equal((await send("join", code, other)).shop, shop);
+  await assert.rejects(send("join", code, other));
+  assert.equal((await send("state", {}, other)).shops[0].role, "read");
+  await send("logout", {}, other);
+  await assert.rejects(send("state", {}, other), /Войдите снова/);
 });

@@ -174,12 +174,20 @@ export function app(
     if (op === "register" || op === "login") {
       limit(ip, 60);
       const login = field(b.login).toLowerCase();
+      const registering = op === "register";
       check(
-        /^[a-z0-9_.-]{3,40}$/.test(login) &&
-          typeof b.password === "string" &&
-          b.password.length >= 8 &&
-          b.password.length <= 128,
-        "Логин от 3 символов латиницей, пароль от 8 символов",
+        /^[a-z0-9_.-]{3,40}$/.test(login),
+        registering ? "Проверьте логин" : "Неверный логин или пароль",
+      );
+      check(
+        typeof b.password === "string" &&
+          (registering
+            ? Array.from(b.password).length >= 15
+            : b.password.length >= 8) &&
+          Array.from(b.password).length <= 128,
+        registering
+          ? "Пароль должен содержать от 15 до 128 символов"
+          : "Неверный логин или пароль",
       );
       const existing = one("SELECT * FROM users WHERE login=?", login),
         salt = existing?.salt || token(16);
@@ -284,7 +292,7 @@ export function app(
           "Вы уже сотрудник",
         );
       run("DELETE FROM invites WHERE key=?", code);
-      return {};
+      return { shop: inv.client ? null : inv.shop };
     }
     const role = one(
       "SELECT role FROM members WHERE shop=? AND user=?",

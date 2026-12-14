@@ -15,6 +15,8 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as Secure from "expo-secure-store";
 import { Customer, Demo } from "./customer";
+import { Access } from "./access-screen";
+import { destination } from "./access.mjs";
 import { palette } from "./design";
 import Constants from "expo-constants";
 
@@ -189,15 +191,15 @@ export default function App() {
   );
 }
 function Main() {
-  const [session, S] = useState(null),
+  const [session, S] = useState(undefined),
     [data, D] = useState(null),
     [page, P] = useState("home"),
     [shop, H] = useState(null),
     [client, C] = useState(null),
     [form, F] = useState({}),
     [busy, B] = useState(false),
-    [error, E] = useState(""),
-    [register, R] = useState(false);
+    [error, E] = useState("");
+  const pendingAccess = useRef(null);
   const lock = useRef(false),
     scroll = useRef(null);
   async function api(op, args = {}, key = session) {
@@ -207,23 +209,36 @@ function Main() {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const r = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + (key || ""),
-        },
-        body: JSON.stringify({ op, shop, client, ...args }),
-        signal: controller.signal,
-      });
-      const x = await r.json();
-      if (x.error) throw Error(x.error);
+      let r, x;
+      try {
+        r = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + (key || ""),
+          },
+          body: JSON.stringify({ op, shop, client, ...args }),
+          signal: controller.signal,
+        });
+        x = await r.json();
+      } catch {
+        const err = Error("Нет ответа от Rass. Проверьте подключение.");
+        err.uncertain = true;
+        throw err;
+      }
+      if (!r.ok || !x || x.error) {
+        const err = Error(x?.error || "Сервис временно недоступен");
+        err.uncertain = r.status >= 500;
+        throw err;
+      }
       return x;
     } finally {
       clearTimeout(timeout);
     }
   }
   function reset() {
+    pendingAccess.current = null;
+    E("");
     S(null);
     D(null);
     P("home");
@@ -232,7 +247,7 @@ function Main() {
     F({});
     return Secure.deleteItemAsync("session");
   }
-  async function run(fn) {
+  async function run(fn, inline = false) {
     if (lock.current) return;
     lock.current = true;
     B(true);
@@ -240,7 +255,11 @@ function Main() {
     try {
       await fn();
     } catch (e) {
-      if (e.message === "Войдите снова") await reset();
+      if (e.message === "Войдите снова") {
+        await reset();
+        E("Сессия истекла. Войдите снова.");
+        return;
+      }
       if (e.message === "Нет доступа") {
         go("home");
         D(null);
@@ -248,16 +267,29 @@ function Main() {
         C(null);
       }
       E(e.message);
-      Alert.alert("Rass", e.message);
+      if (!inline && data) Alert.alert("Rass", e.message);
     } finally {
       lock.current = false;
       B(false);
     }
   }
-  async function load(key = session, h = shop, c = client) {
+  async function load(
+    key = session,
+    h = shop,
+    c = client,
+    entering = !data,
+    preferred,
+  ) {
     const state = await api("state", {}, key);
-    if (h && !state.shops.some((x) => x.id === h)) {
-      go("home");
+    if (entering) {
+      const target = destination(state, preferred);
+      h = target.shop;
+      c = null;
+      go(target.page);
+    }
+    const revoked = h && !state.shops.some((x) => x.id === h);
+    if (revoked) {
+      go(state.shops.length ? "choose" : destination(state).page);
       h = null;
       c = null;
     }
@@ -266,6 +298,8 @@ function Main() {
     D(state);
     H(h);
     C(c);
+    if (revoked) E("Доступ к магазину закрыт.");
+    return !revoked;
   }
   function go(p, values = {}) {
     P(p);
@@ -275,21 +309,78 @@ function Main() {
   }
   function select(h, c = null) {
     run(async () => {
-      await load(session, h, c);
-      go("home");
+      if (await load(session, h, c)) go("home");
     });
   }
-  useEffect(() => {
-    run(async () => {
-      const key = await Secure.getItemAsync("session");
-      if (key) {
-        S(key);
-        await load(key);
+  async function restore() {
+    let key;
+    try {
+      key = await Secure.getItemAsync("session");
+    } catch {
+      throw Error(
+        "Не удалось открыть сохранённую сессию. Разблокируйте телефон и повторите попытку.",
+      );
+    }
+    S(key || null);
+    if (key) await load(key, null, null, true);
+  }
+  // If a reply was lost, check the old membership snapshot before any further write.
+  async function reconcileAccess() {
+    const before = pendingAccess.current;
+    const state = await api("state");
+    const added = state.shops.find(
+      (s) => !before.shops.some((old) => old.id === s.id),
+    );
+    const linked = !before.linked && state.linked;
+    pendingAccess.current = null;
+    if (!added && !linked) return false;
+    D(null);
+    await load(session, null, null, true, linked ? null : added.id);
+    E("Ответ был потерян. Доступ уже есть, повторять действие не нужно.");
+    return true;
+  }
+  async function enter(op, args) {
+    if (pendingAccess.current && (await reconcileAccess())) return;
+    let result;
+    try {
+      result = await api(op, args);
+    } catch (e) {
+      if (!e.uncertain) throw e;
+      if (op === "register")
+        throw Error(
+          "Ответ не получен. Попробуйте войти с тем же логином и паролем.",
+        );
+      if (op !== "join" && op !== "createShop") throw e;
+      pendingAccess.current = { shops: data.shops, linked: data.linked };
+      if (await reconcileAccess()) return;
+      throw e;
+    }
+    if (op === "preview") return result;
+    if (op === "login" || op === "register") {
+      try {
+        await Secure.setItemAsync("session", result.key);
+      } catch {
+        await api("logout", {}, result.key).catch(() => {});
+        throw Error("Телефон не сохранил сессию. Попробуйте войти снова.");
       }
-    });
+      S(result.key);
+      await load(result.key, null, null, true);
+      return;
+    }
+    D(null);
+    await load(
+      session,
+      null,
+      null,
+      true,
+      op === "createShop" ? result.id : result.shop,
+    );
+  }
+  useEffect(() => {
+    run(restore, true);
   }, []);
   useEffect(() => {
-    if (!session) return;
+    if (!session || !data) return;
     const update = () => {
       if (AppState.currentState === "active") run(() => load());
     };
@@ -299,7 +390,7 @@ function Main() {
       sub.remove();
       clearInterval(timer);
     };
-  }, [session, shop, client]);
+  }, [session, shop, client, !!data]);
   const field = (k, label, type, secret, hint) => (
     <Input
       {...{ label, type, secret, hint }}
@@ -317,11 +408,7 @@ function Main() {
     async () => {
       const result = await api(op, args);
       go("home");
-      await load(
-        session,
-        op === "createShop" ? result.id : h,
-        op === "add" ? result.id : c,
-      );
+      await load(session, h, op === "add" ? result.id : c);
     };
   const codeButton = (label, op, role) =>
     button(
@@ -348,7 +435,7 @@ function Main() {
       />
     ));
   const join = (
-    <Button light onPress={() => go("join")}>
+    <Button light onPress={() => go("join", { from: page })}>
       Ввести код приглашения
     </Button>
   );
@@ -358,34 +445,45 @@ function Main() {
     </T>
   );
   let screen;
-  if (!session)
-    screen = (
-      <>
-        {title(register ? "Создать аккаунт" : "Войти в Rass")}
-        <T color={muted}>Один аккаунт для покупок и работы в магазине</T>
-        {register && field("name", "Имя и фамилия")}
-        {field("login", "Логин латиницей")}
-        {field("password", "Пароль от 8 символов", "default", true)}
-        {button(register ? "Зарегистрироваться" : "Войти", async () => {
-          const { key } = await api(register ? "register" : "login", form);
-          await Secure.setItemAsync("session", key);
-          S(key);
-          go("home");
-          await load(key, null, null);
-        })}
-        <Button
-          light
-          onPress={() => {
-            R(!register);
-            F({});
-          }}
-        >
-          {register ? "Уже есть аккаунт" : "Создать аккаунт"}
-        </Button>
-      </>
+  if (session === undefined || (session && !data))
+    return (
+      <Access
+        mode="loading"
+        busy={busy}
+        error={error}
+        onRetry={() =>
+          run(session === undefined ? restore : () => load(), true)
+        }
+        onExit={session ? () => run(reset, true) : undefined}
+      />
     );
-  else if (!data) screen = button("Загрузить данные", () => load());
-  else if (page === "menu")
+  if (!session || ["setup", "choose", "shop", "join"].includes(page))
+    return (
+      <Access
+        key={session ? page : "auth"}
+        mode={session ? page : "auth"}
+        busy={busy}
+        error={error}
+        clearError={() => E("")}
+        shops={data?.shops}
+        roles={roles}
+        select={select}
+        onExit={() =>
+          go(
+            page === "setup" || page === "choose"
+              ? "menu"
+              : form.from || "home",
+          )
+        }
+        submit={(op, args, preview) =>
+          run(async () => {
+            const result = await enter(op, args);
+            if (result) preview(result);
+          }, true)
+        }
+      />
+    );
+  if (page === "menu")
     screen = (
       <>
         {title(data.u.name)}
@@ -395,7 +493,7 @@ function Main() {
             {s.name} · {roles[s.role]}
           </Button>
         ))}
-        <Button light onPress={() => go("shop")}>
+        <Button light onPress={() => go("shop", { from: page })}>
           Создать магазин
         </Button>
         {join}
@@ -429,38 +527,6 @@ function Main() {
           true,
         )}
       </>
-    );
-  else if (page === "shop")
-    screen = (
-      <>
-        {title("Новый магазин")}
-        {field("name", "Название")}
-        {button("Создать", save("createShop", { name: form.name }, null, null))}
-      </>
-    );
-  else if (page === "join")
-    screen = (
-      <>
-        {title("Приглашение")}
-        {field("code", "Одноразовый код")}
-        {button("Проверить код", async () =>
-          go("confirm", { ...(await api("preview", form)), code: form.code }),
-        )}
-      </>
-    );
-  else if (page === "confirm")
-    screen = (
-      <Card>
-        {title(form.name)}
-        <T>{roles[form.role]}</T>
-        {form.role === "client" && (
-          <T>
-            Рассрочки из всех магазинов появятся в вашем профиле. Проверенные
-            магазины могут найти историю по паспорту.
-          </T>
-        )}
-        {button("Подтвердить", save("join", { code: form.code }, null, null))}
-      </Card>
     );
   else if (page === "code")
     screen = (
@@ -647,7 +713,7 @@ function Main() {
           <T color={muted}>Поиск станет доступен после проверки магазина.</T>
         )}
         {title("Клиенты")}
-        {write && (
+        {write && !!current.verified && (
           <Button onPress={() => go("lookup")}>
             Найти или добавить по паспорту
           </Button>
@@ -707,7 +773,7 @@ function Main() {
         )}
         {join}
         {!data.shops.length && (
-          <Button light onPress={() => go("shop")}>
+          <Button light onPress={() => go("shop", { from: page })}>
             Создать свой магазин
           </Button>
         )}
@@ -743,7 +809,9 @@ function Main() {
               small
               light
               onPress={() => {
-                if (page !== "home") go("home");
+                if (page === "menu" && !shop && !data.linked)
+                  go(destination(data).page);
+                else if (page !== "home") go("home");
                 else if (client) select(shop);
                 else go("menu");
               }}
