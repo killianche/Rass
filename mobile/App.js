@@ -1,0 +1,263 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  View,
+  Platform,
+  Settings,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  NavigationContainer,
+  DefaultTheme,
+  DarkTheme,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { createNativeBottomTabNavigator } from "@react-navigation/bottom-tabs/unstable";
+import {
+  BookOpen,
+  ChartColumn,
+  Calculator as CalcIcon,
+  Ellipsis,
+} from "lucide-react-native";
+import { useFonts } from "expo-font";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import { SourceSerif4_500Medium } from "@expo-google-fonts/source-serif-4/500Medium";
+import { Deals, Deal } from "./src/Deals";
+import { Catalog, Item, Editor } from "./src/Catalog";
+import { Calculator, Checkout } from "./src/Calculator";
+import { More, Reports, Section } from "./src/More";
+import { Profile } from "./src/Profile";
+import {
+  Store,
+  T,
+  Button,
+  styles,
+  ink,
+  sub,
+  rust,
+  paper,
+  night,
+  gold,
+  dim,
+} from "./src/ui";
+import { initial } from "./src/store.mjs";
+
+const ios = Platform.OS === "ios",
+  Tab = ios ? createNativeBottomTabNavigator() : createBottomTabNavigator();
+const preview =
+  process.env.EXPO_PUBLIC_SCREENSHOTS === "1" && ios
+    ? Settings.get("RassPreview")
+    : null;
+const demos = {
+  deal: ["Deal", { id: 124 }],
+  profile: ["Profile", { client: "Амир Алиев" }],
+  catalog: ["Catalog", {}],
+};
+const tabs = [
+  ["Рассрочки", "List", Deals, "book.fill", BookOpen],
+  ["Отчёты", "Reports", Reports, "chart.bar.fill", ChartColumn],
+  ["Калькулятор", "Calculate", Calculator, "plus.forwardslash.minus", CalcIcon],
+  ["Ещё", "More", More, "ellipsis", Ellipsis],
+];
+const Stack = createNativeStackNavigator();
+const screens = { Deal, Profile, Catalog, Editor, Item, Checkout, Section };
+function group(first, Component) {
+  return function Group() {
+    const sample = first === "List" && demos[preview];
+    return (
+      <Stack.Navigator
+        initialRouteName={sample?.[0] || first}
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: paper },
+        }}
+      >
+        <Stack.Screen name={first} component={Component} />
+        {Object.entries(screens).map(([name, screen]) => (
+          <Stack.Screen
+            key={name}
+            name={name}
+            component={screen}
+            initialParams={sample?.[0] === name ? sample[1] : undefined}
+            options={
+              name === "Profile"
+                ? { contentStyle: { backgroundColor: night } }
+                : {}
+            }
+          />
+        ))}
+      </Stack.Navigator>
+    );
+  };
+}
+const groups = tabs.map(([, name, c]) => group(name, c));
+const storageKey = "rass.local.sample.v1";
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <Demo />
+    </SafeAreaProvider>
+  );
+}
+function Demo() {
+  const insets = useSafeAreaInsets();
+  const [ready, fontError] = useFonts({
+    Regular: Inter_400Regular,
+    Bold: Inter_600SemiBold,
+    Display: SourceSerif4_500Medium,
+  });
+  const [db, set] = useState(null),
+    current = useRef(null),
+    queue = useRef(Promise.resolve()),
+    [error, show] = useState(false),
+    [dark, theme] = useState(preview === "profile");
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(storageKey)
+      .then((raw) => {
+        if (!alive) return;
+        const data = raw ? JSON.parse(raw) : initial();
+        if (!Array.isArray(data.items) || !Array.isArray(data.deals))
+          throw Error();
+        current.current = data;
+        set(data);
+      })
+      .catch(() => {
+        if (alive) show(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  function commit(fn) {
+    const next = fn(current.current);
+    if (next !== current.current) {
+      current.current = next;
+      set(next);
+      queue.current = queue.current
+        .then(() => AsyncStorage.setItem(storageKey, JSON.stringify(next)))
+        .catch(() =>
+          Alert.alert(
+            "Не удалось сохранить",
+            "Данные пока доступны только до закрытия приложения.",
+          ),
+        );
+    }
+    return next;
+  }
+  if (error || fontError || !db || !ready)
+    return (
+      <View
+        style={[
+          styles.center,
+          { flex: 1, backgroundColor: paper, padding: 24 },
+        ]}
+      >
+        {error || fontError ? (
+          <>
+            <T>Не удалось загрузить {fontError ? "шрифты" : "демоданные"}.</T>
+            {error && (
+              <Button
+                onPress={() =>
+                  Alert.alert(
+                    "Сбросить локальные данные?",
+                    "Изменения на этом устройстве будут потеряны.",
+                    [
+                      { text: "Отмена" },
+                      {
+                        text: "Сбросить",
+                        onPress: () => {
+                          commit(initial);
+                          show(false);
+                        },
+                      },
+                    ],
+                  )
+                }
+              >
+                Вернуть демоданные
+              </Button>
+            )}
+          </>
+        ) : (
+          <ActivityIndicator color={rust} />
+        )}
+      </View>
+    );
+  const base = dark ? DarkTheme : DefaultTheme;
+  return (
+    <Store.Provider value={{ db, commit }}>
+      <NavigationContainer
+        theme={{
+          ...base,
+          colors: {
+            ...base.colors,
+            background: dark ? night : paper,
+            primary: dark ? gold : rust,
+          },
+        }}
+        onStateChange={(state) => {
+          while (state?.routes[state.index]?.state)
+            state = state.routes[state.index].state;
+          theme(state?.routes[state.index]?.name === "Profile");
+        }}
+      >
+        <Tab.Navigator
+          initialRouteName={
+            preview === "calc"
+              ? "Калькулятор"
+              : preview === "more"
+                ? "Ещё"
+                : "Рассрочки"
+          }
+          screenOptions={{
+            headerShown: false,
+            overrideScrollViewContentInsetAdjustmentBehavior: false,
+            tabBarActiveTintColor: dark ? gold : rust,
+            tabBarInactiveTintColor: dark ? dim : ink,
+            ...(!ios
+              ? {
+                  tabBarHideOnKeyboard: true,
+                  tabBarStyle: {
+                    position: "absolute",
+                    bottom: Math.max(insets.bottom, 12),
+                    borderRadius: 32,
+                    backgroundColor: dark ? "#292829" : "#fffcf6",
+                    borderTopWidth: 0,
+                    height: 66,
+                    elevation: 8,
+                    paddingTop: 6,
+                    paddingBottom: 6,
+                    marginHorizontal: 12,
+                  },
+                  tabBarLabelStyle: { fontSize: 10, fontFamily: "Bold" },
+                }
+              : {}),
+          }}
+        >
+          {tabs.map(([title, , , symbol, Icon], i) => (
+            <Tab.Screen
+              key={title}
+              name={title}
+              component={groups[i]}
+              options={{
+                tabBarIcon: ios
+                  ? { type: "sfSymbol", name: symbol }
+                  : ({ color }) => (
+                      <Icon color={color} size={21} strokeWidth={2.4} />
+                    ),
+              }}
+            />
+          ))}
+        </Tab.Navigator>
+      </NavigationContainer>
+    </Store.Provider>
+  );
+}
