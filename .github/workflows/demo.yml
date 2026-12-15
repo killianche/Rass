@@ -5,7 +5,11 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android]
+        options: [both, ios, android, sheet]
+      intel:
+        type: boolean
+        default: false
+        description: Use the backup Mac for simulator checks
 permissions:
   contents: read
 env:
@@ -13,7 +17,7 @@ env:
 jobs:
   ios:
     if: inputs.target != 'android'
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +26,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      - name: Select Xcode on the backup Mac
+        if: inputs.intel
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
       - name: Build for simulator
         working-directory: mobile
         env:
@@ -34,6 +41,8 @@ jobs:
           pod install --repo-update
           xcodebuild -quiet -workspace Rass.xcworkspace -scheme Rass -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/out" ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build
       - name: Capture screens
+        env:
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
           mkdir -p previews
@@ -42,7 +51,22 @@ jobs:
           trap 'xcrun simctl shutdown "$device" || true' EXIT
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/out/Build/Products/Release-iphonesimulator/Rass.app"
-          for page in list deal schedule profile calc catalog item checkout more; do
+          pages="list deal schedule profile calc catalog item checkout more"
+          if [[ "$TARGET" == sheet ]]; then
+            pages="calc list deal"
+            xcrun simctl launch "$device" app.rass.mobile -RassPreview calc
+            sleep 10
+            xcrun simctl io "$device" recordVideo --codec=h264 previews/Rass-motion.mp4 &
+            recorder=$!
+            sleep 2
+            xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview motion
+            sleep 8
+            xcrun simctl io "$device" screenshot previews/Rass-sheet.png
+            sleep 9
+            kill -INT "$recorder" || true
+            wait "$recorder" || true
+          fi
+          for page in $pages; do
             xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
             sleep 12
             xcrun simctl io "$device" screenshot "previews/Rass-$page.png"
@@ -51,11 +75,11 @@ jobs:
         if: always()
         with:
           name: Rass-iPhone
-          path: previews/*.png
+          path: previews/
           if-no-files-found: error
           retention-days: 7
   android:
-    if: inputs.target != 'ios'
+    if: inputs.target == 'both' || inputs.target == 'android'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

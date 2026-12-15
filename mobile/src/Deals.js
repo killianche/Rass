@@ -121,7 +121,7 @@ export function Deals({ navigation }) {
       <Row style={{ marginTop: 18, marginBottom: 5 }}>
         {["КЛИЕНТ И ТОВАР", index === 2 ? "ПО ДОГОВОРУ" : "К ОПЛАТЕ"].map(
           (x) => (
-            <T key={x} size={11} color={sub} style={{ letterSpacing: 1.1 }}>
+            <T key={x} size={13} color={sub} style={{ letterSpacing: 1.1 }}>
               {x}
             </T>
           ),
@@ -137,7 +137,7 @@ export function Deals({ navigation }) {
           >
             <Row adapt>
               <View style={{ flexShrink: 1, gap: 5 }}>
-                <T b size={16}>
+                <T b size={17}>
                   {client}
                 </T>
                 <Small>{name}</Small>
@@ -296,7 +296,7 @@ export function Deal({ route, navigation }) {
         <Tap
           label="Данные договора"
           onPress={() => show("details")}
-          style={[styles.circle, { backgroundColor: soft, width: 38 }]}
+          style={[styles.circle, { backgroundColor: soft }]}
         >
           <Ellipsis size={22} color={ink} />
         </Tap>
@@ -316,7 +316,7 @@ export function Deal({ route, navigation }) {
         />
         <View style={flex}>
           {!tab && (
-            <T color="#775a46" size={11} style={{ letterSpacing: 1.1 }}>
+            <T color="#775a46" size={13} style={{ letterSpacing: 1.1 }}>
               РАССРОЧКА · {s.rest ? "ОТКРЫТА" : "ЗАКРЫТА"}
             </T>
           )}
@@ -358,7 +358,7 @@ export function Deal({ route, navigation }) {
             {d.client}
           </T>
           <UserRound size={16} color={rust} />
-          <T b color={rust} size={14}>
+          <T b color={rust} size={16}>
             Профиль
           </T>
         </Row>

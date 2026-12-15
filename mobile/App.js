@@ -37,6 +37,7 @@ import { More, Reports, Section } from "./src/More";
 import { Profile } from "./src/Profile";
 import {
   Store,
+  EffectPreferences,
   T,
   Button,
   styles,
@@ -82,7 +83,15 @@ function group(first, Component) {
           contentStyle: { backgroundColor: paper },
         }}
       >
-        <Stack.Screen name={first} component={Component} />
+        <Stack.Screen
+          name={first}
+          component={Component}
+          initialParams={
+            first === "Calculate" && preview === "motion"
+              ? { captureSheet: true }
+              : undefined
+          }
+        />
         {Object.entries(screens).map(([name, screen]) => (
           <Stack.Screen
             key={name}
@@ -105,7 +114,9 @@ const storageKey = "rass.local.sample.v1";
 export default function App() {
   return (
     <SafeAreaProvider>
-      <Demo />
+      <EffectPreferences>
+        <Demo />
+      </EffectPreferences>
     </SafeAreaProvider>
   );
 }
@@ -214,7 +225,7 @@ function Demo() {
       >
         <Tab.Navigator
           initialRouteName={
-            preview === "calc"
+            preview === "calc" || preview === "motion"
               ? "Калькулятор"
               : preview === "more"
                 ? "Ещё"
@@ -240,7 +251,7 @@ function Demo() {
                     paddingBottom: 6,
                     marginHorizontal: 12,
                   },
-                  tabBarLabelStyle: { fontSize: 10, fontFamily: "Bold" },
+                  tabBarLabelStyle: { fontSize: 11, fontFamily: "Bold" },
                 }
               : {}),
           }}

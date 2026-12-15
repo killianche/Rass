@@ -1,5 +1,9 @@
 import React, { useContext, useState } from "react";
 import {
+  Animated,
+  Easing,
+  Keyboard,
+  AccessibilityInfo,
   Text,
   TextInput,
   View,
@@ -29,6 +33,52 @@ import {
   Sofa,
   Check,
 } from "lucide-react-native";
+export const Effects = React.createContext({
+  reduceMotion: false,
+  reduceTransparency: false,
+});
+export function EffectPreferences({ children }) {
+  const [value, set] = useState({
+    reduceMotion: false,
+    reduceTransparency: false,
+  });
+  React.useEffect(() => {
+    function watch(name, read) {
+      let active = true,
+        changed = false;
+      function update(v) {
+        if (active)
+          set((old) => (old[name] === v ? old : { ...old, [name]: v }));
+      }
+      const sub = AccessibilityInfo.addEventListener(name + "Changed", (v) => {
+        changed = true;
+        update(v);
+      });
+      read()
+        .then((v) => {
+          if (!changed) update(v);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+        sub.remove();
+      };
+    }
+    const stopMotion = watch("reduceMotion", () =>
+      AccessibilityInfo.isReduceMotionEnabled(),
+    );
+    const stopTransparency =
+      Platform.OS === "ios" &&
+      watch("reduceTransparency", () =>
+        AccessibilityInfo.isReduceTransparencyEnabled(),
+      );
+    return () => {
+      stopMotion();
+      if (stopTransparency) stopTransparency();
+    };
+  }, []);
+  return <Effects.Provider value={value}>{children}</Effects.Provider>;
+}
 export const Store = React.createContext();
 export const useStore = () => useContext(Store);
 export const ink = "#292720",
@@ -53,28 +103,28 @@ export const styles = StyleSheet.create({
   },
   center: { alignItems: "center", justifyContent: "center" },
   circle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: "center",
     alignItems: "center",
   },
   field: {
     backgroundColor: soft,
     borderRadius: 13,
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: 13,
     paddingVertical: 11,
     fontFamily: "Regular",
     color: ink,
-    fontSize: 16,
+    fontSize: 17,
     letterSpacing: -0.35,
   },
 });
 export const flex = { flex: 1 };
 export function T({
   children,
-  size = 15,
+  size = 17,
   b,
   color = ink,
   style,
@@ -90,7 +140,7 @@ export function T({
           color,
           fontFamily: title ? "Display" : b ? "Bold" : "Regular",
           fontSize: size,
-          letterSpacing: title ? -size * 0.045 : -size * 0.025,
+          letterSpacing: title ? -size * 0.045 : -size * 0.015,
           flexShrink: 1,
           textAlign: center ? "center" : "auto",
           fontVariant: ["tabular-nums"],
@@ -106,7 +156,7 @@ export function T({
 export function Small({ color = sub, style, ...props }) {
   return (
     <T
-      size={13}
+      size={15}
       color={color}
       style={[{ letterSpacing: -0.15 }, style]}
       {...props}
@@ -131,7 +181,7 @@ export function Row({ children, style, line, adapt, ...props }) {
         styles.row,
         line && styles.line,
         adapt &&
-          width / fontScale < 320 && {
+          width / fontScale < 339 && {
             flexDirection: "column",
             alignItems: "stretch",
           },
@@ -162,7 +212,7 @@ export function Tap({ style, label, onPress, children, disabled, ...props }) {
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
-        { justifyContent: "center", minHeight: 44 },
+        { justifyContent: "center", minHeight: 48 },
         style,
         { opacity: disabled ? 0.45 : pressed ? 0.6 : 1 },
       ]}
@@ -184,11 +234,14 @@ export function Link({
   return (
     <Tap
       onPress={onPress}
-      style={[{ flexDirection: "row", alignItems: "center", gap: 5 }, style]}
+      style={[
+        { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 },
+        style,
+      ]}
       {...p}
     >
       {Icon && <Icon size={17} color={color} />}
-      <T b size={14} color={color}>
+      <T b size={16} color={color}>
         {children}
       </T>
       {end && <ChevronRight size={15} color={color} />}
@@ -215,7 +268,7 @@ export function Button({ children, onPress, style, disabled, icon: Icon }) {
           borderRadius: 16,
           paddingHorizontal: 18,
           paddingVertical: 14,
-          minHeight: 53,
+          minHeight: 56,
         },
         style,
       ]}
@@ -223,7 +276,7 @@ export function Button({ children, onPress, style, disabled, icon: Icon }) {
       disabled={disabled}
     >
       <Row style={!Icon && { justifyContent: "center" }}>
-        <T b size={16} color={white}>
+        <T b size={17} center color={white}>
           {children}
         </T>
         {Icon && <Icon size={20} color={paper} />}
@@ -339,13 +392,13 @@ export function Tabs({ labels, index, set, dark, counts, style }) {
           style={{
             borderBottomWidth: 2,
             borderColor: i === index ? accent : "transparent",
-            minHeight: 46,
+            minHeight: 48,
             paddingVertical: 8,
             marginBottom: -1,
           }}
         >
           <T
-            size={15}
+            size={16}
             b={i === index}
             color={i === index ? accent : dark ? dim : sub}
           >
@@ -406,49 +459,138 @@ export function Pair({ label, value, style, b, color = ink, small, line }) {
       adapt
       style={[{ minHeight: small ? 33 : 45, paddingVertical: 5 }, style]}
     >
-      <T color={color} b={b} size={small ? 14 : 15}>
+      <T color={color} b={b} size={small ? 15 : 17}>
         {label}
       </T>
-      <T b size={small ? 14 : 16} color={color}>
+      <T b size={small ? 15 : 17} color={color}>
         {value}
       </T>
     </Row>
   );
 }
-export function Sheet({ show, close, title, children, dark }) {
+// Keep the last committed form while closing. Its parent can already have
+// cleared the selected dialog or changed the fields to another form.
+export function Sheet({ show, ...content }) {
+  const open = Boolean(show);
+  const last = React.useRef(null);
+  const [mounted, setMounted] = useState(open);
+  React.useLayoutEffect(() => {
+    if (open) {
+      last.current = content;
+      setMounted(true);
+    }
+  });
+  const didClose = React.useCallback(() => {
+    last.current = null;
+    setMounted(false);
+  }, []);
+  if (!open && !mounted) return null;
+  return (
+    <SheetLayer
+      {...(open ? content : last.current)}
+      open={open}
+      didClose={didClose}
+    />
+  );
+}
+
+function SheetLayer({ open, title, children, dark, close, didClose }) {
   const insets = useSafeAreaInsets();
+  const { height, width } = useWindowDimensions();
+  const [distance, setDistance] = useState(height);
+  const [progress] = useState(() => new Animated.Value(0));
+  const { reduceMotion, reduceTransparency } = useContext(Effects);
+  React.useEffect(() => {
+    if (!open) Keyboard.dismiss();
+    const transition = Animated.timing(progress, {
+      toValue: open ? 1 : 0,
+      duration: reduceMotion ? 150 : open ? 300 : 230,
+      easing: open
+        ? Easing.bezier(0.32, 0.72, 0, 1)
+        : Easing.bezier(0.4, 0, 0.6, 1),
+      useNativeDriver: true,
+    });
+    transition.start(({ finished }) => {
+      if (finished && !open) didClose();
+    });
+    return () => transition.stop();
+  }, [open, progress, reduceMotion, didClose]);
+
+  // The keyboard only affects the panel. Its full-screen sibling never moves.
   return (
     <Modal
-      visible={!!show}
       transparent
-      animationType="slide"
-      onRequestClose={close}
+      animationType="none"
+      onRequestClose={open ? close : undefined}
       statusBarTranslucent
+      navigationBarTranslucent
+      hardwareAccelerated
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1, justifyContent: "flex-end" }}
+      <Animated.View
+        testID="sheet-background"
+        style={{ ...StyleSheet.absoluteFill, opacity: progress }}
       >
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={close}
+          disabled={!open}
           accessibilityLabel="Закрыть окно"
           accessibilityRole="button"
         >
-          <BlurView
-            tint="dark"
-            intensity={22}
-            style={[StyleSheet.absoluteFill, { backgroundColor: "#18130c44" }]}
-          />
+          {reduceTransparency ? (
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: "#18130cb3" },
+              ]}
+            />
+          ) : (
+            <BlurView
+              pointerEvents="none"
+              tint="dark"
+              intensity={22}
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: "#18130c44" },
+              ]}
+            />
+          )}
         </Pressable>
-        <View
+      </Animated.View>
+      <KeyboardAvoidingView
+        pointerEvents="box-none"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={{
+          flex: 1,
+          justifyContent: "flex-end",
+          paddingTop: insets.top + 8,
+        }}
+      >
+        <Animated.View
+          testID="sheet-panel"
+          pointerEvents={open ? "auto" : "none"}
           accessibilityViewIsModal
+          onAccessibilityEscape={close}
+          onLayout={(e) => setDistance(e.nativeEvent.layout.height)}
           style={{
-            maxHeight: "88%",
+            ...(reduceMotion
+              ? { opacity: progress }
+              : {
+                  transform: [
+                    {
+                      translateY: progress.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [distance, 0],
+                      }),
+                    },
+                  ],
+                }),
+            flexShrink: 1,
+            maxHeight: "100%",
             backgroundColor: dark ? "#242426" : paper,
             borderTopLeftRadius: 28,
             borderTopRightRadius: 28,
-            paddingHorizontal: 22,
+            paddingHorizontal: width < 370 ? 16 : 22,
           }}
         >
           <View
@@ -485,7 +627,7 @@ export function Sheet({ show, close, title, children, dark }) {
           >
             {children}
           </ScrollView>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

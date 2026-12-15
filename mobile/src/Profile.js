@@ -135,12 +135,12 @@ export function Profile({ navigation, route }) {
             <T size={27} b color={white} maxFontSizeMultiplier={1.25}>
               {p.score ?? "—"}
             </T>
-            <T size={10} color={dim} maxFontSizeMultiplier={1.25}>
+            <T size={12} color={dim} maxFontSizeMultiplier={1.25}>
               из 100
             </T>
           </View>
           <View style={[flex, { gap: 7 }]}>
-            <T b size={16} color={white}>
+            <T b size={17} color={white}>
               Платёжная дисциплина
             </T>
             <Small color={dim}>
@@ -230,10 +230,10 @@ export function Profile({ navigation, route }) {
                         </T>
                       </Row>
                       <Row adapt>
-                        <Small size={12} color={dim}>
+                        <Small size={14} color={dim}>
                           {r.shop} · {month}
                         </Small>
-                        <Small size={12} color={r.debt ? pink : "#9ddbbd"}>
+                        <Small size={14} color={r.debt ? pink : "#9ddbbd"}>
                           {r.debt
                             ? "Просрочено " + money(r.debt)
                             : active

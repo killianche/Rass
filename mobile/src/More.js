@@ -52,7 +52,7 @@ export function More({ navigation }) {
         <View key={label}>
           {(i === 0 || i === 4) && (
             <T
-              size={11}
+              size={13}
               color={sub}
               style={{
                 letterSpacing: 1.4,
@@ -73,7 +73,7 @@ export function More({ navigation }) {
           >
             <Row style={{ gap: 13 }}>
               <Icon size={21} strokeWidth={1.65} color={ink} />
-              <T size={16} style={flex}>
+              <T size={17} style={flex}>
                 {label}
               </T>
               {i === 1 && <T color={rust}>{count}</T>}

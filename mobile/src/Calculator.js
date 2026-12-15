@@ -46,7 +46,7 @@ function result(...args) {
   }
 }
 const plans = Object.keys(rates);
-export function Calculator({ navigation }) {
+export function Calculator({ navigation, route }) {
   const { db } = useStore(),
     [id, choose] = useState(null),
     [price, setPrice] = useState(60000),
@@ -71,6 +71,20 @@ export function Calculator({ navigation }) {
     issue("");
     change(String(pct));
   }
+  // Simulator capture only. Drive the same modal state as the two user actions.
+  React.useEffect(() => {
+    if (
+      process.env.EXPO_PUBLIC_SCREENSHOTS !== "1" ||
+      !route?.params?.captureSheet
+    )
+      return;
+    const enter = setTimeout(() => open("own", term), 4500);
+    const leave = setTimeout(() => show(""), 9400);
+    return () => {
+      clearTimeout(enter);
+      clearTimeout(leave);
+    };
+  }, []);
   const close = () => show("");
   function apply() {
     if (modal === "own") {
@@ -113,7 +127,10 @@ export function Calculator({ navigation }) {
         </Link>
       </Row>
       <Row style={{ minHeight: 67 }} line adapt>
-        <Tap onPress={() => open(item ? "catalog" : "price")}>
+        <Tap
+          style={{ flexShrink: 1 }}
+          onPress={() => open(item ? "catalog" : "price")}
+        >
           <T b>{item ? item.name + "  ⌄" : "Цена товара"}</T>
         </Tap>
         <Tap label="Изменить цену" onPress={() => open("price", p)}>
@@ -175,7 +192,7 @@ export function Calculator({ navigation }) {
         <Small>0 ₽</Small>
         <Small>{money(p)}</Small>
       </Row>
-      <Row style={{ marginTop: 18, marginBottom: 7 }}>
+      <Row adapt style={{ marginTop: 18, marginBottom: 7 }}>
         <T b>Срок, мес.</T>
         <Link onPress={() => open("own", term)}>Свои условия</Link>
       </Row>
@@ -317,14 +334,14 @@ export function Calculator({ navigation }) {
           autoFocus
           selectTextOnFocus
           numeric
-          label="Значение"
+          label={modal === "own" ? "Срок в месяцах" : "Сумма в рублях"}
           value={input}
           set={set}
           style={{ marginVertical: 10 }}
         />
         {modal === "own" && (
           <>
-            <Small>Наценка на остаток, %</Small>
+            <Small style={{ marginBottom: 8 }}>Наценка на остаток, %</Small>
             <Field
               label="Наценка"
               keyboardType="decimal-pad"

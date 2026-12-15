@@ -29,6 +29,8 @@ const out = {},
     goBack: () => {},
     getState: () => ({ routes: [] }),
   };
+let holdExit = false,
+  finishExit;
 const mocks = {
   react: React,
   "react-native": {
@@ -42,7 +44,33 @@ const mocks = {
         throw Error(a.join(" "));
       },
     },
-    Modal: ({ visible, children }) => (visible ? children : null),
+    Modal: ({ visible = true, children, ...props }) =>
+      visible ? React.createElement("Modal", props, children) : null,
+    Animated: {
+      View: "AnimatedView",
+      Value: class {
+        constructor(value) {
+          this.value = value;
+        }
+        interpolate(config) {
+          return { progress: this, config };
+        }
+      },
+      timing: (value, { toValue }) => ({
+        start(done) {
+          value.value = toValue;
+          if (!toValue && holdExit) finishExit = done;
+          else done({ finished: true });
+        },
+        stop() {},
+      }),
+    },
+    Easing: { bezier: () => () => {} },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      isReduceTransparencyEnabled: async () => false,
+      addEventListener: () => ({ remove() {} }),
+    },
     Platform: { OS: "ios" },
     StyleSheet: { create: (v) => v, hairlineWidth: 1, absoluteFill: {} },
     useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
@@ -185,3 +213,113 @@ for (let os of ["ios", "android"])
       tree = null;
     },
   );
+
+function font(node) {
+  return Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean))
+    .fontSize;
+}
+function textSize(label) {
+  const t = tree.root.findAllByType("Text").find((n) => txt(n) === label);
+  assert(t, label);
+  return font(t);
+}
+test("Калькулятор • размер текста, подписи и поля", () => {
+  screen("Calculator");
+  assert.equal(textSize("Первый взнос"), 17);
+  assert.equal(textSize("Платёж в месяц"), 15);
+  assert.equal(textSize("Свои условия"), 16);
+  assert.equal(textSize("Выбрать товар"), 17);
+  tap("Свои условия");
+  assert.equal(textSize("Срок в месяцах"), 15);
+  assert.equal(font(tree.root.findAllByType("TextInput")[0]), 17);
+  act(() => tree.unmount());
+  tree = null;
+});
+
+test("Условия • фон закреплён, опускается только форма, содержимое сохраняется до закрытия", () => {
+  screen("Calculator");
+  tap("Свои условия");
+  const modal = tree.root.findByType("Modal");
+  assert.equal(modal.props.animationType, "none");
+  const layer = (id) => tree.root.findByProps({ testID: id });
+  const bg = layer("sheet-background");
+  const panel = layer("sheet-panel");
+  assert(!bg.findAllByType("KeyboardAvoidingView").length);
+  assert.equal(bg.props.style.transform, undefined);
+  assert.equal(bg.props.style.opacity.value, 1);
+  assert.equal(
+    panel.props.style.transform[0].translateY.progress,
+    bg.props.style.opacity,
+  );
+  type("Срок в месяцах", "3");
+  type("Наценка", "8");
+  holdExit = true;
+  tap("Применить");
+  assert(txt(tree.root).includes("Срок в месяцах"));
+  assert.equal(layer("sheet-background").props.style.opacity.value, 0);
+  act(() => finishExit({ finished: true }));
+  holdExit = false;
+  assert.equal(tree.root.findAllByType("Modal").length, 0);
+  assert(txt(tree.root).includes("17 280"));
+  tap("Свои условия");
+  act(() => tree.root.findByType("Modal").props.onRequestClose());
+  assert.equal(tree.root.findAllByType("Modal").length, 0);
+  act(() => tree.unmount());
+  tree = null;
+});
+
+test("Компактный экран • крупный текст, уменьшение движения и прозрачности", () => {
+  const native = mocks["react-native"],
+    original = native.useWindowDimensions;
+  try {
+    native.useWindowDimensions = () => ({
+      width: 320,
+      height: 568,
+      fontScale: 1.55,
+    });
+    act(() => {
+      tree = create(
+        React.createElement(
+          o.Effects.Provider,
+          { value: { reduceMotion: true, reduceTransparency: true } },
+          React.createElement(Wrapper, { name: "Calculator", params: {} }),
+        ),
+      );
+    });
+    const view = tree.root
+      .findAllByType("View")
+      .find(
+        (e) =>
+          txt(e).startsWith("КалькуляторСтандарт") &&
+          Array.isArray(e.props.style) &&
+          e.props.style.some((s) => s?.flexDirection === "column"),
+      );
+    assert(view);
+    tap("Свои условия");
+    const layer = tree.root.findByProps({ testID: "sheet-panel" });
+    assert.equal(layer.props.style.transform, undefined);
+    assert.equal(layer.props.style.opacity.value, 1);
+    assert.equal(
+      tree.root
+        .findByProps({ testID: "sheet-background" })
+        .findAllByType("BlurView").length,
+      0,
+    );
+    type("Срок в месяцах", "0");
+    tap("Применить");
+    assert(txt(tree.root).includes("Введите срок"));
+    tap("Закрыть окно");
+    assert.equal(tree.root.findAllByType("Modal").length, 0);
+    tap("Свои условия");
+    assert.equal(
+      tree.root.findByProps({ accessibilityLabel: "Срок в месяцах" }).props
+        .value,
+      "6",
+    );
+    tap("Закрыть");
+  } finally {
+    act(() => tree.unmount());
+    tree = null;
+    native.useWindowDimensions = original;
+  }
+});
