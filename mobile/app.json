@@ -4,6 +4,7 @@
     "slug": "rass",
     "version": "1.0",
     "ios": {
+      "icon": "./assets/ios-icon.png",
       "bundleIdentifier": "app.rass.mobile",
       "config": {
         "usesNonExemptEncryption": false
