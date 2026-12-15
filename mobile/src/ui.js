@@ -1,7 +1,5 @@
 import React, { useContext, useState } from "react";
 import {
-  Animated,
-  Easing,
   Keyboard,
   AccessibilityInfo,
   Text,
@@ -20,6 +18,16 @@ import {
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import {
   ChevronLeft,
   ChevronRight,
@@ -494,69 +502,89 @@ export function Sheet({ show, ...content }) {
   );
 }
 
+const AnimatedBlur = Animated.createAnimatedComponent(BlurView);
+
 function SheetLayer({ open, title, children, dark, close, didClose }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
-  const [distance, setDistance] = useState(height);
-  const [progress] = useState(() => new Animated.Value(0));
+  const distance = useSharedValue(height);
+  const progress = useSharedValue(0);
   const { reduceMotion, reduceTransparency } = useContext(Effects);
   React.useEffect(() => {
     if (!open) Keyboard.dismiss();
-    const transition = Animated.timing(progress, {
-      toValue: open ? 1 : 0,
-      duration: reduceMotion ? 150 : open ? 300 : 230,
-      easing: open
-        ? Easing.bezier(0.32, 0.72, 0, 1)
-        : Easing.bezier(0.4, 0, 0.6, 1),
-      useNativeDriver: true,
-    });
-    transition.start(({ finished }) => {
-      if (finished && !open) didClose();
-    });
-    return () => transition.stop();
+    progress.set(
+      withTiming(
+        open ? 1 : 0,
+        {
+          duration: reduceMotion ? 150 : open ? 300 : 230,
+          easing: open
+            ? Easing.bezier(0.32, 0.72, 0, 1)
+            : Easing.bezier(0.4, 0, 0.6, 1),
+          // The reduced motion path below uses a short dissolve only.
+          reduceMotion: ReduceMotion.Never,
+        },
+        (finished) => {
+          if (finished && !open) scheduleOnRN(didClose);
+        },
+      ),
+    );
+    return () => cancelAnimation(progress);
   }, [open, progress, reduceMotion, didClose]);
 
+  // Keep the native blur and all its ancestors fully opaque on iOS.
+  const blur = useAnimatedProps(() => ({ intensity: 22 * progress.get() }));
+  const dimming = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const motion = useAnimatedStyle(() =>
+    reduceMotion
+      ? { opacity: progress.get(), transform: [{ translateY: 0 }] }
+      : {
+          opacity: 1,
+          transform: [{ translateY: (1 - progress.get()) * distance.get() }],
+        },
+  );
   // The keyboard only affects the panel. Its full-screen sibling never moves.
   return (
     <Modal
       transparent
       animationType="none"
-      onRequestClose={open ? close : undefined}
+      onRequestClose={close}
       statusBarTranslucent
       navigationBarTranslucent
       hardwareAccelerated
     >
-      <Animated.View
+      <Pressable
         testID="sheet-background"
-        style={{ ...StyleSheet.absoluteFill, opacity: progress }}
+        style={StyleSheet.absoluteFill}
+        onPress={close}
+        disabled={!open}
+        accessibilityLabel="Закрыть окно"
+        accessibilityRole="button"
       >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={close}
-          disabled={!open}
-          accessibilityLabel="Закрыть окно"
-          accessibilityRole="button"
-        >
-          {reduceTransparency ? (
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                { backgroundColor: "#18130cb3" },
-              ]}
-            />
-          ) : (
-            <BlurView
-              pointerEvents="none"
-              tint="dark"
-              intensity={22}
-              style={[
-                StyleSheet.absoluteFill,
-                { backgroundColor: "#18130c44" },
-              ]}
-            />
-          )}
-        </Pressable>
-      </Animated.View>
+        {Platform.OS === "ios" && !reduceTransparency && (
+          <AnimatedBlur
+            pointerEvents="none"
+            tint="dark"
+            intensity={0}
+            animatedProps={blur}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+        <Animated.View
+          pointerEvents="none"
+          testID="sheet-dim"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: reduceTransparency
+                ? "#18130cb3"
+                : Platform.OS === "ios"
+                  ? "#18130c44"
+                  : "#18130c75",
+            },
+            dimming,
+          ]}
+        />
+      </Pressable>
       <KeyboardAvoidingView
         pointerEvents="box-none"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -571,27 +599,18 @@ function SheetLayer({ open, title, children, dark, close, didClose }) {
           pointerEvents={open ? "auto" : "none"}
           accessibilityViewIsModal
           onAccessibilityEscape={close}
-          onLayout={(e) => setDistance(e.nativeEvent.layout.height)}
-          style={{
-            ...(reduceMotion
-              ? { opacity: progress }
-              : {
-                  transform: [
-                    {
-                      translateY: progress.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [distance, 0],
-                      }),
-                    },
-                  ],
-                }),
-            flexShrink: 1,
-            maxHeight: "100%",
-            backgroundColor: dark ? "#242426" : paper,
-            borderTopLeftRadius: 28,
-            borderTopRightRadius: 28,
-            paddingHorizontal: width < 370 ? 16 : 22,
-          }}
+          onLayout={(e) => distance.set(e.nativeEvent.layout.height)}
+          style={[
+            motion,
+            {
+              flexShrink: 1,
+              maxHeight: "100%",
+              backgroundColor: dark ? "#242426" : paper,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              paddingHorizontal: width < 370 ? 16 : 22,
+            },
+          ]}
         >
           <View
             style={{

@@ -46,26 +46,6 @@ const mocks = {
     },
     Modal: ({ visible = true, children, ...props }) =>
       visible ? React.createElement("Modal", props, children) : null,
-    Animated: {
-      View: "AnimatedView",
-      Value: class {
-        constructor(value) {
-          this.value = value;
-        }
-        interpolate(config) {
-          return { progress: this, config };
-        }
-      },
-      timing: (value, { toValue }) => ({
-        start(done) {
-          value.value = toValue;
-          if (!toValue && holdExit) finishExit = done;
-          else done({ finished: true });
-        },
-        stop() {},
-      }),
-    },
-    Easing: { bezier: () => () => {} },
     AccessibilityInfo: {
       isReduceMotionEnabled: async () => false,
       isReduceTransparencyEnabled: async () => false,
@@ -75,6 +55,31 @@ const mocks = {
     StyleSheet: { create: (v) => v, hairlineWidth: 1, absoluteFill: {} },
     useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
     Keyboard: { dismiss: () => {} },
+  },
+  "react-native-worklets": { scheduleOnRN: (fn) => fn() },
+  "react-native-reanimated": {
+    __esModule: true,
+    default: { View: "AnimatedView", createAnimatedComponent: (x) => x },
+    Easing: { bezier: () => () => {} },
+    ReduceMotion: { Never: "never" },
+    useSharedValue: (init) =>
+      React.useRef({
+        current: init,
+        get() {
+          return this.current;
+        },
+        set(v) {
+          this.current = v;
+        },
+      }).current,
+    useAnimatedStyle: (read) => new Proxy({}, { get: (_, k) => read()[k] }),
+    useAnimatedProps: (read) => new Proxy({}, { get: (_, k) => read()[k] }),
+    cancelAnimation: () => {},
+    withTiming: (v, config, done) => {
+      if (!v && holdExit) finishExit = done;
+      else done(true);
+      return v;
+    },
   },
   "@react-navigation/native": {
     useNavigation: () => nav,
@@ -246,18 +251,16 @@ test("Условия • фон закреплён, опускается тол�
   const panel = layer("sheet-panel");
   assert(!bg.findAllByType("KeyboardAvoidingView").length);
   assert.equal(bg.props.style.transform, undefined);
-  assert.equal(bg.props.style.opacity.value, 1);
-  assert.equal(
-    panel.props.style.transform[0].translateY.progress,
-    bg.props.style.opacity,
-  );
+  assert.equal(layer("sheet-dim").props.style.at(-1).opacity, 1);
+  assert.equal(panel.props.style[0].transform[0].translateY, 0);
   type("Срок в месяцах", "3");
   type("Наценка", "8");
   holdExit = true;
   tap("Применить");
   assert(txt(tree.root).includes("Срок в месяцах"));
-  assert.equal(layer("sheet-background").props.style.opacity.value, 0);
-  act(() => finishExit({ finished: true }));
+  assert.equal(layer("sheet-dim").props.style.at(-1).opacity, 0);
+  assert(layer("sheet-panel").props.style[0].transform[0].translateY > 0);
+  act(() => finishExit(true));
   holdExit = false;
   assert.equal(tree.root.findAllByType("Modal").length, 0);
   assert(txt(tree.root).includes("17 280"));
@@ -297,8 +300,8 @@ test("Компактный экран • крупный текст, умень�
     assert(view);
     tap("Свои условия");
     const layer = tree.root.findByProps({ testID: "sheet-panel" });
-    assert.equal(layer.props.style.transform, undefined);
-    assert.equal(layer.props.style.opacity.value, 1);
+    assert.equal(layer.props.style[0].transform[0].translateY, 0);
+    assert.equal(layer.props.style[0].opacity, 1);
     assert.equal(
       tree.root
         .findByProps({ testID: "sheet-background" })
@@ -322,4 +325,18 @@ test("Компактный экран • крупный текст, умень�
     tree = null;
     native.useWindowDimensions = original;
   }
+});
+
+test("iOS • размытие не наследует прозрачность затемнения", () => {
+  mocks["react-native"].Platform.OS = "ios";
+  screen("Calculator");
+  tap("Свои условия");
+  const bg = tree.root.findByProps({ testID: "sheet-background" });
+  assert.equal(bg.props.style.opacity, undefined);
+  const blur = bg.findByType("BlurView");
+  assert(blur.props.animatedProps);
+  assert.equal(blur.props.animatedProps.intensity, 22);
+  tap("Закрыть");
+  act(() => tree.unmount());
+  tree = null;
 });
