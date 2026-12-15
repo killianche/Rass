@@ -1,5 +1,5 @@
-import React, { useState, useRef } from "react";
-import { View, Alert, useWindowDimensions } from "react-native";
+import React, { useState } from "react";
+import { View, useWindowDimensions } from "react-native";
 import {
   SlidersHorizontal,
   Search,
@@ -12,6 +12,7 @@ import {
   T,
   Small,
   Row,
+  Pair,
   Hr,
   Bar,
   Add,
@@ -31,7 +32,6 @@ import {
   flex,
   rust,
   ink,
-  paper,
   sub,
   soft,
   good,
@@ -251,7 +251,7 @@ function Schedule({ d, s }) {
 export function Deal({ route, navigation }) {
   const { db, commit } = useStore(),
     d = db.deals.find((x) => x.id === route.params.id);
-  const [tab, select] = useState(0),
+  const [tab, select] = useState(route.params.schedule ? 1 : 0),
     [modal, show] = useState(""),
     [value, set] = useState(""),
     [token, renew] = useState(""),

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Alert, Keyboard } from "react-native";
+import { View } from "react-native";
 import * as Picker from "expo-image-picker";
 import { File, Paths } from "expo-file-system";
 import { Plus, Minus, Check, Camera, X, ArrowRight } from "lucide-react-native";
@@ -18,7 +18,6 @@ import {
   SearchBox,
   Thumb,
   Tap,
-  Sheet,
   Tabs,
   Options,
   useStore,
@@ -29,7 +28,6 @@ import {
   paper,
   sub,
   soft,
-  good,
 } from "./ui";
 import { saveItem, money, key } from "./store.mjs";
 export function ProductRow({ item, qty, variant = 0, choose, picker }) {
@@ -356,8 +354,8 @@ export function Editor({ route, navigation }) {
 export function Item({ navigation, route }) {
   const { db } = useStore(),
     item = db.items.find((x) => x.id === route.params.id);
-  const [choice, set] = useState(0),
-    [qty, amount] = useState("1");
+  const [choice, set] = useState(route.params.variant ?? 0),
+    [qty, amount] = useState(String(route.params.qty ?? 1));
   const v = choice < item.variants.length ? choice : 0;
   const rate = item.variants[v][1],
     n = Number(qty),

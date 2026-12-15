@@ -9,7 +9,6 @@ import {
   Hr,
   Bar,
   Page,
-  Link,
   Tap,
   Sheet,
   Tabs,

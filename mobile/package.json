@@ -7,7 +7,7 @@
     "start": "expo start",
     "ios": "expo run:ios",
     "android": "expo run:android",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs test/*.test.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
@@ -31,6 +31,8 @@
     "react-native-svg": "15.15.4"
   },
   "devDependencies": {
-    "prettier": "^3.6.2"
+    "esbuild": "0.28.2",
+    "prettier": "^3.6.2",
+    "react-test-renderer": "19.2.3"
   }
 }

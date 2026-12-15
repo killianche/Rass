@@ -13,6 +13,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   NavigationContainer,
+  getFocusedRouteNameFromRoute,
   DefaultTheme,
   DarkTheme,
 } from "@react-navigation/native";
@@ -40,7 +41,6 @@ import {
   Button,
   styles,
   ink,
-  sub,
   rust,
   paper,
   night,
@@ -57,6 +57,9 @@ const preview =
     : null;
 const demos = {
   deal: ["Deal", { id: 124 }],
+  schedule: ["Deal", { id: 124, schedule: true }],
+  item: ["Item", { id: 1, variant: 1, qty: 80 }],
+  checkout: ["Checkout", { item: 1, variant: 1, qty: 80 }],
   profile: ["Profile", { client: "Амир Алиев" }],
   catalog: ["Catalog", {}],
 };
@@ -247,13 +250,18 @@ function Demo() {
               key={title}
               name={title}
               component={groups[i]}
-              options={{
+              options={({ route }) => ({
+                ...(["Item", "Checkout", "Editor"].includes(
+                  getFocusedRouteNameFromRoute(route),
+                )
+                  ? { tabBarStyle: { display: "none" } }
+                  : {}),
                 tabBarIcon: ios
                   ? { type: "sfSymbol", name: symbol }
                   : ({ color }) => (
                       <Icon color={color} size={21} strokeWidth={2.4} />
                     ),
-              }}
+              })}
             />
           ))}
         </Tab.Navigator>

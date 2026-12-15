@@ -1,7 +1,7 @@
 import React, { useState, useRef } from "react";
 import { View, Alert } from "react-native";
 import Slider from "@react-native-community/slider";
-import { Pencil, Plus, ChevronDown, ArrowRight } from "lucide-react-native";
+import { Pencil, Plus, ArrowRight } from "lucide-react-native";
 import {
   T,
   Small,
