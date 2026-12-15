@@ -10,7 +10,6 @@ dist/
 *.p12
 credentials.json
 .local/
-.agents/
 **/ios/
 **/android/
 *.mobileprovision
@@ -18,15 +17,8 @@ credentials.json
 *.key
 *.cer
 *.pass
-*.log
-*.p8
-*.p12
 *.ipa
 *.aab
 *.apk
-
-/design/*
-!/design/reference/
 *.keystore
 *.env
-/builds/

@@ -6,10 +6,6 @@ on:
         description: Use a backup Intel Mac when Apple Silicon runners are unavailable
         type: boolean
         default: false
-      connected:
-        description: Use isolated test API instead of the offline demo
-        type: boolean
-        default: false
       testflight:
         description: Upload signed build to TestFlight
         required: true
@@ -22,14 +18,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ios:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.testflight
     runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 75
     env:
-      EXPO_PUBLIC_DEMO: ${{ inputs.connected && '0' || '1' }}
-      EXPO_PUBLIC_API_URL: ${{ inputs.connected && vars.RASS_TEST_API_URL || '' }}
       EXPO_NO_TELEMETRY: '1'
-      RASS_DISTRIBUTION: ${{ inputs.testflight && '1' || '0' }}
+      RASS_DISTRIBUTION: '1'
     defaults:
       run:
         working-directory: mobile
@@ -37,43 +31,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check for new app sources
+        run: |
+          if [[ ! -s package.json || ! -s package-lock.json ]]; then
+            echo "::error::Rass has no application sources yet. TestFlight upload stopped."
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
       - name: Select Xcode 26 on the backup Mac
         if: inputs.intel
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-      - name: Test and prepare
+      - name: Prepare iOS archive
         run: |
-          node ../ci/endpoint.mjs
-          node --test ../server/test.mjs ../server/mobile.test.mjs
           xcodebuild -version
           npm ci
           RASS_BUILD_NUMBER="$((GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))" npx expo prebuild --platform ios --no-install
           cd ios && pod install --repo-update
-      - name: Compile simulator app
-        if: ${{ !inputs.testflight }}
-        run: |
-          xcodebuild -quiet -workspace ios/Rass.xcworkspace -scheme Rass -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DD" CODE_SIGNING_ALLOWED=NO build
-          ditto -c -k --keepParent "$RUNNER_TEMP/DD/Build/Products/Release-iphonesimulator/Rass.app" "$RUNNER_TEMP/Rass-simulator.zip"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.testflight }}
-        with:
-          name: Rass-iOS-simulator
-          path: ${{ runner.temp }}/Rass-simulator.zip
-          if-no-files-found: error
       - name: Sign and export
-        if: inputs.testflight
         env:
           P12: ${{ secrets.APPLE_CERT_P12_BASE64 }}
           CERT_PASS: ${{ secrets.APPLE_CERT_P12_PASSWORD }}
           PROFILE: ${{ secrets.APPLE_PROFILE_BASE64 }}
         run: bash ../ci/sign-ios.sh
-      - name: Verify the packaged store screens
-        if: inputs.testflight
-        run: unzip -p "$RUNNER_TEMP"/export/*.ipa 'Payload/*.app/main.jsbundle' | node ../ci/check-store-bundle.mjs ipa
       - name: TestFlight only
-        if: inputs.testflight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

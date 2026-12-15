@@ -1,6 +1,0 @@
-.cache
-.expo
-node_modules
-dist
-*.log
-.env*

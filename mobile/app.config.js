@@ -4,7 +4,6 @@ module.exports = ({ config }) => {
     throw Error("Bad RASS_BUILD_NUMBER");
   return {
     ...config,
-    android: { ...config.android, versionCode: build },
     ios: {
       ...config.ios,
       buildNumber: String(build),
