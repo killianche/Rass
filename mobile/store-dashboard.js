@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "./store-type";
 import { StatusEdge, IconButton, Icon } from "./store-controls";
-import { Tap, StoreFilter } from "./store-home";
+import { Tap, StoreFilter, StoreBar } from "./store-home";
 import { date, money, totals, arrears, agenda, calendar } from "./store.mjs";
 import { quote, shopDay, agreements, groupedPromises } from "./daybook.mjs";
 import { palette as c, type, radius, space, outline } from "./design";
@@ -34,26 +34,23 @@ function usePage() {
 }
 function Header({ title, masked, mask, onExit, onMenu, demo, busy }) {
   return (
-    <View style={s.row}>
-      {onExit ? (
-        <IconButton name="back" label="Назад" onPress={onExit} />
-      ) : (
-        <IconButton
-          name={masked ? "hide" : "eye"}
-          label={masked ? "Показать суммы" : "Скрыть суммы"}
-          onPress={() => mask(!masked)}
-        />
-      )}
-      <Text accessibilityRole="header" style={s.header}>
-        {title}
-      </Text>
-      <IconButton
-        name="more"
-        label={demo ? "Демо" : "Профиль"}
-        disabled={busy}
-        onPress={onMenu}
-      />
-    </View>
+    <StoreBar
+      title={title}
+      onMenu={onMenu}
+      demo={demo}
+      busy={busy}
+      leading={
+        onExit ? (
+          <IconButton name="back" label="Назад" onPress={onExit} />
+        ) : (
+          <IconButton
+            name={masked ? "hide" : "eye"}
+            label={masked ? "Показать суммы" : "Скрыть суммы"}
+            onPress={() => mask(!masked)}
+          />
+        )
+      }
+    />
   );
 }
 function LinkRow({ title, value, onPress, late = false, stack = false }) {
@@ -154,9 +151,15 @@ export function Dashboard(props) {
                 onPress={() => open("late")}
                 style={({ pressed }) => [s.overdue, pressed && s.down]}
               >
-                <Text style={[s.caption, !!total.late && s.red]}>
+                <Text
+                  style={[
+                    s.caption,
+                    { textAlign: "center" },
+                    !!total.late && s.red,
+                  ]}
+                >
                   {total.late
-                    ? "Просрочено " + format(total.late)
+                    ? "Просрочено" + (stack ? "\n" : " ") + format(total.late)
                     : "Без просрочек"}
                 </Text>
               </Pressable>
@@ -469,13 +472,6 @@ const s = StyleSheet.create({
     gap: 8,
   },
   stack: { flexDirection: "column", alignItems: "flex-start", gap: 8 },
-  header: {
-    fontSize: type.bar,
-    fontWeight: "600",
-    color: c.ink,
-    textAlign: "center",
-    flex: 1,
-  },
   hero: { alignItems: "center", gap: 6, paddingTop: 20, paddingBottom: 20 },
   total: {
     color: c.ink,

@@ -411,6 +411,34 @@ function DueRow({
   );
 }
 
+export function StoreBar({ title, leading, onMenu, demo, busy }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { stack } = layoutFor(width, fontScale);
+  const heading = (
+    <Text
+      accessibilityRole="header"
+      style={[s.shop, stack && { marginTop: 8, flexGrow: 0 }]}
+    >
+      {title}
+    </Text>
+  );
+  return (
+    <>
+      <View style={s.row}>
+        {leading}
+        {!stack && heading}
+        <IconButton
+          name="more"
+          label={demo ? "Демо" : "Профиль"}
+          onPress={onMenu}
+          disabled={busy}
+        />
+      </View>
+      {stack && heading}
+    </>
+  );
+}
+
 export function StoreList({
   screen,
   initialDay = null,
@@ -564,39 +592,38 @@ export function StoreList({
         paddingHorizontal: edge,
       }}
     >
-      <View style={s.row}>
-        {onExit ? (
-          <IconButton name="back" label="Назад" onPress={onExit} />
-        ) : shop.role === "owner" && !demo ? (
-          <IconButton
-            name="clients"
-            label="Сотрудники"
-            onPress={onTeam}
-            disabled={busy}
-          />
-        ) : (
-          <IconButton
-            name={masked ? "hide" : "eye"}
-            label={masked ? "Показать суммы" : "Скрыть суммы в списках"}
-            onPress={() => mask(!masked)}
-          />
-        )}
-        <Text style={s.shop} accessibilityRole="header">
-          {screen === "payments"
+      <StoreBar
+        title={
+          screen === "payments"
             ? "Календарь"
             : late
               ? "Задачи"
               : onChoose
                 ? "Выбор клиента"
-                : shop.name}
-        </Text>
-        <IconButton
-          name="more"
-          label={demo ? "Демо" : "Профиль"}
-          onPress={onMenu}
-          disabled={busy}
-        />
-      </View>
+                : shop.name
+        }
+        onMenu={onMenu}
+        busy={busy}
+        demo={demo}
+        leading={
+          onExit ? (
+            <IconButton name="back" label="Назад" onPress={onExit} />
+          ) : shop.role === "owner" && !demo ? (
+            <IconButton
+              name="clients"
+              label="Сотрудники"
+              onPress={onTeam}
+              disabled={busy}
+            />
+          ) : (
+            <IconButton
+              name={masked ? "hide" : "eye"}
+              label={masked ? "Показать суммы" : "Скрыть суммы в списках"}
+              onPress={() => mask(!masked)}
+            />
+          )
+        }
+      />
       <View style={s.summary}>
         <Text style={s.caption}>{title}</Text>
         <Text
