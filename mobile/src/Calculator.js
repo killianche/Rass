@@ -78,12 +78,24 @@ export function Calculator({ navigation, route }) {
       !route?.params?.captureSheet
     )
       return;
-    const enter = setTimeout(() => open("own", term), 4500);
-    const leave = setTimeout(() => show(""), 9400);
-    return () => {
-      clearTimeout(enter);
-      clearTimeout(leave);
-    };
+    // The simulator can take minutes to boot. Wait for the recorder and
+    // let it capture the fully opened sheet before requesting dismissal.
+    const { File, Paths } = require("expo-file-system");
+    const signal = (name) => new File(Paths.document, "preview-" + name);
+    signal("ready").write("1");
+    let opened = false;
+    const poll = setInterval(() => {
+      if (!opened && signal("open").exists) {
+        opened = true;
+        open("own", term);
+        signal("shown").write("1");
+      } else if (opened && signal("close").exists) {
+        clearInterval(poll);
+        show("");
+        signal("closing").write("1");
+      }
+    }, 200);
+    return () => clearInterval(poll);
   }, []);
   const close = () => show("");
   function apply() {

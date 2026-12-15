@@ -53,18 +53,33 @@ jobs:
           xcrun simctl install "$device" "$RUNNER_TEMP/out/Build/Products/Release-iphonesimulator/Rass.app"
           pages="list deal schedule profile calc catalog item checkout more"
           if [[ "$TARGET" == sheet ]]; then
-            pages="calc list deal"
-            xcrun simctl launch "$device" app.rass.mobile -RassPreview calc
-            sleep 10
+            pages="list deal"
+            signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
+            wait_for_preview() {
+              for ((i=0; i<240; i++)); do
+                if [[ -f "$signals/preview-$1" ]]; then return 0; fi
+                sleep 1
+              done
+              echo "::error::Simulator timed out waiting for $1"
+              return 1
+            }
+            xcrun simctl launch "$device" app.rass.mobile -RassPreview motion
+            wait_for_preview ready
+            sleep 3
+            xcrun simctl io "$device" screenshot previews/Rass-calc.png
             xcrun simctl io "$device" recordVideo --codec=h264 previews/Rass-motion.mp4 &
             recorder=$!
-            sleep 2
-            xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview motion
-            sleep 8
+            sleep 3
+            touch "$signals/preview-open"
+            wait_for_preview shown
+            sleep 3
             xcrun simctl io "$device" screenshot previews/Rass-sheet.png
-            sleep 9
+            touch "$signals/preview-close"
+            wait_for_preview closing
+            sleep 3
             kill -INT "$recorder" || true
             wait "$recorder" || true
+            test -s previews/Rass-motion.mp4
           fi
           for page in $pages; do
             xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
