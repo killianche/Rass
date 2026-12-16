@@ -145,6 +145,7 @@ export function makeClient({
         return checked;
       }
     },
+    verifyStaff: (input) => call("employee-check", input),
     checkSession: () => call("session"),
     lookup: (number) => call("lookup/" + number),
     async phone(input) {

@@ -266,29 +266,28 @@ test("Сотрудники • защита прав, отзыв сеансов,
   await change("client", client);
   await change("item", item);
   await change("deal", deal);
-  const phone = "+70000000015",
-    name = "Мария",
-    password = randomUUID();
-  const member = { name, phone, rights: ["payments"] };
+  const login = "maria.sever",
+    password = randomUUID(),
+    name = "Мария";
+  const member = { name, login, password, rights: ["payments"] };
   const added = await change("staff", member);
   const id = added.db.staff[0].id;
-  assert(added.invitation);
-  await call("commands", cmd(v, "staff", member), owner.token, 422);
+  assert(!added.invitation && !JSON.stringify(added).includes(password));
   await call(
     "commands",
-    cmd(v, "staff", { ...member, id, rights: [] }),
+    cmd(v, "staff", { ...member, login: "MARIA.SEVER" }),
     owner.token,
     422,
   );
+  await call("commands", cmd(v, "staff", { id, rights: [] }), owner.token, 422);
   await call(
     "commands",
-    cmd(v, "staff", { ...member, phone: user.phone }),
+    cmd(v, "staff", { ...member, login: "invalid name" }),
     owner.token,
     422,
   );
-  const activate = { phone, password, invite: added.invitation };
-  const worker = await call("employee", activate);
-  await call("employee", activate, null, 401);
+  const worker = await call("employee", { login: "MARIA.Sever", password });
+  await call("employee", { login, password: randomUUID() }, null, 401);
   assert.equal(worker.db.staff, undefined);
   assert.equal(worker.db.deals.length, 0);
   assert(!worker.db.reports);
@@ -320,10 +319,10 @@ test("Сотрудники • защита прав, отзыв сеансов,
     ],
   ])
     await call("commands", cmd(v, type, data), worker.token, 403);
-  await call("phone", { phone, password }, worker.token, 403);
+  await call("phone", { phone: user.phone, password }, worker.token, 403);
   await change("staff", { id, rights: ["sales", "reports"] });
   await call("state", null, worker.token, 401);
-  const sale = await call("employee", { phone, password });
+  const sale = await call("employee", { login, password });
   assert(sale.db.reports);
   assert.equal(sale.db.clients.length, 1);
   await call("lookup/125", null, sale.token, 403);
@@ -336,7 +335,7 @@ test("Сотрудники • защита прав, отзыв сеансов,
   await change("deal", { ...deal, key: randomUUID() }, sale.token);
   await change("staff", { id, closed: true });
   await call("state", null, sale.token, 401);
-  await call("employee", { phone, password }, null, 401);
+  await call("employee", { login, password }, null, 401);
   const reopened = await change("staff", {
     id,
     rights: ["clients", "catalog"],
@@ -344,7 +343,7 @@ test("Сотрудники • защита прав, отзыв сеансов,
   assert.equal(reopened.db.staff.length, 1);
   assert.equal(reopened.db.deals[0].actor, name);
   assert.equal(reopened.db.deals[1].events[0].actor, name);
-  const again = await call("employee", { phone, password });
+  const again = await call("employee", { login, password });
   await change("client", { ...client, phone: "+70000000049" }, again.token);
   await change("item", item, again.token);
   assert.equal(again.db.deals.length, 0);
@@ -368,4 +367,70 @@ test("СМС • после проверки пароля, однократны�
   await call("login", { ...user, smsCode: "wrong" }, null, 401);
   assert((await call("login", input)).token);
   await call("login", input, null, 401);
+});
+
+test("Глобальные логины • разные магазины, проверка входа, отзыв после смены пароля и закрытия", async (t) => {
+  const { call, restart } = await setup(t);
+  const a = await call("register", user),
+    b = await call("register", { ...user, name: "Юг", phone: "+70000000037" });
+  const login = "test.north",
+    password = randomUUID(),
+    fresh = randomUUID();
+  const first = { login, name: "Тест", password, rights: ["clients"] };
+  for (const invalid of ["a", "test+test", "а", "x".repeat(33)])
+    await call(
+      "commands",
+      cmd(0, "staff", { ...first, login: invalid }),
+      a.token,
+      422,
+    );
+  await call(
+    "commands",
+    cmd(0, "staff", { ...first, password: "short" }),
+    a.token,
+    422,
+  );
+  const command = cmd(0, "staff", first);
+  const saved = await call("commands", command, a.token);
+  assert.equal((await call("commands", command, a.token)).version, 1);
+  assert.equal(saved.db.staff[0].login, login);
+  await call(
+    "commands",
+    cmd(0, "staff", { ...first, login: " TEST.NORTH " }),
+    b.token,
+    422,
+  );
+  await call(
+    "commands",
+    cmd(0, "staff", { ...first, login: "test.south" }),
+    b.token,
+  );
+  const credentials = { login, password };
+  const trial = await call("employee-check", credentials, a.token);
+  assert(!trial.token && !trial.db && trial.member.name === first.name);
+  await call("employee-check", credentials, b.token, 401);
+  const worker = await call("employee", credentials);
+  const other = await call("employee", { login: "test.south", password });
+  assert.equal(other.shopId, b.shopId);
+  assert.equal(worker.shopId, a.shopId);
+  const reset = cmd(1, "staff", { id: 1, password: fresh });
+  await call("commands", reset, worker.token, 403);
+  const result = await call("commands", reset, a.token);
+  assert.equal(result.db.staff[0].login, login);
+  assert.deepEqual(result.db.staff[0].rights, first.rights);
+  assert(!JSON.stringify(result).includes(fresh));
+  await call("state", null, worker.token, 401);
+  await call("employee", credentials, null, 401);
+  await restart();
+  const updated = await call("employee", { login, password: fresh });
+  await call("commands", cmd(2, "staff", { id: 1, closed: true }), a.token);
+  await call("state", null, updated.token, 401);
+  await call("commands", cmd(1, "staff", first), b.token, 422);
+  await call(
+    "commands",
+    cmd(3, "staff", { id: 1, rights: ["reports"] }),
+    a.token,
+  );
+  assert((await call("employee", { login, password: fresh })).db.reports);
+  assert.equal((await call("state", null, other.token)).shopId, b.shopId);
 });

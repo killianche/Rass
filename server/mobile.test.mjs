@@ -139,3 +139,56 @@ test("Обрыв после платежа • запрос статуса вм�
   assert.equal(latest.db.deals[0].events.length, 1);
   assert.equal(latest.db.deals[0].events[0].value, 2000);
 });
+test("Вход сотрудника с другого устройства, привязка магазина и отзыв сохранённой сессии", async (t) => {
+  const server = makeServer({ path: ":memory:" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/v1";
+  const device = () => {
+    const data = new Map();
+    const vault = {
+      getItemAsync: (k) => data.get(k),
+      setItemAsync: (k, x) => data.set(k, x),
+      deleteItemAsync: (k) => data.delete(k),
+    };
+    return { open: () => makeClient({ url, vault, uuid: randomUUID }), data };
+  };
+  const ownerDevice = device(),
+    workerDevice = device();
+  const owner = ownerDevice.open(),
+    worker = workerDevice.open();
+  let state = await owner.auth("register", {
+    phone: "+70000000056",
+    password: randomUUID(),
+    name: "Магазин",
+    owner: "Админ",
+  });
+  const credentials = { login: "employee.test", password: randomUUID() };
+  state = await owner.save(state, {
+    type: "staff",
+    data: { ...credentials, name: "Тест", rights: ["clients"] },
+  });
+  assert(!JSON.stringify([...ownerDevice.data]).includes(credentials.password));
+  assert.equal((await owner.verifyStaff(credentials)).member.name, "Тест");
+  assert(!(await owner.read()).db.member);
+  const entry = await worker.auth("employee", credentials);
+  assert.equal(entry.shopId, state.shopId);
+  assert(
+    !JSON.stringify([...workerDevice.data]).includes(credentials.password),
+  );
+  const second = workerDevice.open(),
+    restored = await second.restore();
+  assert.deepEqual(restored.db.member.rights, ["clients"]);
+  await second.save(restored, {
+    type: "client",
+    data: { name: "Проверка", phone: "+70000000015" },
+  });
+  state = await owner.read();
+  assert.equal(state.db.clients[0].name, "Проверка");
+  await owner.save(state, {
+    type: "staff",
+    data: { id: 1, password: randomUUID() },
+  });
+  assert.equal(await workerDevice.open().restore(), null);
+});

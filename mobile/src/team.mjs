@@ -1,40 +1,57 @@
-import { phoneKey } from "./store.mjs";
-import { shopInfo, validPhone } from "./shops.mjs";
 export const defaultRights = ["sales", "payments", "clients"];
 export const rightsList = [...defaultRights, "catalog", "reports"];
 const example = [
-  {
-    id: 1,
-    name: "Адам Диев",
-    phone: "+7 000 000 00 21",
-    rights: defaultRights,
-  },
-  {
-    id: 2,
-    name: "Мария Громова",
-    phone: "+7 000 000 00 22",
-    rights: ["payments"],
-  },
+  { id: 1, name: "Адам Диев", login: "adam.sever", rights: defaultRights },
+  { id: 2, name: "Мария Громова", login: "maria.sever", rights: ["payments"] },
   {
     id: 3,
     name: "Тимур Ахриев",
-    phone: "+7 000 000 00 23",
+    login: "timur.sever",
     rights: ["sales", "clients", "catalog"],
     closed: true,
   },
 ];
 export const getStaff = (db) =>
   db.staff ?? (db.shop && !db.demo ? [] : example);
+export const normalizeLogin = (value) =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
+export const validLogin = (login) => /^[a-z0-9._-]{3,32}$/.test(login);
+export const validPassword = (p) =>
+  typeof p === "string" && p.trim().length >= 12 && p.length <= 128;
+export const busyLogin =
+  "Логин занят. Попробуйте другой, например с названием магазина.";
 export function editStaff(db, x) {
-  const staff = getStaff(db);
-  const current = staff.find((m) => m.id === x.id);
+  const staff = getStaff(db),
+    current = staff.find((m) => m.id === x.id);
   if (x.id !== undefined && !current) throw Error("Сотрудник не найден.");
-  if (x.closed === true) {
-    if (!current || current.closed) throw Error("Доступ уже закрыт.");
+  function patch(data) {
     return {
       ...db,
-      staff: staff.map((m) => (m === current ? { ...m, closed: true } : m)),
+      staff: staff.map((m) => (m === current ? { ...m, ...data } : m)),
     };
+  }
+  if (x.closed === true) {
+    if (!current || current.closed || x.password !== undefined)
+      throw Error("Проверьте доступ сотрудника.");
+    return patch({ closed: true });
+  }
+  if (!current || x.password !== undefined) {
+    if (!validPassword(x.password))
+      throw Error("Введите пароль от 12 до 128 символов.");
+    if (current?.closed || (current && x.rights !== undefined))
+      throw Error("Сначала сохраните разрешения.");
+    if (current?.login) {
+      if (x.login !== undefined) throw Error("Логин нельзя изменить.");
+      return patch({});
+    }
+    const login = normalizeLogin(x.login);
+    if (!validLogin(login))
+      throw Error(
+        "Логин от 3 до 32 знаков. Используйте латинские буквы, цифры, точку, дефис или подчёркивание.",
+      );
+    if (staff.some((m) => normalizeLogin(m.login) === login))
+      throw Error(busyLogin);
+    if (current) return patch({ login });
   }
   const rights = x.rights;
   if (
@@ -45,27 +62,9 @@ export function editStaff(db, x) {
     !rights.every((r) => rightsList.includes(r))
   )
     throw Error("Выберите хотя бы одно разрешение.");
-  if (current)
-    return {
-      ...db,
-      staff: staff.map((m) =>
-        m === current ? { ...m, closed: false, rights } : m,
-      ),
-    };
-  if (
-    typeof x.name !== "string" ||
-    !x.name.trim() ||
-    x.name.length > 100 ||
-    typeof x.phone !== "string" ||
-    !validPhone(x.phone)
-  )
-    throw Error("Укажите имя и телефон с кодом страны.");
-  const phone = phoneKey(x.phone);
-  if (
-    phoneKey(shopInfo(db).login) === phone ||
-    staff.some((m) => phoneKey(m.phone) === phone)
-  )
-    throw Error("Этот номер уже есть в магазине.");
+  if (current) return patch({ closed: false, rights });
+  if (typeof x.name !== "string" || !x.name.trim() || x.name.length > 100)
+    throw Error("Укажите имя сотрудника.");
   return {
     ...db,
     staff: [
@@ -73,7 +72,7 @@ export function editStaff(db, x) {
       {
         id: Math.max(0, ...staff.map((m) => m.id)) + 1,
         name: x.name.trim(),
-        phone: x.phone.trim(),
+        login: normalizeLogin(x.login),
         rights,
         closed: false,
       },

@@ -1,10 +1,15 @@
 import {
+  digestStringAsync,
+  CryptoDigestAlgorithm,
+  randomUUID,
+} from "expo-crypto";
+import {
   StaffHome,
   StaffCatalog,
   StaffSale,
   StaffPayment,
 } from "./src/StaffWorkspace";
-import { Team, TeamClose, TeamForm } from "./src/Team";
+import { LoginCheck, Team, TeamClose, TeamForm } from "./src/Team";
 import { Connected } from "./src/Connected";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -98,9 +103,24 @@ const preview =
   process.env.EXPO_PUBLIC_SCREENSHOTS === "1" && ios
     ? Settings.get("RassPreview")
     : null;
+const sampleEmployee = preview
+  ? {
+      name: "Зарина Осмоева",
+      login: "zarina.sever",
+      rights: ["sales", "payments", "clients"],
+    }
+  : undefined;
 const demos = {
   team: ["Team", {}],
-  addstaff: ["TeamForm", {}],
+  addstaff: ["TeamForm", { sample: sampleEmployee }],
+  handoff: ["TeamForm", { sample: sampleEmployee, handoff: true }],
+  taken: [
+    "TeamForm",
+    { sample: { name: "Иван", login: "adam.sever" }, conflict: true },
+  ],
+  entry: ["LoginCheck", { sample: sampleEmployee }],
+  staffhome: ["LoginCheck", { preview: true, sample: sampleEmployee }],
+  resetstaff: ["TeamForm", { id: 2, reset: true }],
   editstaff: ["TeamForm", { id: 2 }],
   closestaff: ["TeamClose", { id: 2 }],
   restorestaff: ["TeamForm", { id: 3 }],
@@ -131,6 +151,7 @@ const tabs = [
 const Stack = createNativeStackNavigator();
 const extraScreens = {
   Team,
+  LoginCheck,
   TeamForm,
   TeamClose,
   Shop,
@@ -236,6 +257,7 @@ function Root() {
   );
 }
 function Demo({ back }) {
+  const proofs = useRef(new Map());
   const [all, set] = useState(null),
     current = useRef(null),
     queue = useRef(Promise.resolve()),
@@ -340,7 +362,24 @@ function Demo({ back }) {
       return updateActive(old, fn);
     }).shops[all.active];
   }
+  const proofKey = (m) => JSON.stringify([all.active, m.id, m.login]);
+  const proof = (salt, password) =>
+    digestStringAsync(CryptoDigestAlgorithm.SHA256, salt + password);
+  commit.rememberDemo = (member, password) => {
+    const salt = randomUUID();
+    proofs.current.set(proofKey(member), {
+      salt,
+      result: proof(salt, password),
+    });
+  };
+  commit.checkDemo = async (member, password) => {
+    const saved = proofs.current.get(proofKey(member));
+    return (
+      !!saved && (await saved.result) === (await proof(saved.salt, password))
+    );
+  };
   function logout() {
+    proofs.current.clear();
     session((old) => ({ ...old, active: null }));
   }
   return <Workspace value={{ db, commit, logout }} />;

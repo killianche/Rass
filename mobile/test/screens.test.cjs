@@ -1208,13 +1208,29 @@ for (const os of ["ios", "android"])
       screen(...action);
       assert(txt(tree.root).includes("3 из 5"));
       type("Имя", "Зарина");
-      type("Телефон", "+70000000021");
+      type("Логин", "Adam.SEVER");
+      type("Пароль", require("node:crypto").randomUUID());
+      tap("Показать пароль");
+      tap("Скрыть пароль");
       tap("Добавить");
-      assert(txt(tree.root).includes("уже есть"));
-      type("Телефон", "+70000000024");
+      assert(txt(tree.root).includes("Логин занят"));
+      type("Логин", "zarina.sever");
       tap("Менять каталог");
       assert(txt(tree.root).includes("4 из 5"));
       tap("Добавить");
+      assert(txt(tree.root).includes("Данные для входа"));
+      assert(!JSON.stringify(db.staff).includes("password"));
+      tap("Готово");
+      screen("Team");
+      tap("Зарина");
+      screen(...action);
+      tap("Задать новый пароль");
+      screen(...action);
+      const password = require("node:crypto").randomUUID();
+      type("Пароль", password);
+      tap("Заменить пароль");
+      assert(!JSON.stringify(db).includes(password));
+      tap("Готово");
       screen("Team");
       tap("Зарина");
       screen(...action);
@@ -1245,18 +1261,93 @@ test("Меню сотрудника показывает только выдан
     items: [],
   };
   screen("StaffHome");
-  assert(txt(tree.root).includes("Записать платёж"));
-  assert(!/Каталог|Отчёт|Новый клиент|Оформить рассрочку/.test(txt(tree.root)));
-  tap("Записать платёж");
+  assert(txt(tree.root).includes("Записывать платежи"));
+  assert(
+    !/Менять каталог|Отчёт|Добавлять клиентов|Оформлять рассрочки/.test(
+      txt(tree.root),
+    ),
+  );
+  tap("Записывать платежи");
   assert.equal(action[0], "StaffPayment");
   db.member.rights = ["sales", "clients", "catalog", "reports"];
   db.reports = { received: 1, sold: 2, late: 3, debt: 4 };
   screen("StaffHome");
-  assert(!txt(tree.root).includes("Записать платёж"));
-  tap("Оформить рассрочку");
+  assert(!txt(tree.root).includes("Записывать платежи"));
+  tap("Оформлять рассрочки");
   assert.equal(action[0], "StaffSale");
-  tap("Новый клиент");
+  tap("Добавлять клиентов");
   assert.equal(action[0], "ClientForm");
-  tap("Каталог");
+  tap("Менять каталог");
   assert.equal(action[0], "StaffCatalog");
 });
+for (const [width, height, fontScale] of [
+  [320, 568, 1.55],
+  [375, 812, 1],
+  [393, 852, 1],
+  [430, 932, 1],
+]) {
+  test(
+    "Вход сотрудника • " +
+      width +
+      " • поля, просмотр, смена прав, проверка без смены аккаунта",
+    async (t) => {
+      const native = mocks["react-native"],
+        original = native.useWindowDimensions;
+      native.useWindowDimensions = () => ({ width, height, fontScale });
+      t.after(() => {
+        native.useWindowDimensions = original;
+        accountTest = undefined;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      db = o.workdayDemo();
+      screen("TeamForm", { id: 1 });
+      tap("Менять каталог");
+      assert(
+        tree.root
+          .findAllByType("Pressable")
+          .find((b) => txt(b) === "Задать новый пароль").props.disabled,
+      );
+      tap("Менять каталог");
+      tap("Задать новый пароль");
+      screen(...action);
+      assert(txt(tree.root).includes("Новый пароль"));
+      const password = require("node:crypto").randomUUID();
+      type("Пароль", password);
+      tap("Заменить пароль");
+      assert(!txt(tree.root).includes(password));
+      tap("Показать пароль");
+      assert(txt(tree.root).includes(password));
+      tap("Скрыть пароль");
+      tap("Проверить вход сотрудника");
+      const [name, params] = action;
+      assert.equal(name, "LoginCheck");
+      assert(!JSON.stringify(action).includes(password));
+      accountTest = {
+        commit: {
+          verifyStaff: async (input) => {
+            assert.equal(input.login, "adam.sever");
+            assert.equal(input.password, password);
+            return { member: db.staff[0], shop: o.shopInfo(db) };
+          },
+        },
+      };
+      screen(name, params);
+      assert.deepEqual(
+        tree.root
+          .findAllByType("TextInput")
+          .map((f) => f.props.accessibilityLabel),
+        ["Логин", "Пароль"],
+      );
+      type("Логин", "ADAM.sever");
+      type("Пароль", password);
+      const go = tree.root
+        .findAllByType("Pressable")
+        .find((b) => txt(b) === "Войти");
+      await act(async () => go.props.onPress());
+      assert(txt(tree.root).includes("ВАМ ДОСТУПНО"));
+      assert(!txt(tree.root).includes("Смотреть отчёты"));
+      assert.equal(db.member, undefined);
+    },
+  );
+}

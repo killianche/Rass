@@ -1,3 +1,4 @@
+import { StaffSummary } from "./Team";
 import React, { useState } from "react";
 import { View, Alert } from "react-native";
 import {
@@ -22,26 +23,21 @@ export function StaffHome({ navigation }) {
   const { db, logout } = useStore(),
     { member, reports } = db;
   return (
-    <Page refresh>
-      <Bar>
-        <Link onPress={logout}>Выйти</Link>
-      </Bar>
-      <Heading>{db.shop.name}</Heading>
-      <Small style={sale.gap}>{member.name} · Сотрудник</Small>
-      {[
-        ["sales", "Оформить рассрочку", "StaffSale"],
-        ["payments", "Записать платёж", "StaffPayment"],
-        ["clients", "Новый клиент", "ClientForm"],
-        ["catalog", "Каталог", "StaffCatalog"],
-      ].map(([right, title, to]) =>
-        member.rights.includes(right) ? (
-          <MenuRow
-            key={right}
-            title={title}
-            onPress={() => navigation.push(to)}
-          />
-        ) : null,
-      )}
+    <StaffSummary
+      member={member}
+      shop={db.shop}
+      logout={logout}
+      open={(k) =>
+        navigation.push(
+          {
+            sales: "StaffSale",
+            payments: "StaffPayment",
+            clients: "ClientForm",
+            catalog: "StaffCatalog",
+          }[k],
+        )
+      }
+    >
       {reports && (
         <View style={sale.block}>
           <T b>Отчёт за текущий месяц</T>
@@ -51,7 +47,7 @@ export function StaffHome({ navigation }) {
           <Pair label="Просрочено" value={money(reports.late)} />
         </View>
       )}
-    </Page>
+    </StaffSummary>
   );
 }
 export function StaffCatalog({ navigation }) {

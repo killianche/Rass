@@ -43,8 +43,8 @@ export function applyCommand(db, { type, data: x }) {
       throw Error("Неизвестная операция.");
   }
 }
-export function submitCommand(commit, type, data, success) {
+export function submitCommand(commit, type, data, success, onIssue) {
   const command = { type, data };
-  if (commit.remote) return commit.remote(command, success);
+  if (commit.remote) return commit.remote(command, success, onIssue);
   success(commit((db) => applyCommand(db, command)));
 }

@@ -1,3 +1,4 @@
+import { EmployeeAccess } from "./Team";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Alert,
@@ -72,6 +73,8 @@ function AccessForm({
       />
     );
   }
+  if (mode === "employee")
+    return <EmployeeAccess auth={auth} busy={busy} error={error} />;
   if (code)
     return (
       <Page>
@@ -88,7 +91,6 @@ function AccessForm({
       </Page>
     );
   const title = {
-    employee: "Войти как сотрудник",
     login: "Войти",
     register: "Создать магазин",
     recover: "Восстановить доступ",
@@ -128,17 +130,6 @@ function AccessForm({
             keyboardType: "phone-pad",
             maxLength: 22,
           })}
-          {mode === "employee" && (
-            <>
-              <Small style={sale.gap}>
-                При первом входе введите код от администратора и придумайте
-                пароль. Для повторного входа достаточно телефона и пароля.
-              </Small>
-              {input("invite", "Код приглашения при первом входе", {
-                secureTextEntry: true,
-              })}
-            </>
-          )}
           {mode === "recover" &&
             input("recovery", "Код восстановления", { secureTextEntry: true })}
           {input("password", mode === "recover" ? "Новый пароль" : "Пароль", {
@@ -195,7 +186,7 @@ function AccessForm({
                   navigation.push("AccountAccess", { mode: "employee" })
                 }
               >
-                Войти как сотрудник
+                Вход сотрудника
               </Link>
               <Link
                 disabled={busy}
@@ -320,7 +311,7 @@ export function Connected({ local, Workspace }) {
       accept(null);
     }
   }
-  async function run(work, done, refresh = false, lookup = false) {
+  async function run(work, done, refresh = false, lookup = false, onIssue) {
     if (lock.current || !alive.current) return;
     lock.current = true;
     if (refresh) spin(true);
@@ -350,6 +341,8 @@ export function Connected({ local, Workspace }) {
         accept(null);
         show(e.message);
         await api.current.forget();
+      } else if (onIssue && e.status === 422) {
+        onIssue(e.message);
       } else {
         const actions = [{ text: "Закрыть", style: "cancel" }];
         if (!e.status || e.status === 409)
@@ -477,8 +470,9 @@ export function Connected({ local, Workspace }) {
   function commit() {
     throw Error("Операция недоступна для сервера.");
   }
-  commit.remote = (command, done) =>
-    run(() => api.current.save(state, command), done);
+  commit.remote = (command, done, onIssue) =>
+    run(() => api.current.save(state, command), done, false, false, onIssue);
+  commit.verifyStaff = api.current.verifyStaff;
   commit.lookup = (number, done) =>
     run(() => api.current.lookup(number), done, false, true);
   commit.imageSource = api.current.image;
@@ -499,43 +493,17 @@ export function Connected({ local, Workspace }) {
         }}
       />
       <Modal
-        visible={busy || !!state.invitation}
+        visible={busy}
         transparent
         animationType="fade"
-        onRequestClose={() => {
-          if (!busy) update({ ...state, invitation: undefined });
-        }}
+        onRequestClose={() => {}}
       >
-        {state.invitation ? (
-          <View
-            style={{
-              flex: 1,
-              padding: 24,
-              justifyContent: "center",
-              backgroundColor: paper,
-            }}
-          >
-            <Heading>Код приглашения</Heading>
-            <Small style={sale.gap}>
-              Передайте код лично сотруднику. Код действует один раз в течение
-              суток. Для выпуска нового кода повторно сохраните права до первого
-              входа.
-            </Small>
-            <T selectable style={sale.block}>
-              {state.invitation}
-            </T>
-            <Button onPress={() => update({ ...state, invitation: undefined })}>
-              Готово
-            </Button>
+        <View style={[styles.center, { flex: 1, backgroundColor: "#0003" }]}>
+          <View style={[sale.block, styles.center]}>
+            <ActivityIndicator color={rust} />
+            <T accessibilityRole="alert">Сохранение…</T>
           </View>
-        ) : (
-          <View style={[styles.center, { flex: 1, backgroundColor: "#0003" }]}>
-            <View style={[sale.block, styles.center]}>
-              <ActivityIndicator color={rust} />
-              <T accessibilityRole="alert">Сохранение…</T>
-            </View>
-          </View>
-        )}
+        </View>
       </Modal>
     </>
   );
