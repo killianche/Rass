@@ -1,10 +1,12 @@
-// The owner's examples share this business date. All records live in the local demo.
-export const day = "2026-12-15";
-export const rates = {
-  Стандарт: { 3: 8, 6: 15, 9: 20, 12: 25 },
-  "Без наценки": { 3: 0, 6: 0 },
-  Техника: { 6: 12, 12: 22 },
-};
+// The offline preview has a fixed date. Connected clients follow the API business day.
+export const demoDay = "2026-12-16";
+export let day = demoDay;
+export function setBusinessDay(iso) {
+  if (!validDate(iso)) throw Error("Некорректная дата сервера.");
+  day = iso;
+}
+export const weekday = () =>
+  ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][new Date(day).getUTCDay()];
 export const money = (n) =>
   n.toLocaleString("ru-RU").replace(/[\u00a0\u202f]/g, " ") + " ₽";
 export const date = (iso, year = false) =>
@@ -42,7 +44,7 @@ export function quote(price, deposit, months, pct) {
   );
   requireValue(
     positive(months, 120) && price - deposit >= months,
-    "Укажите от 1 до 120 месяцев. Взнос за месяц — минимум 1 ₽.",
+    "Укажите от 1 до 120 платежей. Каждый платёж — минимум 1 ₽.",
   );
   requireValue(
     Number.isFinite(pct) && pct >= 0 && pct <= 100,
@@ -107,7 +109,22 @@ export function saveClient(db, c) {
     phone = c.phone.trim(),
     other = c.other?.trim() || "";
   requireValue(name, "Укажите имя клиента.");
-  const valid = (v) => /^[+\d ()-]+$/.test(v) && /^7\d{10}$/.test(phoneKey(v));
+  const valid = (v) =>
+    /^[+\d ()-]+$/.test(v) && /^[78]\d{10}$/.test(v.replace(/\D/g, ""));
+  if (c.documentDigits)
+    requireValue(
+      /^\d{4}$/.test(c.documentDigits),
+      "Введите последние четыре цифры документа.",
+    );
+  if (c.guarantor || c.guarantorPhone || c.relation)
+    requireValue(
+      c.guarantor?.trim() &&
+        valid(c.guarantorPhone || "") &&
+        ![phoneKey(phone), phoneKey(other)].includes(
+          phoneKey(c.guarantorPhone),
+        ),
+      "Укажите имя поручителя и отдельный телефон.",
+    );
   requireValue(
     valid(phone) && (!other || valid(other)),
     "Проверьте телефон. Пример +7 000 000 00 01.",
@@ -256,7 +273,7 @@ export function record(db, id, event) {
     for (const latest of deal.events) {
       for (let revision = latest; revision; revision = revision.previous) {
         if (revision.key !== event.key) continue;
-        const { previous, ...saved } = revision;
+        const { previous, recorded, actor, loggedAt, ...saved } = revision;
         requireValue(
           deal === d && JSON.stringify(saved) === JSON.stringify(event),
           "Запись уже изменена.",
@@ -286,9 +303,15 @@ export function record(db, id, event) {
       "Выберите способ получения.",
     );
   } else requireValue(!old && event.note?.trim(), "Введите текст разговора.");
+  const entry = {
+    ...event,
+    recorded: day,
+    actor: db.actingAs || db.shop?.owner || "Алина",
+    loggedAt: Date.now(),
+  };
   const events = old
-    ? d.events.map((e) => (e === old ? { ...event, previous: old } : e))
-    : [event, ...d.events];
+    ? d.events.map((e) => (e === old ? { ...entry, previous: old } : e))
+    : [entry, ...d.events];
   return {
     ...db,
     deals: db.deals.map((x) => (x === d ? { ...x, events } : x)),
@@ -339,6 +362,14 @@ export function saveItem(db, item) {
       : [updated, ...db.items],
   };
 }
+export function quantityLabel(qty, unit) {
+  if (unit !== "услуга") return qty + " " + unit;
+  const last = qty % 10,
+    teen = qty % 100 >= 11 && qty % 100 <= 14;
+  if (!teen && last === 1) return qty + " услуга";
+  if (!teen && last >= 2 && last <= 4) return qty + " услуги";
+  return qty + " услуг";
+}
 export function create(db, a) {
   const buyer = a.clientId
     ? db.clients.find((c) => c.id === a.clientId)
@@ -355,7 +386,13 @@ export function create(db, a) {
     variant && positive(a.qty, 100000),
     "Выберите позицию, вариант и количество.",
   );
-  const terms = quote(variant[1] * a.qty, a.deposit, a.months, a.pct);
+  // A negotiated price is the total for the selected quantity, local to this deal.
+  const terms = quote(
+    a.price ?? variant[1] * a.qty,
+    a.deposit,
+    a.months,
+    a.pct,
+  );
   if (a.rows) checkRows(terms, a.rows);
   const d = {
     ...terms,
@@ -367,6 +404,8 @@ export function create(db, a) {
     clientId: buyer.id,
     key: a.key,
     signature: JSON.stringify(a),
+    actor: db.actingAs || db.shop?.owner || "Алина",
+    loggedAt: Date.now(),
     start: day,
     events: [],
     name: item.name,
@@ -374,7 +413,9 @@ export function create(db, a) {
     desc: item.desc,
     photo: item.photo,
     icon: item.icon,
-    spec: [variant[0], a.qty + " " + item.unit].filter(Boolean).join(" · "),
+    spec: [variant[0], quantityLabel(a.qty, item.unit)]
+      .filter(Boolean)
+      .join(" · "),
   };
   return { ...db, deals: [d, ...db.deals] };
 }
@@ -408,7 +449,7 @@ export function profile(
     });
   // Separate, read-only demo summaries. They never enter this shop's books.
   const outside =
-    clientId === 1
+    clientId === 1 && (!db.shop || db.demo)
       ? [
           {
             shop: "Дом и уют",

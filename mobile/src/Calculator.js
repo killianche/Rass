@@ -1,31 +1,27 @@
+import { weekday } from "./store.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
-import Slider from "@react-native-community/slider";
-import { Pencil, Plus } from "lucide-react-native";
+import { Input } from "./Controls";
+import { Plus } from "lucide-react-native";
 import {
   T,
   Small,
   Row,
-  Hr,
+  Bar,
   Heading,
   Page,
   Button,
   Link,
   Field,
   SearchBox,
-  Tap,
   Sheet,
   Options,
   Pair,
   useStore,
-  flex,
   rust,
-  ink,
-  paper,
-  sub,
   soft,
 } from "./ui";
-import { day, date, money, quote, rates, dayAfterMonths } from "./store.mjs";
+import { day, date, money, quote, dayAfterMonths } from "./store.mjs";
 import { ProductRow } from "./Catalog";
 function result(...args) {
   try {
@@ -34,15 +30,30 @@ function result(...args) {
     return { error: e.message };
   }
 }
-const plans = Object.keys(rates);
-export function Calculator({ navigation, route }) {
+import { defaultPlan, templates } from "./shops.mjs";
+import { PlanChoices } from "./Checkout";
+import { Tools } from "./WorkdayScreens";
+export function Calculator(props) {
+  const { db } = useStore();
+  const primary = defaultPlan(db);
+  return (
+    <Estimate {...props} key={JSON.stringify(primary)} primary={primary} />
+  );
+}
+function Estimate({ navigation, route, primary }) {
   const { db } = useStore(),
+    plans = templates(db),
     [id, choose] = useState(null),
     [price, setPrice] = useState(60000),
-    [a, setA] = useState(12000),
-    [term, setTerm] = useState(6),
-    [plan, setPlan] = useState(0),
+    [deposit, setA] = useState(null),
+    [plan, setPlan] = useState(primary.id),
     [custom, setCustom] = useState(null);
+  const selected = plans.find((t) => t.id === plan) ?? primary;
+  function choosePlan(id) {
+    setPlan(id);
+    setCustom(null);
+    setA(null);
+  }
   const [modal, show] = useState(""),
     [input, set] = useState(""),
     [rate, change] = useState(""),
@@ -50,15 +61,24 @@ export function Calculator({ navigation, route }) {
     [v, variant] = useState(0);
   const item = db.items.find((x) => x.id === id),
     actualV = item?.variants[v] ? v : 0;
-  const p = item ? item.variants[actualV][1] : price,
-    terms = rates[plans[plan]],
-    pct = custom ?? terms[term],
-    q = result(p, a, term, pct);
+  const cost = item ? item.variants[actualV][1] : price;
+  const amount = (x) => (/^\d+$/.test(String(x)) ? Number(x) : NaN);
+  const p = amount(cost),
+    advance =
+      deposit ?? (p <= 1e9 ? Math.round((p * selected.deposit) / 100) : "");
+  const months = custom?.months ?? selected.months,
+    percent = custom?.pct ?? selected.pct;
+  const a = amount(advance),
+    term = amount(months),
+    pct = /^\d+([.,]\d{1,2})?$/.test(percent)
+      ? Number(String(percent).replace(",", "."))
+      : NaN;
+  const q = result(p, a, term, pct);
   function open(m, val = "") {
     show(m);
     set(String(val));
     issue("");
-    change(String(pct));
+    change(String(percent));
   }
   // Simulator capture only. Drive the same modal state as the two user actions.
   React.useEffect(() => {
@@ -76,7 +96,7 @@ export function Calculator({ navigation, route }) {
     const poll = setInterval(() => {
       if (!opened && signal("open").exists) {
         opened = true;
-        open("own", term);
+        open("own", months);
         signal("shown").write("1");
       } else if (opened && signal("close").exists) {
         clearInterval(poll);
@@ -88,32 +108,17 @@ export function Calculator({ navigation, route }) {
   }, []);
   const close = () => show("");
   function apply() {
-    if (modal === "own") {
-      const r = Number(rate.replace(",", ".")),
-        n = Number(input);
-      if (
-        !/^\d+([.,]\d{1,2})?$/.test(rate) ||
-        !/^\d+$/.test(input) ||
-        n < 1 ||
-        n > 120 ||
-        r > 100
-      )
-        return issue("Введите срок 1–120 месяцев и наценку 0–100%.");
-      setTerm(n);
-      setCustom(r);
-    } else {
-      const n = Number(input.replace(/\s/g, ""));
-      if (
-        !/^\d+$/.test(input.replace(/\s/g, "")) ||
-        n > 1e9 ||
-        (modal === "price" ? n === 0 : n >= p)
-      )
-        return issue("Проверьте сумму в рублях.");
-      if (modal === "price") {
-        setPrice(n);
-        choose(null);
-      } else setA(n);
-    }
+    const r = Number(rate.replace(",", ".")),
+      n = Number(input);
+    if (
+      !/^\d+([.,]\d{1,2})?$/.test(rate) ||
+      !/^\d+$/.test(input) ||
+      n < 1 ||
+      n > 120 ||
+      r > 100
+    )
+      return issue("Введите срок 1–120 месяцев и наценку 0–100%.");
+    setCustom({ months: n, pct: r });
     close();
   }
   const options = db.items.filter((x) =>
@@ -121,118 +126,84 @@ export function Calculator({ navigation, route }) {
   );
   return (
     <Page>
-      <Row line adapt>
+      <Bar>
+        <Small>
+          {date(day)} · {weekday()}
+        </Small>
+      </Bar>
+      <Row adapt>
         <Heading size={32}>Калькулятор</Heading>
-        <Link style={{ gap: 4 }} onPress={() => open("plan")}>
-          {custom == null ? plans[plan] : "Свои условия"} ⌄
-        </Link>
+        <Tools navigation={navigation} />
       </Row>
-      <Row style={{ minHeight: 67 }} line adapt>
-        <Tap
-          style={{ flexShrink: 1 }}
-          onPress={() => open(item ? "catalog" : "price")}
-        >
-          <T b>{item ? item.name + "  ⌄" : "Цена товара"}</T>
-        </Tap>
-        <Tap label="Изменить цену" onPress={() => open("price", p)}>
-          <Row>
-            <T b size={18}>
-              {money(p)}
-            </T>
-            {!item && <Pencil color={ink} size={15} />}
-          </Row>
-        </Tap>
-      </Row>
+      <PlanChoices
+        plans={plans}
+        selected={custom ? null : plan}
+        choose={choosePlan}
+      />
+      {item && (
+        <Link onPress={() => open("catalog")}>{item.name} · Сменить товар</Link>
+      )}
       {item && item.variants.length > 1 && (
         <Link onPress={() => open("variant")}>
           {item.variants[actualV][0]} ⌄
         </Link>
       )}
-      <View
-        style={{
-          alignItems: "center",
-          marginTop: 20,
-          marginBottom: 13,
-          gap: 4,
+      <Input
+        numeric
+        selectTextOnFocus
+        label="Стоимость, ₽"
+        value={cost}
+        set={(v) => {
+          setPrice(v.replace(/\s/g, ""));
+          choose(null);
         }}
-      >
-        <Small>Платёж в месяц</Small>
-        <T b size={46} style={{ letterSpacing: -2.4 }}>
-          {q.error ? "—" : money(q.parts[0])}
-        </T>
-        <Link end disabled={!!q.error} onPress={() => open("schedule")}>
-          График · {term}{" "}
-          {term % 10 === 1 && term % 100 !== 11
-            ? "платёж"
-            : [2, 3, 4].includes(term % 10) &&
-                ![12, 13, 14].includes(term % 100)
-              ? "платежа"
-              : "платежей"}
-        </Link>
-      </View>
-      <Tap label="Изменить первый взнос" onPress={() => open("deposit", a)}>
-        <Row adapt>
-          <T b>Первый взнос</T>
-          <T b size={18}>
-            {money(a)}
-          </T>
-        </Row>
-      </Tap>
-      <Slider
-        style={{ height: 44 }}
-        accessibilityLabel="Первый взнос"
-        value={Math.min(p, a)}
-        onValueChange={(x) => setA(Math.round(x))}
-        minimumValue={0}
-        maximumValue={p}
-        step={p % 100 === 0 && p > 1000 ? 100 : 1}
-        minimumTrackTintColor={rust}
-        maximumTrackTintColor="#ded9cd"
       />
-      <Row>
-        <Small>0 ₽</Small>
-        <Small>{money(p)}</Small>
-      </Row>
-      <Row adapt style={{ marginTop: 18, marginBottom: 7 }}>
-        <T b>Срок, мес.</T>
-        <Link onPress={() => open("own", term)}>Свои условия</Link>
-      </Row>
-      <Row>
-        {[...new Set([...Object.keys(terms).map(Number), term])].map((n) => (
-          <Tap
-            key={n}
-            accessibilityState={{ selected: n === term }}
-            onPress={() => {
-              setTerm(n);
-              if (terms[n] != null) setCustom(null);
-            }}
-            style={[
-              flex,
-              { backgroundColor: n === term ? ink : soft, borderRadius: 13 },
-            ]}
-          >
-            <T b center color={n === term ? paper : ink}>
-              {n}
-            </T>
-          </Tap>
-        ))}
-      </Row>
-      <Hr space={16} />
+      {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}
+      <Input
+        numeric
+        selectTextOnFocus
+        label="Первый взнос, ₽"
+        value={advance}
+        set={(v) => setA(v.replace(/\s/g, ""))}
+      />
+      <Input
+        numeric
+        selectTextOnFocus
+        label="Платежей"
+        value={months}
+        set={(v) => setCustom({ months: v, pct: percent })}
+      />
+      <Input
+        keyboardType="decimal-pad"
+        selectTextOnFocus
+        label="Наценка за весь срок, %"
+        value={percent}
+        set={(v) => setCustom({ months, pct: v })}
+      />
+      <Link onPress={() => open("own", months)}>Свои условия</Link>
       {q.error ? (
         <T color={rust}>{q.error}</T>
       ) : (
-        <>
-          <Pair
-            small
-            color={sub}
-            label={"Наценка " + pct + "% на остаток"}
-            value={money(q.extra)}
-          />
-          <Pair label="Итого с первым взносом" value={money(q.total)} b />
-        </>
+        <View
+          style={{
+            padding: 16,
+            gap: 8,
+            borderRadius: 16,
+            backgroundColor: soft,
+          }}
+        >
+          <Small>Платёж в месяц</Small>
+          <T size={36} b>
+            {money(q.parts[0])}
+          </T>
+          <Pair small label="Последний платёж" value={money(q.parts.at(-1))} />
+          <Pair small label="Наценка на остаток" value={money(q.extra)} />
+          <Pair small label="Цена по договору" value={money(q.total)} />
+          <Link onPress={() => open("schedule")}>График платежей</Link>
+        </View>
       )}
       <Button
-        disabled={!!q.error && !!item}
+        disabled={!!q.error}
         style={{ marginVertical: 12 }}
         onPress={() =>
           item
@@ -249,28 +220,17 @@ export function Calculator({ navigation, route }) {
                   custom: custom != null,
                 },
               })
-            : open("catalog")
+            : navigation.push("Clients", { pick: true })
         }
       >
-        {item ? "Оформить рассрочку" : "Выбрать товар"}
+        {item ? "Оформить рассрочку" : "Новая рассрочка"}
       </Button>
       <Small center>
         {item
           ? "Нажмите на название, чтобы сменить товар"
-          : "Для оформления выберите товар"}
+          : "Быстрый расчёт. Новая продажа начнётся с выбора клиента и товара по цене каталога."}
       </Small>
-      <Options
-        title="Условия рассрочки"
-        labels={plans}
-        show={modal === "plan"}
-        close={close}
-        index={plan}
-        choose={(i) => {
-          setPlan(i);
-          setCustom(null);
-          if (rates[plans[i]][term] == null) setTerm(6);
-        }}
-      />
+      {!item && <Link onPress={() => open("catalog")}>Выбрать товар</Link>}
       <Options
         title="Вариант"
         show={modal === "variant"}
@@ -304,7 +264,10 @@ export function Calculator({ navigation, route }) {
         >
           Добавить товар
         </Link>
-        <Small>Цена подставится из каталога. Взнос и срок сохранятся.</Small>
+        <Small>
+          Взнос по шаблону пересчитается от цены товара. Введённая вручную сумма
+          сохранится.
+        </Small>
       </Sheet>
       <Sheet show={modal === "schedule"} close={close} title="График платежей">
         {q.parts?.map((value, i) => (
@@ -316,44 +279,25 @@ export function Calculator({ navigation, route }) {
           />
         ))}
       </Sheet>
-      <Sheet
-        show={["own", "price", "deposit"].includes(modal)}
-        title={
-          modal === "own"
-            ? "Свои условия"
-            : modal === "price"
-              ? "Цена товара"
-              : "Первый взнос"
-        }
-        close={close}
-      >
-        <Small>
-          {modal === "own"
-            ? "Срок в месяцах"
-            : modal === "price" && item
-              ? "Изменение цены вернёт ручной расчёт"
-              : "Сумма в рублях"}
-        </Small>
+      <Sheet show={modal === "own"} title="Свои условия" close={close}>
+        <Small>Срок в месяцах</Small>
         <Field
           autoFocus
           selectTextOnFocus
           numeric
-          label={modal === "own" ? "Срок в месяцах" : "Сумма в рублях"}
+          label="Срок в месяцах"
           value={input}
           set={set}
           style={{ marginVertical: 10 }}
         />
-        {modal === "own" && (
-          <>
-            <Small style={{ marginBottom: 8 }}>Наценка на остаток, %</Small>
-            <Field
-              label="Наценка"
-              keyboardType="decimal-pad"
-              value={rate}
-              set={change}
-            />
-          </>
-        )}
+
+        <Small style={{ marginBottom: 8 }}>Наценка на остаток, %</Small>
+        <Field
+          label="Наценка"
+          keyboardType="decimal-pad"
+          value={rate}
+          set={change}
+        />
         {!!error && <T color={rust}>{error}</T>}
         <Button style={{ marginTop: 16 }} onPress={apply}>
           Применить

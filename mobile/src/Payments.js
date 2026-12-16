@@ -1,3 +1,4 @@
+import { submitCommand } from "./commands.mjs";
 import React, { useRef, useState } from "react";
 import { View, Image } from "react-native";
 import * as Picker from "expo-image-picker";
@@ -32,10 +33,8 @@ import {
   money,
   methods,
   summary,
-  record,
   key,
   allocation,
-  returnSale,
 } from "./store.mjs";
 
 function Buyer({ d, detail }) {
@@ -58,7 +57,9 @@ export function Payment({ route, navigation }) {
   const { db, commit } = useStore(),
     d = db.deals.find((x) => x.id === route.params.id);
   const old = d.events.find((x) => x.key === route.params.edit);
-  const [text, set] = useState(String(old?.value ?? "")),
+  const [text, set] = useState(
+      String(route.params.cancel ? "0" : (old?.value ?? "")),
+    ),
     [when, setDate] = useState(old?.date || day),
     [method, choose] = useState(old?.method || methods[0]),
     [reason, explain] = useState(""),
@@ -74,13 +75,15 @@ export function Payment({ route, navigation }) {
   const s = summary(base),
     value = /^\d+$/.test(text) ? Number(text) : NaN;
   const issues =
-    value > s.rest
-      ? "Сумма больше остатка на " +
-        money(value - s.rest) +
-        ". Проверьте договор."
-      : text && (!Number.isSafeInteger(value) || (!old && !value))
-        ? "Укажите сумму в целых рублях."
-        : "";
+    route.params.edit && !old
+      ? "Запись уже изменилась. Вернитесь к договору."
+      : value > s.rest
+        ? "Сумма больше остатка на " +
+          money(value - s.rest) +
+          ". Проверьте договор."
+        : text && (!Number.isSafeInteger(value) || (!old && !value))
+          ? "Укажите сумму в целых рублях."
+          : "";
   const valid =
     !issues &&
     Number.isSafeInteger(value) &&
@@ -95,8 +98,14 @@ export function Payment({ route, navigation }) {
       const result = await Picker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         quality: 0.8,
+        base64: !!commit.remote,
       });
-      if (!result.canceled) photo(result.assets[0].uri);
+      if (!result.canceled)
+        photo(
+          commit.remote
+            ? "data:image/jpeg;base64," + result.assets[0].base64
+            : result.assets[0].uri,
+        );
     } catch {
       msg("Не удалось выбрать фото. Проверьте доступ к галерее.");
     } finally {
@@ -116,7 +125,7 @@ export function Payment({ route, navigation }) {
         ...(old ? { reason: reason.trim(), replaces: old.key } : {}),
       };
       if (picture) {
-        if (picture === old?.photo) event.photo = picture;
+        if (commit.remote || picture === old?.photo) event.photo = picture;
         else {
           const src = new File(picture),
             dest = new File(
@@ -127,25 +136,23 @@ export function Payment({ route, navigation }) {
           event.photo = dest.uri;
         }
       }
-      commit((current) => {
-        if (current.deals.find((x) => x.id === d.id) !== d)
-          throw Error("Договор изменился. Проверьте остаток ещё раз.");
-        return record(current, d.id, event);
+      if (commit.remote) close();
+      submitCommand(commit, "payment", { id: d.id, event }, () => {
+        posted.current = true;
+        close();
+        navigation.popTo(
+          route.params.fromTask ? "TaskDetail" : "Deal",
+          {
+            id: d.id,
+            notice: old
+              ? value
+                ? "Платёж исправлен"
+                : "Запись отменена"
+              : "Платёж записан",
+          },
+          { merge: true },
+        );
       });
-      posted.current = true;
-      close();
-      navigation.popTo(
-        route.params.fromTask ? "TaskDetail" : "Deal",
-        {
-          id: d.id,
-          notice: old
-            ? value
-              ? "Платёж исправлен"
-              : "Запись отменена"
-            : "Платёж записан",
-        },
-        { merge: true },
-      );
     } catch (e) {
       close();
       msg(e.message);
@@ -188,7 +195,7 @@ export function Payment({ route, navigation }) {
         <T size={24}>₽</T>
       </Row>
       <Row style={{ marginTop: 10 }}>
-        {["Один взнос", "Весь остаток"].map((l, i) => (
+        {["Один взнос", "Весь долг"].map((l, i) => (
           <Tap
             key={l}
             style={[
@@ -273,7 +280,11 @@ export function Payment({ route, navigation }) {
       {!!picture && (
         <>
           <Image
-            source={{ uri: picture }}
+            source={
+              commit.imageSource
+                ? commit.imageSource(picture)
+                : { uri: picture }
+            }
             style={{ width: "100%", height: 160 }}
             resizeMode="contain"
             accessibilityLabel="Фото записи"
@@ -350,30 +361,17 @@ export function Payment({ route, navigation }) {
   );
 }
 export function History({ d, navigation }) {
-  const { commit } = useStore();
-  const [show, open] = useState(false),
-    [reason, set] = useState(""),
-    [error, msg] = useState(""),
-    [image, view] = useState(null);
-  const s = summary(d);
-  function save() {
-    try {
-      commit((db) => {
-        if (db.deals.find((x) => x.id === d.id) !== d)
-          throw Error("Договор изменился. Проверьте возврат.");
-        return returnSale(db, d.id, reason);
-      });
-      open(false);
-    } catch (e) {
-      msg(e.message);
-    }
-  }
+  const [image, view] = useState(null);
+  const { imageSource } = useStore();
   return (
     <>
       <Small style={sale.gap}>ИСТОРИЯ · НАШ МАГАЗИН</Small>
       {d.returned && (
         <View style={sale.block}>
-          <T b>Полный возврат · {money(d.returned.paid)}</T>
+          <T b>
+            {d.returned.title || "Полный возврат"}
+            {d.returned.kind !== "void" ? " · " + money(d.returned.paid) : ""}
+          </T>
           <Small>
             {date(d.returned.date, true)} · {d.returned.reason}
           </Small>
@@ -390,7 +388,9 @@ export function History({ d, navigation }) {
                   ? "Разговор"
                   : e.value
                     ? money(e.value)
-                    : "Запись отменена"}
+                    : e.related
+                      ? "В договор № " + e.related
+                      : "Запись отменена"}
               </T>
             </Row>
             {e.note ? (
@@ -398,11 +398,13 @@ export function History({ d, navigation }) {
             ) : (
               <>
                 <Row adapt>
-                  <Small>{e.method || "Наличные"} · Владелец</Small>
+                  <Small>
+                    {e.method || "Наличные"} · {e.actor || "Владелец"}
+                  </Small>
                   {!d.returned && !!e.value && (
                     <Link
                       onPress={() =>
-                        navigation.push("Payment", { id: d.id, edit: e.key })
+                        navigation.push("Correction", { id: d.id, edit: e.key })
                       }
                     >
                       Исправить
@@ -422,35 +424,14 @@ export function History({ d, navigation }) {
         ))}
       <Pair label="Первый взнос" value={money(d.deposit)} line />
       <Pair label="По договору" value={money(d.total)} />
-      {!d.returned && <Link onPress={() => open(true)}>Возврат товара</Link>}
-      <Sheet title="Возврат товара" show={show} close={() => open(false)}>
-        <T>
-          {d.client} · {d.name} · № {d.id}
-        </T>
-        <Pair label="Закрыть долг" value={money(s.rest)} />
-        <Pair label="Получено ранее" value={money(s.paid)} />
-        <Small style={sale.label}>Причина полного возврата</Small>
-        <Field
-          label="Причина полного возврата"
-          multiline
-          maxLength={500}
-          value={reason}
-          set={set}
-          style={{ minHeight: 80 }}
-        />
-        <Small style={sale.gap}>
-          Запишите только уже завершённый возврат товара и всей полученной
-          суммы. Исходный график останется в истории.
-        </Small>
-        <Problem message={error} />
-        <Button disabled={!reason.trim()} onPress={save}>
-          Подтвердить возврат
-        </Button>
-        <Link onPress={() => open(false)}>Отмена</Link>
-      </Sheet>
+      {!d.returned && (
+        <Link onPress={() => navigation.push("Closure", { id: d.id })}>
+          Возврат товара
+        </Link>
+      )}
       <Sheet show={!!image} close={() => view(null)} title="Фото записи">
         <Image
-          source={{ uri: image }}
+          source={imageSource ? imageSource(image) : { uri: image }}
           style={{ width: "100%", height: 360 }}
           resizeMode="contain"
         />
@@ -501,7 +482,7 @@ export function Schedule({ route }) {
             )
             .join("") +
           "</tbody></table><p>" +
-          (d.returned ? "Исходный график до возврата · " : "") +
+          (d.returned ? "Исходный график до завершения · " : "") +
           "Остаток по договору " +
           money(s.rest) +
           "</p></html>",
@@ -529,7 +510,7 @@ export function Schedule({ route }) {
       <Pair label="Первый взнос" value={money(d.deposit)} />
       <Pair label="По договору" value={money(d.total)} />
       <Small style={sale.label}>
-        {d.returned ? "ИСХОДНЫЙ ГРАФИК ДО ВОЗВРАТА" : "СРОК И ПЛАНОВЫЙ ВЗНОС"}
+        {d.returned ? "ИСХОДНЫЙ ГРАФИК ДО ЗАВЕРШЕНИЯ" : "СРОК И ПЛАНОВЫЙ ВЗНОС"}
       </Small>
       {s.rows.map((r) => (
         <View key={r.date} style={sale.line}>

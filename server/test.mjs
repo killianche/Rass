@@ -1,0 +1,371 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { makeServer } from "./api.mjs";
+import { report } from "../mobile/src/workday.mjs";
+import { summary } from "../mobile/src/store.mjs";
+import { journal } from "../mobile/src/lifecycle.mjs";
+const user = {
+  phone: "+70000000019",
+  password: randomUUID(),
+  name: "Тест",
+  owner: "Анна",
+};
+async function setup(t, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "rass-"));
+  let server;
+  async function restart() {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    server = makeServer({
+      path: join(dir, "test.sqlite"),
+      ...options,
+      today: () => "2026-12-16",
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+  }
+  await restart();
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true });
+  });
+  async function call(path, data, token, status = 200) {
+    const response = await fetch(
+      "http://127.0.0.1:" + server.address().port + "/v1/" + path,
+      {
+        method: data ? "POST" : "GET",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: data ? JSON.stringify(data) : undefined,
+      },
+    );
+    const result = await response.json();
+    assert.equal(response.status, status, result.error || path);
+    return result;
+  }
+  return { restart, call };
+}
+const cmd = (version, type, data, id = randomUUID()) => ({
+  version,
+  type,
+  data,
+  id,
+  day: "2026-12-16",
+});
+const client = { name: "Проверка", phone: "+70000000010" };
+const item = {
+  name: "Установка",
+  service: true,
+  unit: "услуга",
+  variants: [["", 30000]],
+};
+const deal = {
+  key: randomUUID(),
+  clientId: 1,
+  item: 1,
+  variant: 0,
+  qty: 1,
+  months: 6,
+  price: 30000,
+  pct: 5,
+  deposit: 6000,
+};
+test("Вход, восстановление, изоляция магазинов и отзыв сессий", async (t) => {
+  const { call, restart } = await setup(t);
+  await call("state", null, null, 401);
+  const a = await call("register", user);
+  assert(a.recovery && a.token);
+  assert.equal(a.db.deals.length, 0);
+  await call("register", user, null, 409);
+  await call("login", { ...user, password: randomUUID() }, null, 401);
+  const b = await call("register", { ...user, phone: "+70000000020" });
+  await call("commands", cmd(0, "client", client), a.token);
+  await restart();
+  assert.equal((await call("state", null, b.token)).db.clients.length, 0);
+  const other = await call("login", user);
+  assert.deepEqual(other.db.clients[0].name, client.name);
+  await call("commands", cmd(0, "deal", deal), b.token, 422);
+  await call(
+    "commands",
+    cmd(1, "shop", { login: b.db.shop.login }),
+    a.token,
+    422,
+  );
+  await call(
+    "phone",
+    { phone: "+70000000021", password: randomUUID() },
+    a.token,
+    401,
+  );
+  await call(
+    "phone",
+    { phone: "+70000000021", password: user.password },
+    a.token,
+  );
+  await call("state", null, other.token, 401);
+  const input = {
+    phone: "+70000000021",
+    recovery: a.recovery,
+    password: randomUUID(),
+  };
+  const restored = await call("recover", input);
+  await call("recover", input, null, 401);
+  await call("state", null, a.token, 401);
+  await call("logout", {}, restored.token);
+  await call("state", null, restored.token, 401);
+});
+test("Все операции с пересчётом на сервере, повторы и одновременная запись", async (t) => {
+  const { call } = await setup(t);
+  const a = await call("register", user),
+    b = await call("login", user);
+  let v = 0;
+  async function save(type, data) {
+    return (await call("commands", cmd(v++, type, data), a.token)).db;
+  }
+  await save("client", client);
+  await save("item", item);
+  await save("shop", { name: "Магазин" });
+  await save("plan", {
+    plan: { name: "Шесть", months: 6, pct: 5, deposit: 20 },
+    main: true,
+  });
+  await save("primary", { id: "short" });
+  await save("deal", deal);
+  let db = await save("deal", { ...deal, key: randomUUID() });
+  assert.equal(db.deals[0].total, 31200);
+  const payment = {
+    id: 125,
+    event: {
+      key: randomUUID(),
+      value: 2000,
+      date: "2026-12-16",
+      method: "Карта",
+    },
+  };
+  const req = cmd(v, "payment", payment);
+  await call(
+    "commands",
+    cmd(v, "payment", {
+      ...payment,
+      event: { ...payment.event, value: 50000 },
+    }),
+    a.token,
+    422,
+  );
+  await call(
+    "commands",
+    cmd(v, "payment", {
+      ...payment,
+      event: { ...payment.event, actor: "Другой" },
+    }),
+    a.token,
+    422,
+  );
+  await call("commands", { ...req, day: "2026-12-15" }, a.token, 409);
+  await call("commands", req, a.token);
+  v++;
+  const again = await call("commands", req, b.token);
+  assert.equal(again.version, v);
+  assert.equal(summary(again.db.deals[1]).rest, 23200);
+  await call(
+    "commands",
+    { ...req, data: { ...payment, id: 126 } },
+    a.token,
+    409,
+  );
+  await call("commands", cmd(v - 1, "client", client), b.token, 409);
+  const r = await call("status/" + req.id, null, a.token);
+  assert(r.applied);
+  const agreed = { confirmed: true, reason: "Тест" };
+  await save("revise", {
+    id: 125,
+    input: { ...agreed, mode: "count", value: 4, date: "2027-02-16" },
+  });
+  db = await save("transfer", {
+    id: 125,
+    input: { ...agreed, key: payment.event.key, target: 126 },
+  });
+  assert.equal(report(db).received, 14000);
+  await save("conversation", {
+    id: 126,
+    input: {
+      key: randomUUID(),
+      kind: "Перезвонить",
+      date: "2026-12-17",
+      time: "10:00",
+    },
+  });
+  await save("finish", { id: 126 });
+  db = await save("close", { id: 125, input: { ...agreed, kind: "return" } });
+  assert.equal(report(db).received, 8000);
+  assert(journal(db).length > 5);
+  assert.deepEqual((await call("state", null, b.token)).db, db);
+});
+test("Совпадающие номера договоров разных магазинов, гонка двух устройств и приватность фото", async (t) => {
+  const { call } = await setup(t);
+  const a = await call("register", user),
+    b = await call("login", user),
+    c = await call("register", { ...user, phone: "+70000000033" });
+  const photo =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOj7ZL8AAAAASUVORK5CYII=";
+  const { profile } = await import("../mobile/src/store.mjs");
+  let db;
+  for (const account of [a, c]) {
+    await call("commands", cmd(0, "client", client), account.token);
+    await call(
+      "commands",
+      cmd(1, "item", account === a ? { ...item, photo } : item),
+      account.token,
+    );
+    db = (await call("commands", cmd(2, "deal", deal), account.token)).db;
+  }
+  const pic = (await call("state", null, b.token)).db.items[0].photo;
+  assert.match(pic, /^media:/);
+  await call("images/" + pic.slice(6), null, c.token, 404);
+  await call("commands", cmd(3, "item", { ...item, photo: pic }), c.token, 422);
+  assert.equal(profile(db, client.name, 1).count, 1);
+  const attempts = [a, b].map(async (who) => {
+    try {
+      await call(
+        "commands",
+        cmd(3, "payment", {
+          id: 125,
+          event: { date: "2026-12-16", key: randomUUID(), value: 5000 },
+        }),
+        who.token,
+      );
+      return 200;
+    } catch (e) {
+      if (e.actual === 409) return 409;
+      throw e;
+    }
+  });
+  assert.deepEqual((await Promise.all(attempts)).sort(), [200, 409]);
+  assert.equal(
+    (await call("state", null, c.token)).db.deals[0].events.length,
+    0,
+  );
+  assert.equal(
+    (await call("state", null, b.token)).db.deals[0].events.length,
+    1,
+  );
+});
+
+test("Сотрудники • защита прав, отзыв сеансов, восстановление и сохранение автора", async (t) => {
+  const { call } = await setup(t);
+  const owner = await call("register", user);
+  let v = 0;
+  const change = async (type, data, token = owner.token) =>
+    call("commands", cmd(v++, type, data), token);
+  await change("client", client);
+  await change("item", item);
+  await change("deal", deal);
+  const phone = "+70000000015",
+    name = "Мария",
+    password = randomUUID();
+  const member = { name, phone, rights: ["payments"] };
+  const added = await change("staff", member);
+  const id = added.db.staff[0].id;
+  assert(added.invitation);
+  await call("commands", cmd(v, "staff", member), owner.token, 422);
+  await call(
+    "commands",
+    cmd(v, "staff", { ...member, id, rights: [] }),
+    owner.token,
+    422,
+  );
+  await call(
+    "commands",
+    cmd(v, "staff", { ...member, phone: user.phone }),
+    owner.token,
+    422,
+  );
+  const activate = { phone, password, invite: added.invitation };
+  const worker = await call("employee", activate);
+  await call("employee", activate, null, 401);
+  assert.equal(worker.db.staff, undefined);
+  assert.equal(worker.db.deals.length, 0);
+  assert(!worker.db.reports);
+  const allowed = await call("lookup/125", null, worker.token);
+  assert.equal(allowed.rest, 25200);
+  const event = { key: randomUUID(), date: "2026-12-16", value: 1000 };
+  const receipt = await change("payment", { id: 125, event }, worker.token);
+  assert.equal(receipt.db.deals.length, 0);
+  for (const [type, data] of [
+    ["staff", member],
+    ["shop", { name: "X" }],
+    ["client", client],
+    ["item", item],
+    ["deal", deal],
+    ["close", {}],
+    ["revise", {}],
+    ["transfer", {}],
+    [
+      "payment",
+      {
+        id: 125,
+        event: {
+          ...event,
+          key: randomUUID(),
+          replaces: event.key,
+          reason: "Тест",
+        },
+      },
+    ],
+  ])
+    await call("commands", cmd(v, type, data), worker.token, 403);
+  await call("phone", { phone, password }, worker.token, 403);
+  await change("staff", { id, rights: ["sales", "reports"] });
+  await call("state", null, worker.token, 401);
+  const sale = await call("employee", { phone, password });
+  assert(sale.db.reports);
+  assert.equal(sale.db.clients.length, 1);
+  await call("lookup/125", null, sale.token, 403);
+  await call(
+    "commands",
+    cmd(v, "deal", { ...deal, key: randomUUID(), price: 1000 }),
+    sale.token,
+    403,
+  );
+  await change("deal", { ...deal, key: randomUUID() }, sale.token);
+  await change("staff", { id, closed: true });
+  await call("state", null, sale.token, 401);
+  await call("employee", { phone, password }, null, 401);
+  const reopened = await change("staff", {
+    id,
+    rights: ["clients", "catalog"],
+  });
+  assert.equal(reopened.db.staff.length, 1);
+  assert.equal(reopened.db.deals[0].actor, name);
+  assert.equal(reopened.db.deals[1].events[0].actor, name);
+  const again = await call("employee", { phone, password });
+  await change("client", { ...client, phone: "+70000000049" }, again.token);
+  await change("item", item, again.token);
+  assert.equal(again.db.deals.length, 0);
+  assert(!again.db.shop.login);
+});
+test("СМС • после проверки пароля, однократный код и ограничение попыток", async (t) => {
+  let sms;
+  const { call } = await setup(t, {
+    sendCode: async (phone, code) => {
+      sms = { phone, code };
+    },
+  });
+  await call("register", user);
+  await call("login", { ...user, password: randomUUID() }, null, 401);
+  assert.equal(sms, undefined);
+  const reply = await call("login", user);
+  assert(reply.smsRequired && !reply.token);
+  assert.match(sms.code, /^\d{6}$/);
+  assert.equal(sms.phone, user.phone.slice(1));
+  const input = { ...user, smsCode: sms.code };
+  await call("login", { ...user, smsCode: "wrong" }, null, 401);
+  assert((await call("login", input)).token);
+  await call("login", input, null, 401);
+});

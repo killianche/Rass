@@ -1,3 +1,5 @@
+import { shift } from "./workday.mjs";
+import { shopInfo } from "./shops.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
 import {
@@ -40,9 +42,9 @@ import { day, date, money, summary, findDeals } from "./store.mjs";
 const when = (d) =>
   d === day
     ? "Сегодня, " + date(d)
-    : d === "2026-12-16"
+    : d === shift(day, 1)
       ? "Завтра, " + date(d)
-      : date(d, d.slice(0, 4) !== "2026");
+      : date(d, d.slice(0, 4) !== day.slice(0, 4));
 export const initials = (n) =>
   n
     .split(" ")
@@ -72,7 +74,7 @@ const orders = [
 ];
 const orderLabels = orders.map(({ label }) => label);
 export function Deals({ navigation }) {
-  const { db } = useStore();
+  const { db, remote } = useStore();
   const [index, tab] = useState(0),
     [search, show] = useState(false),
     [query, set] = useState(""),
@@ -84,8 +86,8 @@ export function Deals({ navigation }) {
   const { compare, showCreated } = orders[sort];
   if (compare) list.sort(compare);
   return (
-    <Page bg="#f8f5ee">
-      <Bar>
+    <Page refresh bg="#f8f5ee">
+      <Bar storeName={shopInfo(db).name}>
         <Row style={{ flexShrink: 1, gap: 5 }}>
           <Link icon={UsersRound} onPress={() => navigation.push("Clients")}>
             Клиенты
@@ -172,7 +174,7 @@ export function Deals({ navigation }) {
                     : s.next
                       ? when(s.next.date)
                       : returned
-                        ? "Возврат"
+                        ? returned.title || "Возврат"
                         : "Погашено"}
                 </Small>
               </View>
@@ -180,13 +182,33 @@ export function Deals({ navigation }) {
           </Tap>
         );
       })}
-      {!list.length && (
-        <T center color={sub} style={{ marginTop: 35 }}>
-          Здесь пока нет рассрочек
-        </T>
+      {!db.deals.length && !query && index === 0 ? (
+        <View style={sale.block}>
+          <Heading size={26}>Первая продажа</Heading>
+          <Small>
+            Добавьте покупателя и товар или услугу. Проверьте график перед
+            сохранением.
+          </Small>
+          <Button
+            style={sale.gap}
+            onPress={() => navigation.push("Clients", { pick: true })}
+          >
+            Создать рассрочку
+          </Button>
+        </View>
+      ) : (
+        !list.length && (
+          <T center color={sub} style={{ marginTop: 35 }}>
+            Здесь пока нет рассрочек
+          </T>
+        )
       )}
       <Small style={{ marginTop: 16 }}>
-        Демо · {date(day, true)}. Записи хранятся на этом устройстве.
+        {remote
+          ? "Сервер · " + date(day, true)
+          : "Демо · " +
+            date(day, true) +
+            ". Записи хранятся на этом устройстве."}
       </Small>
       <Options
         title="Сортировка"
@@ -220,7 +242,15 @@ export function Deal({ route, navigation }) {
     d.title.length > 23 ? 22 : width / fontScale < 365 ? 26 : 30;
   return (
     <Page>
-      <Bar back={route.params.fromClient ? "Клиент" : "Рассрочки"}>
+      <Bar
+        back={
+          route.params.search
+            ? "Поиск"
+            : route.params.fromClient
+              ? "Клиент"
+              : "Рассрочки"
+        }
+      >
         <Link onPress={() => navigation.push("Schedule", { id: d.id })}>
           График
         </Link>
@@ -270,7 +300,9 @@ export function Deal({ route, navigation }) {
           </>
         ) : (
           <T title size={29}>
-            {d.returned ? "Товар возвращён" : "Долг погашен"}
+            {d.returned
+              ? d.returned.title || "Товар возвращён"
+              : "Долг погашен"}
           </T>
         )}
         <View
@@ -292,8 +324,18 @@ export function Deal({ route, navigation }) {
         </View>
         <Pair
           small
-          label={d.returned ? "Возвращено" : "Получено"}
-          value={money(d.returned?.paid ?? s.paid)}
+          label={
+            d.returned?.kind === "void"
+              ? "Исключено из итогов"
+              : d.returned
+                ? "Возвращено"
+                : "Получено"
+          }
+          value={money(
+            d.returned?.kind === "void"
+              ? d.returned.received
+              : (d.returned?.paid ?? s.paid),
+          )}
         />
         <Pair small label="Остаток" value={money(s.rest)} />
       </View>
@@ -307,6 +349,24 @@ export function Deal({ route, navigation }) {
       ) : (
         <Small style={sale.gap}>Рассрочка закрыта и доступна в архиве.</Small>
       )}
+      <Row adapt style={{ marginBottom: 12 }}>
+        {!d.returned && (
+          <Link
+            style={{ flexGrow: 1, backgroundColor: soft, borderRadius: 16 }}
+            color={ink}
+            onPress={() => navigation.push("Actions", { id: d.id })}
+          >
+            Действия
+          </Link>
+        )}
+        <Link
+          style={{ flexGrow: 1, backgroundColor: soft, borderRadius: 16 }}
+          color={ink}
+          onPress={() => navigation.push("Journal", { id: d.id })}
+        >
+          Журнал
+        </Link>
+      </Row>
       <Tabs labels={["Обзор", "История", "Товар"]} index={tab} set={select} />
       {tab === 0 && (
         <>

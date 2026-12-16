@@ -7,6 +7,7 @@ import {
   View,
   Pressable,
   ScrollView,
+  RefreshControl,
   Image,
   Modal,
   KeyboardAvoidingView,
@@ -292,7 +293,15 @@ export function Button({ children, onPress, style, disabled, icon: Icon }) {
     </Tap>
   );
 }
-export function Page({ children, style, bg = paper, dark = false, scrollRef }) {
+export function Page({
+  children,
+  style,
+  bg = paper,
+  dark = false,
+  scrollRef,
+  refresh,
+}) {
+  const store = useStore();
   const safe = useSafeAreaInsets(),
     focused = useIsFocused();
   const { width } = useWindowDimensions();
@@ -303,6 +312,14 @@ export function Page({ children, style, bg = paper, dark = false, scrollRef }) {
       )}
       <ScrollView
         ref={scrollRef}
+        refreshControl={
+          refresh && store?.refresh ? (
+            <RefreshControl
+              refreshing={store.refreshing}
+              onRefresh={store.refresh}
+            />
+          ) : undefined
+        }
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         scrollsToTop={focused}
@@ -351,10 +368,10 @@ export function Page({ children, style, bg = paper, dark = false, scrollRef }) {
     </View>
   );
 }
-export function Bar({ back, children, dark, onBack }) {
+export function Bar({ back, children, dark, onBack, storeName }) {
   const nav = useNavigation();
   return (
-    <Row style={{ marginBottom: 10, minHeight: 44 }}>
+    <Row adapt={!!storeName} style={{ marginBottom: 10, minHeight: 44 }}>
       {back ? (
         <Link
           color={dark ? white : ink}
@@ -365,8 +382,8 @@ export function Bar({ back, children, dark, onBack }) {
           {back}
         </Link>
       ) : (
-        <T title size={24}>
-          Rass
+        <T title size={storeName ? 19 : 24}>
+          {storeName || "Rass"}
         </T>
       )}
       {children}
@@ -680,11 +697,16 @@ const pics = [
   require("../assets/item3.jpg"),
 ];
 export function Thumb({ item, size = 57, style }) {
+  const imageSource = useStore()?.imageSource;
   const Icon =
     { heat: Heater, tool: Wrench, laptop: Laptop, sofa: Sofa }[item.icon] ||
     Box;
   const photo =
-    typeof item.photo === "string" ? { uri: item.photo } : pics[item.photo];
+    typeof item.photo === "string"
+      ? imageSource
+        ? imageSource(item.photo)
+        : { uri: item.photo }
+      : pics[item.photo];
   return (
     <View
       style={[

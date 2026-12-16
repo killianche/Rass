@@ -8,32 +8,32 @@ import {
   dayAfterMonths,
 } from "../src/store.mjs";
 import * as w from "../src/workday.mjs";
-test("9–15 декабря • продажи, долг, график, движения и календарь", () => {
+test("10–16 декабря • продажи, долг, график, движения и календарь", () => {
   const db = w.workdayDemo(),
     r = w.report(db);
   assert.deepEqual(
     [r.sales.length, r.sold, r.deposits, r.markup, r.received, r.income.length],
-    [3, 166500, 55500, 16500, 77000, 8],
+    [2, 99900, 33300, 9900, 54800, 7],
   );
-  assert.deepEqual([r.debt, r.late, r.overdue.length], [353700, 15000, 3]);
+  assert.deepEqual([r.debt, r.late, r.overdue.length], [353700, 27500, 4]);
   assert.deepEqual(
     r.overdue.map((x) => x.days),
-    [30, 12, 5],
+    [31, 13, 6, 1],
   );
   assert.deepEqual(
     [r.today.plan, r.today.paid, r.today.left, r.today.received],
-    [17900, 5400, 12500, 11700],
+    [12000, 0, 12000, 6300],
   );
-  assert.equal(w.onDay(r, "2026-12-16").left, 12000);
+  assert.equal(w.onDay(r, "2026-12-15").left, 12500);
   assert.equal(w.onDay(r, "2026-12-17").plan, 0);
-  assert.equal(w.report(db, 0).received, 11700);
+  assert.equal(w.report(db, 0).received, 6300);
   assert.equal(w.report(db, 2).debt, r.debt);
-  assert.equal(w.tasks(db).count, 4);
+  assert.equal(w.tasks(db).count, 5);
 });
 const agreement = {
   kind: "Обещал заплатить",
   amount: 5000,
-  date: "2026-12-16",
+  date: "2026-12-17",
   time: "11:00",
   note: "Завтра",
   key: "promise",
@@ -42,7 +42,7 @@ test("Обещание • частичное выполнение, доплат
   let db = w.workdayDemo();
   const current = () => w.tasks(db).later.find((t) => t.deal.id === 124);
   db = w.conversation(db, 124, agreement);
-  assert.equal(w.tasks(db).count, 3);
+  assert.equal(w.tasks(db).count, 4);
   assert.equal(current().left, 5000);
   db = w.conversation(db, 124, {
     key: "note",
@@ -61,7 +61,7 @@ test("Обещание • частичное выполнение, доплат
       r.today.left,
       r.today.received,
     ],
-    [3000, 79000, 351700, 13000, 12500, 13700],
+    [3000, 56800, 351700, 25500, 12000, 8300],
   );
   db = record(db, 124, { key: "second", value: 3000, date: day });
   assert.equal(current(), undefined);
@@ -100,8 +100,8 @@ test("Задачи отделены от прошлых поступлений, 
   const sale = w.report(db).sales.find((x) => x.start === day);
   db = returnSale(db, sale.id, "Тест");
   const r = w.report(db);
-  assert.equal(r.sold, 166500);
-  assert.equal(r.received, 70700);
+  assert.equal(r.sold, 99900);
+  assert.equal(r.received, 48500);
   assert.equal(r.refunds, 6300);
-  assert.equal(r.today.received, 5400);
+  assert.equal(r.today.received, 0);
 });

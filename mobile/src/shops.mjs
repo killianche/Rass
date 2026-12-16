@@ -1,0 +1,138 @@
+import { withClients, phoneKey, key } from "./store.mjs";
+import { workdayDemo } from "./workday.mjs";
+const demo = {
+  name: "Магазин «Север»",
+  owner: "Алина",
+  phone: "+7 000 000 00 42",
+  login: "+7 000 000 00 00",
+  address: "ул. Садовая, 12",
+};
+export const shopInfo = (db) => db.shop ?? demo;
+export const validPhone = (n) =>
+  /^[+\d ()-]+$/.test(n || "") && /^[78]\d{10}$/.test(n.replace(/\D/g, ""));
+export function loadStores(raw) {
+  const saved = raw?.shops
+    ? raw
+    : {
+        shops: [{ ...(raw ? withClients(raw) : workdayDemo()), demo: true }],
+        active: raw ? 0 : null,
+      };
+  if (
+    !saved.shops.length ||
+    saved.shops.some(
+      (s) =>
+        !Array.isArray(s.deals) ||
+        !Array.isArray(s.items) ||
+        !Array.isArray(s.clients),
+    ) ||
+    (saved.active !== null && !saved.shops[saved.active])
+  )
+    throw Error("Не удалось загрузить магазины");
+  return saved;
+}
+export function editShop(db, patch) {
+  const shop = { ...shopInfo(db), ...patch };
+  if (
+    !shop.name.trim() ||
+    !shop.owner.trim() ||
+    !validPhone(shop.phone) ||
+    !validPhone(shop.login)
+  )
+    throw Error("Проверьте имя, название и телефон.");
+  return { ...db, shop };
+}
+export function shopIndex(all, login) {
+  return all.shops.findIndex(
+    (s) => phoneKey(shopInfo(s).login) === phoneKey(login),
+  );
+}
+export function addShop(all, { name, owner, login }) {
+  if (shopIndex(all, login) >= 0)
+    throw Error("Этот номер уже используется для входа.");
+  const db = editShop(
+    { clients: [], items: [], deals: [] },
+    {
+      name: name.trim(),
+      owner: owner.trim(),
+      phone: login,
+      login,
+      address: "",
+    },
+  );
+  return { shops: [...all.shops, db], active: all.shops.length };
+}
+export function updateActive(all, fn) {
+  const db = all.shops[all.active];
+  if (!db) throw Error("Войдите в магазин.");
+  const next = fn(db);
+  if (db === next) return all;
+  const idx = shopIndex(all, shopInfo(next).login);
+  if (idx >= 0 && idx !== all.active)
+    throw Error("Этот номер уже используется для входа.");
+  return {
+    ...all,
+    shops: all.shops.map((s, i) => (i === all.active ? next : s)),
+  };
+}
+const presets = [
+  { id: "standard", name: "Стандарт", months: 6, deposit: 20, pct: 15 },
+  { id: "short", name: "Короткая", months: 3, deposit: 0, pct: 8 },
+  { id: "year", name: "На год", months: 12, deposit: 30, pct: 25 },
+];
+export const templates = (db) => db.plans ?? presets;
+export const defaultPlan = (db) =>
+  templates(db).find((t) => t.id === db.primary) ?? templates(db)[0];
+export function savePlan(db, t, primary) {
+  const list = templates(db),
+    name = t.name.trim();
+  if (
+    !name ||
+    list.some(
+      (x) => x.id !== t.id && x.name.toLowerCase() === name.toLowerCase(),
+    )
+  )
+    throw Error("Укажите уникальное название.");
+  if (
+    !Number.isInteger(t.months) ||
+    t.months < 1 ||
+    t.months > 120 ||
+    !(t.deposit >= 0 && t.deposit < 100 && t.pct >= 0 && t.pct <= 100)
+  )
+    throw Error("Проверьте срок, взнос и наценку.");
+  const plan = { ...t, name, id: t.id ?? key() };
+  return {
+    ...db,
+    plans: t.id ? list.map((p) => (p.id === t.id ? plan : p)) : [...list, plan],
+    primary: primary ? plan.id : db.primary,
+  };
+}
+export function lookup(db, query) {
+  const q = query.toLowerCase().trim().replace(/^№\s*/, ""),
+    digits = q.replace(/\D/g, "");
+  const match = (s) =>
+    String(s ?? "")
+      .toLowerCase()
+      .includes(q);
+  const clients = db.clients.filter(
+    (c) =>
+      match(c.name) ||
+      (digits &&
+        /^[+\d ()-]+$/.test(q) &&
+        [c.phone, c.other].some(
+          (n) => phoneKey(n).includes(digits) || phoneKey(n) === phoneKey(q),
+        )),
+  );
+  const ids = new Set(clients.map((c) => c.id));
+  const items = db.items.filter(
+    (x) => match(x.name) || x.variants.some((v) => match(v[0])),
+  );
+  const deals = db.deals.filter(
+    (d) =>
+      ids.has(d.clientId) ||
+      match(d.client) ||
+      match(d.name) ||
+      match(d.id) ||
+      match(d.spec),
+  );
+  return { clients, items, deals };
+}

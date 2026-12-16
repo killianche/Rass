@@ -1,0 +1,93 @@
+[
+  {
+    "name": "systematic-debugging",
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "skills/systematic-debugging",
+    "sha256": "985b3af332be9081f8e92e961df90edbde3d5acaa46c58de60719e518323506f"
+  },
+  {
+    "name": "test-driven-development",
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "skills/test-driven-development",
+    "sha256": "4ca95bd3f3736de5e5069a7628d2761a5d16afd65c1b7d380e253a978ce6be04"
+  },
+  {
+    "name": "verification-before-completion",
+    "repo": "obra/superpowers",
+    "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "path": "skills/verification-before-completion",
+    "sha256": "fc484bd3e36289c1c62a8c54750d035e1b479a981638f87b3015f3ceaccc5160"
+  },
+  {
+    "name": "expo-data-fetching",
+    "repo": "expo/skills",
+    "commit": "6ec5639dbb9c75b2e5ee89ff7f0b2c1c0bae9f1f",
+    "path": "plugins/expo/skills/expo-data-fetching",
+    "sha256": "68a10922a5a554ac977e7b2dc2094b328eb4c18fb4e9f7b60ba753b13c431a73"
+  },
+  {
+    "name": "expo-native-ui",
+    "repo": "expo/skills",
+    "commit": "6ec5639dbb9c75b2e5ee89ff7f0b2c1c0bae9f1f",
+    "path": "plugins/expo/skills/expo-native-ui",
+    "sha256": "8cac435077553a17a51e99d25e400fbd127da5cd2becf12df1dbecdba1ab67a1"
+  },
+  {
+    "name": "react-native-architecture",
+    "repo": "wshobson/agents",
+    "commit": "36715e2bc3094d584612ec4cf91d290bfb526ac8",
+    "path": "plugins/frontend-mobile-development/skills/react-native-architecture",
+    "sha256": "5798b2ad6fe222d076321d3165c3e82569af4a83f935a0bf36bad63b1657d2e2"
+  },
+  {
+    "name": "mobile-android-design",
+    "repo": "wshobson/agents",
+    "commit": "36715e2bc3094d584612ec4cf91d290bfb526ac8",
+    "path": "plugins/ui-design/skills/mobile-android-design",
+    "sha256": "295060abc3905583d77b998df49929c02e0fd8f729970a658ae0e64af8b1ecaa"
+  },
+  {
+    "name": "mobile-ios-design",
+    "repo": "wshobson/agents",
+    "commit": "36715e2bc3094d584612ec4cf91d290bfb526ac8",
+    "path": "plugins/ui-design/skills/mobile-ios-design",
+    "sha256": "4ee8c75efeb04f576462235167e56f63a4c9d55d089efef4ae0bfd15555f9842"
+  },
+  {
+    "name": "react-native-design",
+    "repo": "wshobson/agents",
+    "commit": "36715e2bc3094d584612ec4cf91d290bfb526ac8",
+    "path": "plugins/ui-design/skills/react-native-design",
+    "sha256": "c967b6c9984d20733333da8f2adc10fefb8fc5ab95b30fe4a69539f3ddd101b8"
+  },
+  {
+    "name": "react-native-best-practices",
+    "repo": "callstackincubator/agent-skills",
+    "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4",
+    "path": "skills/react-native-best-practices",
+    "sha256": "5e24aeb67ebe28086a3a976fb5bfa458fb93e1543101d80c0c63966ada44d289"
+  },
+  {
+    "name": "vercel-react-native-skills",
+    "repo": "vercel-labs/agent-skills",
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "path": "skills/react-native-skills",
+    "sha256": "08a5b267f54b513fe8ac5bcd376a0becc34cc941b92476beaac02b8bfe2bfe32"
+  },
+  {
+    "name": "find-skills",
+    "repo": "vercel-labs/skills",
+    "commit": "d6a9216cb6f70efaec9906aa923dd4a3d4b1f5a3",
+    "path": "skills/find-skills",
+    "sha256": "aeacfcbfeb7855c5b15790e996fb6b62dc72d4c920947f6b46764e25eb6bd855"
+  },
+  {
+    "name": "spec-driven-development",
+    "repo": "addyosmani/agent-skills",
+    "commit": "57d90c8b288b6d87787e6451f24af6e095ef4488",
+    "path": "skills/spec-driven-development",
+    "sha256": "79dd80b3827775a3b1245bf2e2ebc96bce7bacc1b445d6aa7998e0c809ccf235"
+  }
+]

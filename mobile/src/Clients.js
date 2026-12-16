@@ -1,3 +1,4 @@
+import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Plus } from "lucide-react-native";
@@ -23,16 +24,16 @@ import {
   white,
   paper,
 } from "./ui";
-import {
-  summary,
-  duplicateClient,
-  saveClient,
-  phoneKey,
-  date,
-  money,
-} from "./store.mjs";
-import { sale, Problem, Step, Avatar } from "./SaleUI";
+import { summary, duplicateClient, phoneKey, date, money } from "./store.mjs";
+import { sale, Problem, Step, Avatar, CancelSale, Choices } from "./SaleUI";
 
+function selectBuyer(navigation, p, id) {
+  if (p.review)
+    return navigation.popTo("Review", { clientId: id }, { merge: true });
+  if (p.product)
+    return navigation.push("Checkout", { ...p.product, clientId: id });
+  navigation.push("Catalog", { clientId: id });
+}
 function balance(deals) {
   return deals.reduce(
     (acc, d) => {
@@ -57,7 +58,11 @@ export function Clients({ navigation, route }) {
   for (const d of db.deals) groups.get(d.clientId)?.push(d);
   return (
     <Page>
-      {p.pick ? <Step n={1} /> : <Bar back={p.more ? "Ещё" : "Рассрочки"} />}
+      {p.pick ? (
+        <Step n={1} review={p.review} />
+      ) : (
+        <Bar back={p.more ? "Ещё" : "Рассрочки"} />
+      )}
       <Heading>{p.pick ? "Покупатель" : "Клиенты"}</Heading>
       <SearchBox text={query} set={set} placeholder="Имя или телефон" />
       <Link
@@ -75,35 +80,57 @@ export function Clients({ navigation, route }) {
         const list = groups.get(c.id),
           { rest, late } = balance(list);
         return (
-          <Tap
-            style={sale.line}
-            key={c.id}
-            onPress={() => navigation.push("ClientCard", { ...p, id: c.id })}
-          >
-            <Row adapt>
-              <Row style={{ flexShrink: 1 }}>
-                <Avatar client={c} />
-                <View style={{ flexShrink: 1, gap: 4 }}>
-                  <T b>{c.name}</T>
-                  <Small>{c.phone || "Телефон не указан"}</Small>
+          <Row key={c.id} style={sale.line} adapt>
+            <Tap
+              style={{ flexGrow: 1, flexShrink: 1 }}
+              onPress={() => navigation.push("ClientCard", { ...p, id: c.id })}
+            >
+              <Row adapt>
+                <Row style={{ flexShrink: 1 }}>
+                  <Avatar client={c} />
+                  <View style={{ flexShrink: 1, gap: 4 }}>
+                    <T b>{c.name}</T>
+                    <Small>{c.phone || "Телефон не указан"}</Small>
+                  </View>
+                </Row>
+                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                  <T b size={15} color={late ? rust : ink}>
+                    {late
+                      ? "Просрочка"
+                      : rest
+                        ? "Открыто"
+                        : list.length
+                          ? "Закрыто"
+                          : "Новый"}
+                  </T>
+                  {!!rest && (
+                    <Small color={late ? rust : ink}>
+                      {money(late || rest)}
+                    </Small>
+                  )}
                 </View>
               </Row>
-              <View style={{ alignItems: "flex-end", gap: 4 }}>
-                <T b size={15} color={late ? rust : ink}>
-                  {late
-                    ? "Просрочка"
-                    : rest
-                      ? "Открыто"
-                      : list.length
-                        ? "Закрыто"
-                        : "Новый"}
+            </Tap>
+            <Tap
+              label={(p.pick ? "Выбрать · " : "Новая рассрочка · ") + c.name}
+              style={{
+                minWidth: 48,
+                alignItems: "center",
+                backgroundColor: "#f3eadf",
+                borderRadius: 24,
+                paddingHorizontal: 10,
+              }}
+              onPress={() => selectBuyer(navigation, p, c.id)}
+            >
+              {p.pick ? (
+                <T b color={rust} size={15}>
+                  Выбрать
                 </T>
-                {!!rest && (
-                  <Small color={late ? rust : ink}>{money(rest)}</Small>
-                )}
-              </View>
-            </Row>
-          </Tap>
+              ) : (
+                <Plus color={rust} size={19} />
+              )}
+            </Tap>
+          </Row>
         );
       })}
     </Page>
@@ -116,15 +143,17 @@ export function ClientForm({ navigation, route }) {
       () => db.clients.find((x) => x.id === p.id) || { name: "", phone: "" },
     ),
     [error, msg] = useState("");
+  const [section, switchSection] = useState("Контакты");
   const duplicate = duplicateClient(db, c);
   function open(id) {
     navigation.replace("ClientCard", { ...p, id });
   }
   function save() {
     try {
-      const next = commit((old) => saveClient(old, c));
-      if (c.id) navigation.goBack();
-      else open(next.clients[0].id);
+      submitCommand(commit, "client", c, (next) => {
+        if (c.id || next.member) navigation.goBack();
+        else open(next.clients[0].id);
+      });
     } catch (e) {
       msg(e.message);
     }
@@ -136,23 +165,49 @@ export function ClientForm({ navigation, route }) {
           Сохранить
         </Link>
       </Bar>
-      <Heading>{c.id ? "Изменить клиента" : "Новый клиент"}</Heading>
-      {[
-        ["name", "Имя и фамилия"],
-        ["phone", "Телефон"],
-        ["other", "Другой телефон · по желанию"],
-        ["note", "Заметка для магазина"],
-      ].map(([k, label]) => {
-        const phone = k === "phone" || k === "other",
+      <Heading>Анкета клиента</Heading>
+      <Choices
+        labels={["Контакты", "Данные", "Поручитель"]}
+        value={section}
+        set={switchSection}
+      />
+      {(section === "Данные"
+        ? [
+            ["address", "Адрес"],
+            ["documentType", "Вид документа"],
+            ["documentDigits", "Последние 4 цифры документа"],
+          ]
+        : section === "Поручитель"
+          ? [
+              ["guarantor", "Имя поручителя"],
+              ["guarantorPhone", "Телефон поручителя"],
+              ["relation", "Кем приходится"],
+            ]
+          : [
+              ["name", "Имя и фамилия"],
+              ["phone", "Телефон"],
+              ["other", "Другой телефон · по желанию"],
+              ["note", "Заметка для магазина"],
+            ]
+      ).map(([k, label]) => {
+        const phone = k === "phone" || k === "other" || k === "guarantorPhone",
           note = k === "note";
         return (
           <View key={k}>
             <Small style={sale.label}>{label}</Small>
             <Field
               label={label}
-              keyboardType={phone ? "phone-pad" : "default"}
+              keyboardType={
+                phone
+                  ? "phone-pad"
+                  : k === "documentDigits"
+                    ? "number-pad"
+                    : "default"
+              }
               multiline={note}
-              maxLength={phone ? 22 : note ? 500 : 100}
+              maxLength={
+                k === "documentDigits" ? 4 : phone ? 22 : note ? 500 : 100
+              }
               placeholder={
                 note ? "Например, звонить после 18 часов" : undefined
               }
@@ -169,12 +224,14 @@ export function ClientForm({ navigation, route }) {
                   Этот номер уже есть
                 </T>
                 <T>{duplicate.name}</T>
-                <Link
-                  style={{ alignSelf: "flex-start" }}
-                  onPress={() => open(duplicate.id)}
-                >
-                  Открыть карточку
-                </Link>
+                {!db.member && (
+                  <Link
+                    style={{ alignSelf: "flex-start" }}
+                    onPress={() => open(duplicate.id)}
+                  >
+                    Открыть карточку
+                  </Link>
+                )}
               </View>
             )}
           </View>
@@ -182,7 +239,10 @@ export function ClientForm({ navigation, route }) {
       })}
       <Problem message={error} />
       <Small style={sale.gap}>
-        Используйте вымышленные данные. Контакты хранятся на этом устройстве.
+        {section === "Контакты"
+          ? "Для нового клиента достаточно имени и телефона."
+          : "Эти сведения необязательны."}{" "}
+        {!commit.remote && "Используйте только вымышленные данные."}
       </Small>
     </Page>
   );
@@ -193,13 +253,6 @@ export function ClientCard({ navigation, route }) {
     c = db.clients.find((x) => x.id === p.id);
   const list = db.deals.filter((x) => x.clientId === p.id),
     { rest, late } = balance(list);
-  function select() {
-    if (p.review)
-      return navigation.popTo("Review", { clientId: p.id }, { merge: true });
-    if (p.product)
-      return navigation.push("Checkout", { ...p.product, clientId: p.id });
-    navigation.push("Catalog", { clientId: p.id });
-  }
   if (!c)
     return (
       <Page>
@@ -209,10 +262,11 @@ export function ClientCard({ navigation, route }) {
     );
   return (
     <Page dark bg={night}>
-      <Bar dark back="Клиенты">
+      <Bar dark back={p.search ? "Поиск" : "Клиенты"}>
         <Link color={gold} onPress={() => navigation.push("ClientForm", p)}>
           Изменить
         </Link>
+        {p.pick && <CancelSale color={gold} />}
       </Bar>
       <Row style={sale.gap}>
         <Avatar client={c} dark />
@@ -239,9 +293,35 @@ export function ClientCard({ navigation, route }) {
           </T>
         </Row>
       </View>
-      <Tap onPress={select} style={[sale.block, { backgroundColor: paper }]}>
+      {[
+        ["Адрес", c.address],
+        [
+          "Документ",
+          [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
+            .filter(Boolean)
+            .join(" "),
+        ],
+        [
+          "Поручитель",
+          [c.guarantor, c.relation, c.guarantorPhone]
+            .filter(Boolean)
+            .join(" · "),
+        ],
+      ].map(([l, v]) =>
+        v ? (
+          <Row adapt key={l} style={{ paddingVertical: 10 }}>
+            <Small color={dim}>{l}</Small>
+            <T color={white}>{v}</T>
+          </Row>
+        ) : null,
+      )}
+      <Tap
+        label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+        onPress={() => selectBuyer(navigation, p, p.id)}
+        style={[sale.block, { backgroundColor: paper }]}
+      >
         <T b center>
-          Выбрать клиента
+          {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
         </T>
       </Tap>
       <Small color={dim} style={sale.gap}>
@@ -274,7 +354,7 @@ export function ClientCard({ navigation, route }) {
                 </T>
                 <Small color={s.late ? gold : dim}>
                   {d.returned
-                    ? "Возврат"
+                    ? d.returned.title || "Возврат"
                     : s.late
                       ? "Просрочено"
                       : s.rest

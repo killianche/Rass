@@ -122,3 +122,43 @@ test("Взносы, частичное погашение, перенос на �
   assert.throws(() => s.record(db, 124, { ...e, key: "more" }));
   assert.throws(() => s.returnSale(db, 124, "повтор"));
 });
+
+test("Цена только для этой рассрочки • скидка, повышение, повтор и валидация", () => {
+  const db = initial();
+  const input = {
+    ...order,
+    clientId: 1,
+    item: 4,
+    variant: 0,
+    qty: 2,
+    price: 27000,
+    deposit: 6000,
+    pct: 5,
+  };
+  const next = s.create(db, input);
+  const d = next.deals[0];
+  assert.equal(d.price, 27000);
+  assert.equal(d.total, 28050);
+  assert.equal(d.extra, 1050);
+  assert.deepEqual(d.parts, Array(6).fill(3675));
+  assert.equal(next.items.find((x) => x.id === 4).variants[0][1], 15000);
+  assert.equal(s.create(next, input), next);
+  assert.throws(() => s.create(next, { ...input, price: 31000 }), /изменился/);
+  const higher = s.create(next, { ...input, key: "more", price: 31000 });
+  assert.equal(higher.deals[0].total, 32250);
+  assert.equal(
+    s.create(higher, { ...input, key: "regular", price: undefined }).deals[0]
+      .price,
+    30000,
+  );
+  for (const price of [0, -10, 1e9 + 1, 6000, 27000.5, NaN, "27000"])
+    assert.throws(() => s.create(db, { ...input, price }));
+  assert.throws(
+    () =>
+      s.create(db, {
+        ...input,
+        rows: s.schedule(s.quote(30000, 6000, 6, 5), "2027-01-15", "month"),
+      }),
+    /Сумма платежей/,
+  );
+});

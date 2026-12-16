@@ -1,0 +1,567 @@
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import {
+  randomInt,
+  randomBytes,
+  createHash,
+  scrypt,
+  timingSafeEqual,
+} from "node:crypto";
+import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
+import { execute } from "./validate.mjs";
+import { validPhone, addShop, editShop } from "../mobile/src/shops.mjs";
+import { allowed, project } from "./access.mjs";
+import { summary, phoneKey, setBusinessDay } from "../mobile/src/store.mjs";
+
+const digest = (x) => createHash("sha256").update(x).digest("hex");
+const secret = () => randomBytes(32).toString("hex");
+const derive = promisify(scrypt);
+const kdf = (password, salt) =>
+  derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 ** 2 });
+const moscow = () => new Date(Date.now() + 10800000).toISOString().slice(0, 10);
+const invalid = "Проверьте номер и пароль или код восстановления.";
+const expired = "Сессия истекла. Войдите заново.";
+function requireThat(
+  ok,
+  status = 422,
+  message = "Проверьте введённые данные.",
+) {
+  if (!ok) throw Object.assign(Error(message), { status });
+}
+async function body(req) {
+  requireThat(
+    req.headers["content-type"]?.split(";")[0] === "application/json",
+    415,
+  );
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    requireThat(size <= 7300000, 413, "Файл слишком большой.");
+    chunks.push(chunk);
+  }
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks).toString());
+  } catch {
+    requireThat(false, 400);
+  }
+  requireThat(data && typeof data === "object" && !Array.isArray(data));
+  return data;
+}
+async function sendSMS(phone, code) {
+  const response = await fetch("https://sms.ru/sms/send", {
+    method: "POST",
+    redirect: "error",
+    body: new URLSearchParams({
+      api_id: process.env.RASS_SMS_API_ID,
+      to: phone,
+      msg: "Rass. Код входа " + code + ". Никому его не сообщайте.",
+      json: "1",
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json();
+  if (
+    !response.ok ||
+    data.status !== "OK" ||
+    data.sms?.[phone]?.status !== "OK"
+  )
+    throw Error("SMS");
+}
+export function makeServer({ path, today = moscow, sendCode }) {
+  const codes = new Map();
+  async function challenge(phone, account, input) {
+    const now = Date.now(),
+      entry = codes.get(phone);
+    if (input) {
+      requireThat(
+        entry &&
+          entry.salt === account.salt &&
+          entry.until > now &&
+          entry.tries < 5,
+        401,
+        "Код недействителен. Запросите новый.",
+      );
+      entry.tries++;
+      requireThat(
+        typeof input === "string" && digest(input) === entry.hash,
+        401,
+        "Неверный код.",
+      );
+      codes.delete(phone);
+      return;
+    }
+    requireThat(
+      !entry || now - entry.sent >= 60000,
+      429,
+      "Запросите код через минуту.",
+    );
+    for (const [k, c] of codes) if (c.until < now) codes.delete(k);
+    const code = String(randomInt(1000000)).padStart(6, "0");
+    codes.set(phone, {
+      sent: now,
+      until: now + 300000,
+      tries: 0,
+      salt: account.salt,
+      hash: digest(code),
+    });
+    try {
+      await sendCode(phone, code);
+    } catch {
+      requireThat(false, 503, "Не удалось отправить код. Попробуйте позже.");
+    }
+    return { smsRequired: true };
+  }
+  const sql = new DatabaseSync(path);
+  sql.exec(`PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;PRAGMA busy_timeout=3000;
+ CREATE TABLE IF NOT EXISTS shops(id INTEGER PRIMARY KEY, phone TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, verifier BLOB NOT NULL, recovery TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,shop INTEGER NOT NULL REFERENCES shops(id), expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS staff_access(shop INTEGER NOT NULL REFERENCES shops(id),member INTEGER NOT NULL,phone TEXT UNIQUE NOT NULL,invitation TEXT,expires INTEGER,salt TEXT,verifier BLOB,PRIMARY KEY(shop,member));
+ CREATE TABLE IF NOT EXISTS staff_sessions(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,member INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS requests(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(shop,id));
+ CREATE TABLE IF NOT EXISTS images(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(shop,id));`);
+  const get = (q, ...args) => sql.prepare(q).get(...args);
+  const run = (q, ...args) => sql.prepare(q).run(...args);
+  function transaction(f) {
+    sql.exec("BEGIN IMMEDIATE");
+    try {
+      const result = f();
+      sql.exec("COMMIT");
+      return result;
+    } catch (e) {
+      sql.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  function snapshot(id) {
+    const row = get("SELECT state,version FROM shops WHERE id=?", id);
+    return {
+      shopId: id,
+      db: JSON.parse(row.state),
+      version: row.version,
+      day: today(),
+    };
+  }
+  function session(hash) {
+    const row = get(
+      "SELECT shop FROM sessions WHERE hash=? AND expires>?",
+      hash,
+      Date.now(),
+    );
+    requireThat(row, 401, expired);
+    return row.shop;
+  }
+  const memberFor = (hash) =>
+    get("SELECT member FROM staff_sessions WHERE hash=?", hash)?.member;
+  function resolve(state, id) {
+    if (id === undefined) return;
+    const member = state.db.staff?.find((m) => m.id === id && !m.closed);
+    requireThat(member, 401, expired);
+    return member;
+  }
+  function updateAccess(shop, next, data) {
+    const member = data.id ?? next.staff.at(-1).id;
+    const m = next.staff.find((m) => m.id === member);
+    const phone = phoneKey(m.phone);
+    run(
+      "DELETE FROM sessions WHERE shop=? AND hash IN (SELECT hash FROM staff_sessions WHERE member=?)",
+      shop,
+      member,
+    );
+    const old = get(
+      "SELECT salt FROM staff_access WHERE shop=? AND member=?",
+      shop,
+      member,
+    );
+    if (!old)
+      requireThat(
+        !get("SELECT 1 FROM staff_access WHERE phone=?", phone),
+        422,
+        "Номер уже используется сотрудником.",
+      );
+    if (old?.salt) return;
+    const invitation = m.closed ? undefined : randomBytes(12).toString("hex");
+    run(
+      "INSERT INTO staff_access(shop,member,phone,invitation,expires) VALUES(?,?,?,?,?) ON CONFLICT(shop,member) DO UPDATE SET invitation=excluded.invitation,expires=excluded.expires",
+      shop,
+      member,
+      phone,
+      invitation ? digest(invitation) : null,
+      Date.now() + 86400000,
+    );
+    return invitation;
+  }
+  function issue(id, recovery, member) {
+    const token = secret();
+    run("DELETE FROM sessions WHERE expires<=?", Date.now());
+    run(
+      "INSERT INTO sessions VALUES(?,?,?)",
+      digest(token),
+      id,
+      Date.now() + 30 * 86400000,
+    );
+    if (member)
+      run("INSERT INTO staff_sessions VALUES(?,?)", digest(token), member.id);
+    return { ...project(snapshot(id), member), token, recovery };
+  }
+  const attempts = new Map();
+  let hashing = 0;
+  async function access(route, data, hash, ip) {
+    const now = Date.now();
+    for (const [key, bucket] of attempts)
+      if (bucket.until < now) attempts.delete(key);
+    const bucket = attempts.get(ip) ?? { until: now + 60000, count: 0 };
+    attempts.set(ip, bucket);
+    requireThat(
+      ++bucket.count <= 30 && hashing < 4,
+      429,
+      "Слишком много попыток. Повторите через минуту.",
+    );
+    requireThat(typeof data.phone === "string" && validPhone(data.phone));
+    const phone = phoneKey(data.phone);
+    const password = data.password;
+    requireThat(
+      typeof password === "string" &&
+        password.length >= 12 &&
+        password.length <= 128,
+      422,
+      "Введите пароль длиной от 12 до 128 символов.",
+    );
+    if (route === "employee") {
+      const lookup = () =>
+        get("SELECT * FROM staff_access WHERE phone=?", phone);
+      const initial = lookup();
+      const salt = initial?.salt ?? secret();
+      hashing++;
+      let verifier;
+      try {
+        verifier = await kdf(password, salt);
+      } finally {
+        hashing--;
+      }
+      return transaction(() => {
+        const row = lookup();
+        requireThat(row && initial && row.salt === initial.salt, 401, invalid);
+        const member = snapshot(row.shop).db.staff.find(
+          (m) => m.id === row.member,
+        );
+        requireThat(member && !member.closed, 401, invalid);
+        if (row.salt)
+          requireThat(
+            !data.invite && timingSafeEqual(row.verifier, verifier),
+            401,
+            invalid,
+          );
+        else {
+          requireThat(
+            row.invitation &&
+              row.expires > Date.now() &&
+              typeof data.invite === "string" &&
+              digest(data.invite.trim()) === row.invitation,
+            401,
+            "Проверьте номер и код приглашения.",
+          );
+          run(
+            "UPDATE staff_access SET salt=?,verifier=?,invitation=NULL,expires=NULL WHERE phone=?",
+            salt,
+            verifier,
+            phone,
+          );
+        }
+        return issue(row.shop, undefined, member);
+      });
+    }
+    const account =
+      route === "phone"
+        ? get("SELECT * FROM shops WHERE id=?", session(hash))
+        : get("SELECT * FROM shops WHERE phone=?", phone);
+    const fresh = route === "register" || route === "recover";
+    const salt = fresh ? secret() : (account?.salt ?? secret());
+    let verifier;
+    hashing++;
+    try {
+      verifier = await kdf(password, salt);
+    } finally {
+      hashing--;
+    }
+    if (route === "login" && sendCode) {
+      requireThat(
+        account && timingSafeEqual(verifier, account.verifier),
+        401,
+        invalid,
+      );
+      const reply = await challenge(phone, account, data.smsCode);
+      if (reply) return reply;
+    }
+    return transaction(() => {
+      if (route === "register") {
+        requireThat(
+          !get("SELECT id FROM shops WHERE phone=?", phone),
+          409,
+          "Номер уже используется.",
+        );
+        requireThat(
+          [data.name, data.owner].every(
+            (x) => typeof x === "string" && x.trim() && x.length <= 150,
+          ),
+        );
+        const db = addShop(
+          { shops: [] },
+          { login: phone, name: data.name, owner: data.owner },
+        ).shops[0];
+        const recovery = secret();
+        const id = run(
+          "INSERT INTO shops(phone,salt,verifier,recovery,state) VALUES(?,?,?,?,?)",
+          phone,
+          salt,
+          verifier,
+          digest(recovery),
+          JSON.stringify(db),
+        ).lastInsertRowid;
+        return issue(id, recovery);
+      }
+      requireThat(
+        account &&
+          get(
+            "SELECT id FROM shops WHERE id=? AND phone=? AND salt=?",
+            account.id,
+            account.phone,
+            account.salt,
+          ),
+        401,
+        invalid,
+      );
+      if (route === "recover") {
+        requireThat(
+          typeof data.recovery === "string" &&
+            timingSafeEqual(
+              Buffer.from(digest(data.recovery)),
+              Buffer.from(account.recovery),
+            ),
+          401,
+          invalid,
+        );
+        const recovery = secret();
+        run(
+          "UPDATE shops SET salt=?,verifier=?,recovery=? WHERE id=?",
+          salt,
+          verifier,
+          digest(recovery),
+          account.id,
+        );
+        run("DELETE FROM sessions WHERE shop=?", account.id);
+        return issue(account.id, recovery);
+      }
+      requireThat(timingSafeEqual(verifier, account.verifier), 401, invalid);
+      if (route === "login") return issue(account.id);
+      const id = session(hash);
+      requireThat(
+        !get("SELECT id FROM shops WHERE phone=?", phone),
+        409,
+        "Номер уже используется.",
+      );
+      requireThat(
+        !get("SELECT 1 FROM staff_access WHERE shop=? AND phone=?", id, phone),
+        409,
+        "Номер занят сотрудником.",
+      );
+      const updated = editShop(snapshot(id).db, { login: phone });
+      run(
+        "UPDATE shops SET phone=?,state=?,version=version+1 WHERE id=?",
+        phone,
+        JSON.stringify(updated),
+        id,
+      );
+      run("DELETE FROM sessions WHERE shop=? AND hash<>?", id, hash);
+      return snapshot(id);
+    });
+  }
+  function command(shop, c, memberId) {
+    requireThat(
+      typeof c.id === "string" &&
+        /^[a-f0-9-]{36}$/.test(c.id) &&
+        Number.isSafeInteger(c.version),
+    );
+    const fingerprint = digest(JSON.stringify(memberId ? [memberId, c] : c));
+    return transaction(() => {
+      const old = get(
+        "SELECT hash FROM requests WHERE shop=? AND id=?",
+        shop,
+        c.id,
+      );
+      const state = snapshot(shop);
+      const member = resolve(state, memberId);
+      if (member)
+        requireThat(allowed(state.db, member, c), 403, "Недостаточно прав.");
+      if (old) {
+        requireThat(
+          old.hash === fingerprint,
+          409,
+          "Запрос с этим номером уже выполнен с другими параметрами.",
+        );
+        return project(state, member);
+      }
+      requireThat(
+        state.version === c.version && c.day === state.day,
+        409,
+        "Данные магазина изменились. Обновите их и проверьте условия.",
+      );
+      setBusinessDay(state.day);
+      let next;
+      try {
+        next = execute({ ...state.db, actingAs: member?.name }, c, {
+          exists: (id) =>
+            (!member ||
+              project(state, member).db.items.some(
+                (i) => i.photo === "media:" + id,
+              )) &&
+            get("SELECT id FROM images WHERE shop=? AND id=?", shop, id),
+          put: (id, mime, bytes) =>
+            run(
+              "INSERT OR IGNORE INTO images VALUES(?,?,?,?)",
+              shop,
+              id,
+              mime,
+              bytes,
+            ),
+        });
+      } catch (e) {
+        requireThat(
+          false,
+          422,
+          e.constructor === Error && !e.code
+            ? e.message
+            : "Проверьте параметры операции.",
+        );
+      }
+      delete next.actingAs;
+      const invitation =
+        c.type === "staff" ? updateAccess(shop, next, c.data) : undefined;
+      run(
+        "UPDATE shops SET state=?,version=version+1 WHERE id=?",
+        JSON.stringify(next),
+        shop,
+      );
+      run("INSERT INTO requests VALUES(?,?,?)", shop, c.id, fingerprint);
+      return { ...project(snapshot(shop), member), invitation };
+    });
+  }
+  const server = createServer(
+    { requestTimeout: 30000, headersTimeout: 12000 },
+    async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      function send(value, status = 200) {
+        res.writeHead(status, {
+          "Content-Type": "application/json; charset=utf-8",
+        });
+        res.end(JSON.stringify(value));
+      }
+      try {
+        requireThat(req.url.startsWith("/v1/"), 404);
+        const route = req.url.slice(4),
+          post = req.method === "POST";
+        requireThat(post || req.method === "GET", 405);
+        if (!post && route === "health")
+          return send({ ok: get("SELECT 1 AS healthy").healthy === 1 });
+        const hash = digest(
+          /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization)?.[1] ?? "",
+        );
+        const auth =
+          post &&
+          ["employee", "login", "recover", "register", "phone"].includes(route);
+        if (!auth || route === "phone") session(hash);
+        const data = post ? await body(req) : null;
+        if (route === "phone")
+          requireThat(!memberFor(hash), 403, "Только для администратора.");
+        if (auth)
+          return send(
+            await access(
+              route,
+              data,
+              hash,
+              req.headers["x-real-ip"] || req.socket.remoteAddress,
+            ),
+          );
+        const shop = session(hash);
+        if (!post && route === "session") return send({ ok: true });
+        const memberId = memberFor(hash);
+        function visible() {
+          const state = snapshot(shop);
+          return project(state, resolve(state, memberId));
+        }
+        if (!post && route === "state") return send(visible());
+        if (!post && /^lookup\/\d{1,12}$/.test(route)) {
+          const state = snapshot(shop);
+          const member = resolve(state, memberId);
+          requireThat(
+            !member || member.rights.includes("payments"),
+            403,
+            "Нет доступа.",
+          );
+          const deal = state.db.deals.find(
+            (d) => d.id === Number(route.slice(7)),
+          );
+          requireThat(deal, 404, "Рассрочка не найдена.");
+          setBusinessDay(state.day);
+          const { id, name, client } = deal;
+          return send({ id, name, client, rest: summary(deal).rest });
+        }
+        if (post && route === "logout") {
+          run("DELETE FROM sessions WHERE hash=?", hash);
+          return send({ ok: true });
+        }
+        if (post && route === "commands")
+          return send(command(shop, data, memberId));
+        if (!post && /^status\/[a-f0-9-]{36}$/.test(route)) {
+          const applied = !!get(
+            "SELECT id FROM requests WHERE shop=? AND id=?",
+            shop,
+            route.slice(7),
+          );
+          return send({ ...visible(), applied });
+        }
+        if (!post && /^images\/[a-f0-9]{64}$/.test(route)) {
+          if (memberId)
+            requireThat(
+              visible().db.items.some(
+                (i) => i.photo === "media:" + route.slice(7),
+              ),
+              403,
+              "Нет доступа.",
+            );
+          const image = get(
+            "SELECT mime,bytes FROM images WHERE shop=? AND id=?",
+            shop,
+            route.slice(7),
+          );
+          requireThat(image, 404);
+          res.writeHead(200, { "Content-Type": image.mime });
+          return res.end(image.bytes);
+        }
+        requireThat(false, 404, "Страница не найдена.");
+      } catch (e) {
+        send(
+          { error: e.status ? e.message : "Не удалось обработать запрос." },
+          e.status || 500,
+        );
+      }
+    },
+  );
+  server.on("close", () => sql.close());
+  return server;
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  process.umask(0o077);
+  const server = makeServer({
+    sendCode: process.env.RASS_SMS_API_ID ? sendSMS : undefined,
+    path: process.env.RASS_DATABASE || "rass.sqlite",
+  });
+  server.listen(Number(process.env.PORT || 47821), "127.0.0.1");
+  process.on("SIGTERM", () => server.close());
+}

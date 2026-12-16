@@ -1,163 +1,303 @@
+import { getStaff } from "./team.mjs";
+import { weekday } from "./store.mjs";
 import { workdayDemo as initial } from "./workday.mjs";
-import React from "react";
-import { View, Alert } from "react-native";
+import React, { useState } from "react";
+import { View, Alert, useWindowDimensions } from "react-native";
 import {
+  Store as StoreIcon,
   UsersRound,
-  ListChecks,
-  CalendarDays,
   BookOpen,
   Box,
   SlidersHorizontal,
   UserRound,
-  Settings,
+  Banknote,
   ChevronRight,
+  X,
+  Search,
 } from "lucide-react-native";
 import {
   T,
   Small,
   Row,
-  soft,
   Bar,
   Heading,
   Page,
   Link,
   Tap,
   Pair,
+  Field,
+  Tabs,
   useStore,
   styles,
   flex,
   rust,
   ink,
   sub,
+  soft,
+  white,
+  gold,
 } from "./ui";
 import { Tools } from "./WorkdayScreens";
-import { tasks } from "./workday.mjs";
-import { date, rates, day } from "./store.mjs";
+import { MenuRow } from "./Controls";
+import { date, day, money, summary } from "./store.mjs";
+import { shopInfo, lookup, defaultPlan, templates } from "./shops.mjs";
 const links = [
-  ["Клиенты", UsersRound],
-  ["Задачи", ListChecks],
-  ["Календарь платежей", CalendarDays],
-  ["Журнал поступлений", BookOpen],
-  ["Товары", Box],
-  ["Условия рассрочки", SlidersHorizontal],
-  ["Сотрудники", UserRound],
-  ["Настройки", Settings],
+  "Клиенты",
+  "Задачи",
+  "Календарь платежей",
+  "Поступления",
+  "Каталог",
+  "Условия рассрочки",
+  "Сотрудники",
+  "Настройки",
 ];
-export function More({ navigation }) {
+const tiles = [
+  ["Клиенты", UsersRound, "Clients", { more: true }],
+  ["Каталог", Box, "Catalog"],
+  ["Журнал операций", BookOpen, "Journal"],
+  ["Поступления", Banknote, "Ledger", { more: true }],
+];
+function Results({ query, clear, navigation }) {
   const { db } = useStore(),
-    count = tasks(db).count;
+    [idx, set] = useState(0);
+  const { clients, items, deals } = lookup(db, query);
   const groups = [
     [
-      "РАБОЧИЙ ДЕНЬ",
-      [
-        ["Задачи", "Звонки и обещания", ListChecks, "Tasks", { back: "Ещё" }],
-        [
-          "Календарь",
-          "План и поступления",
-          CalendarDays,
-          "Calendar",
-          { back: "Ещё" },
-        ],
-        [
-          "Клиенты",
-          "Контакты и покупки",
-          UsersRound,
-          "Clients",
-          { more: true },
-        ],
-        ["Поступления", "Записи за период", BookOpen, "Ledger", { more: true }],
-      ],
+      "Клиенты",
+      clients,
+      (c) => (
+        <MenuRow
+          key={c.id}
+          title={c.name}
+          detail={c.phone}
+          icon={UserRound}
+          onPress={() =>
+            navigation.push("ClientCard", { id: c.id, search: true })
+          }
+        />
+      ),
     ],
     [
-      "ПРОДАЖИ",
-      [
-        [
-          "Новая рассрочка",
-          "Выбрать покупателя",
-          Box,
-          "Clients",
-          { pick: true },
-        ],
-        ["Каталог", "Товары и услуги", Box, "Catalog"],
-      ],
+      "Товары",
+      items,
+      (x) => (
+        <MenuRow
+          key={x.id}
+          title={x.name}
+          detail={x.service ? "Услуга" : "Товар"}
+          icon={Box}
+          amount={money(Math.min(...x.variants.map((v) => v[1])))}
+          onPress={() => navigation.push("Item", { id: x.id, search: true })}
+        />
+      ),
     ],
     [
-      "МАГАЗИН",
-      [5, 6, 7].map((i) => [links[i][0], null, links[i][1], "Section", { i }]),
+      "Договоры",
+      deals,
+      (d) => (
+        <MenuRow
+          key={d.id}
+          title={d.client}
+          detail={d.name + " · № " + d.id}
+          icon={BookOpen}
+          amount={money(summary(d).rest)}
+          onPress={() => navigation.push("Deal", { id: d.id, search: true })}
+        />
+      ),
     ],
   ];
+  const visible = groups.filter(
+    (g, i) => g[1].length && (!idx || idx === i + 1),
+  );
+  return (
+    <>
+      <Tabs
+        labels={["Все", "Клиенты", "Товары", "Договоры"]}
+        index={idx}
+        set={set}
+      />
+      {visible.map(([title, list, render]) => (
+        <View key={title}>
+          <Small style={{ marginTop: 20 }}>
+            {title.toUpperCase()}
+            {title === "Договоры" ? " · ОСТАТОК" : ""} · {list.length}
+          </Small>
+          {(idx ? list : list.slice(0, 3)).map(render)}
+        </View>
+      ))}
+      {!visible.length && (
+        <View style={{ marginTop: 85, alignItems: "center" }}>
+          <Search size={28} color={sub} />
+          <Heading size={25}>Ничего не найдено</Heading>
+          <Small>Проверьте написание или последние цифры номера.</Small>
+          <Link onPress={clear}>Очистить поиск</Link>
+        </View>
+      )}
+    </>
+  );
+}
+export function More({ navigation }) {
+  const { db, remote } = useStore(),
+    store = shopInfo(db),
+    [q, set] = useState(""),
+    { width, fontScale } = useWindowDimensions();
   return (
     <Page>
       <Bar>
-        <Small>{date(day)} · Вт</Small>
+        <Small>
+          {date(day)} · {weekday()}
+        </Small>
       </Bar>
       <Row>
         <Heading size={40}>Ещё</Heading>
         <Tools navigation={navigation} />
       </Row>
-      {groups.map(([title, rows]) => (
-        <View key={title}>
-          <Small style={{ marginTop: 20, marginBottom: 6 }}>{title}</Small>
-          {rows.map(([label, subtitle, Icon, target, params]) => (
-            <Tap
-              key={label}
-              style={[styles.line, { paddingVertical: 13 }]}
-              onPress={() => navigation.push(target, params)}
-            >
-              <Row>
-                <View
-                  style={[
-                    styles.center,
-                    styles.circle,
-                    { backgroundColor: soft },
-                  ]}
-                >
-                  <Icon size={21} color={ink} />
-                </View>
-                <View style={flex}>
-                  <T b>{label}</T>
-                  {!!subtitle && <Small>{subtitle}</Small>}
-                </View>
-                {target === "Tasks" && count > 0 && (
-                  <T b color={rust}>
-                    {count}
-                  </T>
-                )}
-                <ChevronRight size={17} color={sub} />
-              </Row>
-            </Tap>
-          ))}
-        </View>
-      ))}
-      <Small style={{ marginVertical: 20 }}>
-        Демо магазина · Данные хранятся на этом устройстве.
-      </Small>
+      <Row
+        style={{
+          backgroundColor: soft,
+          borderRadius: 14,
+          paddingHorizontal: 13,
+          marginBottom: 12,
+        }}
+      >
+        <Search size={20} color={sub} />
+        <Field
+          style={[flex, { paddingHorizontal: 0 }]}
+          label="Имя, телефон, товар, №"
+          placeholder="Имя, телефон, товар, №"
+          value={q}
+          set={set}
+        />
+        {!!q && (
+          <Tap
+            label="Очистить поиск"
+            style={[styles.center, { width: 48 }]}
+            onPress={() => set("")}
+          >
+            <X size={18} color={sub} />
+          </Tap>
+        )}
+      </Row>
+      {q.trim() ? (
+        <Results query={q} clear={() => set("")} navigation={navigation} />
+      ) : (
+        <>
+          <Tap
+            style={{ backgroundColor: ink, borderRadius: 20, padding: 16 }}
+            onPress={() => navigation.push("Shop")}
+          >
+            <Row>
+              <View
+                style={[
+                  styles.center,
+                  {
+                    width: 50,
+                    height: 50,
+                    borderRadius: 16,
+                    backgroundColor: gold,
+                  },
+                ]}
+              >
+                <StoreIcon color={ink} size={26} />
+              </View>
+              <View style={[flex, { gap: 4 }]}>
+                <Small color={gold}>Мой магазин</Small>
+                <T color={white} title size={23}>
+                  {store.name}
+                </T>
+                <Small color={gold}>{store.phone}</Small>
+              </View>
+              <ChevronRight size={18} color={white} />
+            </Row>
+          </Tap>
+          <Row style={{ flexWrap: "wrap", marginVertical: 12 }}>
+            {tiles.map(([name, Icon, target, params]) => (
+              <Tap
+                key={name}
+                style={{
+                  width: width / fontScale < 330 ? "100%" : "47%",
+                  flexGrow: 1,
+                  gap: 9,
+                  padding: 14,
+                  backgroundColor: soft,
+                  borderRadius: 16,
+                }}
+                onPress={() => navigation.push(target, params)}
+              >
+                <Icon size={22} color={rust} />
+                <T b size={16}>
+                  {name}
+                </T>
+              </Tap>
+            ))}
+          </Row>
+          <MenuRow
+            title="Условия рассрочки"
+            detail={defaultPlan(db).name + " · по умолчанию"}
+            icon={SlidersHorizontal}
+            onPress={() => navigation.push("Plans")}
+          />
+          <MenuRow
+            title="Сотрудники"
+            detail={
+              "С доступом · " + getStaff(db).filter((x) => !x.closed).length
+            }
+            icon={UsersRound}
+            onPress={() => navigation.push("Team")}
+          />
+          <MenuRow
+            title="Мой аккаунт"
+            detail={store.owner}
+            icon={UserRound}
+            onPress={() => navigation.push("Account")}
+          />
+          {remote ? (
+            <Small center>Данные магазина хранятся на сервере.</Small>
+          ) : (
+            <>
+              <Link onPress={() => navigation.push("Examples")}>
+                Состояния экрана · демо
+              </Link>
+              <Small center>Данные хранятся на этом устройстве.</Small>
+            </>
+          )}
+        </>
+      )}
     </Page>
   );
 }
 export function Section({ navigation, route }) {
-  const { commit } = useStore(),
+  const { db, commit, remote } = useStore(),
     i = route.params.i;
   return (
     <Page>
       <Bar back="Ещё" />
-      <Heading>{links[i][0]}</Heading>
+      <Heading>{links[i]}</Heading>
       {i === 5 &&
-        Object.entries(rates).map(([title, terms]) => (
-          <View key={title}>
-            <Heading size={24}>{title}</Heading>
-            {Object.entries(terms).map(([n, v]) => (
-              <Pair line key={n} label={n + " мес."} value={v + "%"} />
-            ))}
-          </View>
+        templates(db).map((plan) => (
+          <Pair
+            key={plan.id}
+            line
+            label={plan.name}
+            value={plan.months + " мес. · " + plan.pct + "%"}
+          />
         ))}
       {i === 6 && (
+        <MenuRow
+          title="Сотрудники"
+          detail={
+            "С доступом · " + getStaff(db).filter((m) => !m.closed).length
+          }
+          onPress={() => navigation.push("Team")}
+        />
+      )}
+      {i === 7 && remote && (
         <>
-          <Pair label="Текущая роль" value="Владелец" />
-          <Small>В демоверсии нет других сотрудников.</Small>
+          <Pair label="Хранилище" value="Сервер" />
+          <Small>Для обновления потяните список рассрочек вниз.</Small>
         </>
       )}
-      {i === 7 && (
+      {i === 7 && !remote && (
         <>
           <T>Демонстрация · {date(day, true)}</T>
           <T style={{ marginVertical: 16 }}>
@@ -174,7 +314,15 @@ export function Section({ navigation, route }) {
                   {
                     text: "Сбросить",
                     style: "destructive",
-                    onPress: () => commit(initial),
+                    onPress: () =>
+                      commit((old) => ({
+                        ...old,
+                        ...(old.shop && !old.demo
+                          ? { items: [], deals: [], clients: [] }
+                          : initial()),
+                        operations: [],
+                        staff: undefined,
+                      })),
                   },
                 ],
               )

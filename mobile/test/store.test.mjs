@@ -17,7 +17,7 @@ test("Открытые и просрочки. Договор 124", () => {
     d = db.deals[0],
     s = summary(d);
   assert.equal(findDeals(db, "open").length, 18);
-  assert.equal(findDeals(db, "late").length, 2);
+  assert.equal(findDeals(db, "late").length, 3);
   assert.deepEqual(
     [s.paid, s.rest, s.late, s.next.date],
     [30000, 15000, 5000, "2026-12-10"],

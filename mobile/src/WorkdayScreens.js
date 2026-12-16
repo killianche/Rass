@@ -1,3 +1,5 @@
+import { weekday } from "./store.mjs";
+import { submitCommand } from "./commands.mjs";
 import React, { useMemo, useState } from "react";
 import {
   View,
@@ -54,16 +56,12 @@ import {
   kinds,
   tasks,
   taskFor,
-  conversation,
-  finish,
-  tomorrow,
 } from "./workday.mjs";
 
-const periods = ["Сегодня", "7 дней", "С 1 декабря"];
 const dayTitle = (d) =>
   d === day
     ? "Сегодня"
-    : d === tomorrow
+    : d === shift(day, 1)
       ? "Завтра"
       : d === shift(day, -1)
         ? "Вчера"
@@ -95,6 +93,10 @@ const S = StyleSheet.create({
 export function Tools({ navigation, calendar = true, list = true }) {
   const { db } = useStore(),
     count = tasks(db).count;
+  const back = () =>
+    ({ More: "Ещё", Calculate: "Калькулятор" })[
+      navigation.getState().routes.at(-1)?.name
+    ] ?? "Отчёты";
   return (
     <Row>
       {calendar && (
@@ -103,11 +105,7 @@ export function Tools({ navigation, calendar = true, list = true }) {
           label="Календарь"
           onPress={() =>
             navigation.push("Calendar", {
-              back: !list
-                ? "Задачи"
-                : navigation.getState().routes.at(-1)?.name === "More"
-                  ? "Ещё"
-                  : "Отчёты",
+              back: !list ? "Задачи" : back(),
             })
           }
         >
@@ -121,11 +119,7 @@ export function Tools({ navigation, calendar = true, list = true }) {
           accessibilityValue={{ text: String(count) }}
           onPress={() =>
             navigation.push("Tasks", {
-              back: !calendar
-                ? "Календарь"
-                : navigation.getState().routes.at(-1)?.name === "More"
-                  ? "Ещё"
-                  : "Отчёты",
+              back: !calendar ? "Календарь" : back(),
             })
           }
         >
@@ -143,6 +137,7 @@ export function Tools({ navigation, calendar = true, list = true }) {
   );
 }
 function Period({ period, set }) {
+  const periods = ["Сегодня", "7 дней", "С " + date(day.slice(0, 8) + "01")];
   return (
     <Choices
       labels={periods}
@@ -295,7 +290,9 @@ export function Reports({ navigation }) {
   return (
     <Page>
       <Bar>
-        <Small>{date(day)} · Вт</Small>
+        <Small>
+          {date(day)} · {weekday()}
+        </Small>
       </Bar>
       <Row>
         <Heading size={40} style={flex}>
@@ -958,8 +955,9 @@ export function TaskDetail({ navigation, route }) {
       {t && !t.done && (
         <Link
           onPress={() => {
-            commit((old) => finish(old, d.id));
-            navigation.goBack();
+            submitCommand(commit, "finish", { id: d.id }, () =>
+              navigation.goBack(),
+            );
           }}
         >
           Завершить задачу
@@ -1026,7 +1024,7 @@ export function Conversation({ route, navigation }) {
     d = db.deals.find((x) => x.id === route.params.id);
   const [kind, select] = useState(summary(d).rest ? kinds[0] : kinds[4]),
     [amount, set] = useState(String(summary(d).due)),
-    [when, pick] = useState(tomorrow),
+    [when, pick] = useState(shift(day, 1)),
     [time, choose] = useState("11:00"),
     [note, type] = useState(""),
     [error, msg] = useState(""),
@@ -1034,25 +1032,32 @@ export function Conversation({ route, navigation }) {
   const only = kind === kinds[4];
   function save() {
     try {
-      commit((old) =>
-        conversation(old, d.id, {
-          key: token,
-          kind,
-          note,
-          date: when,
-          time,
-          amount: /^\d+$/.test(amount) ? Number(amount) : NaN,
-        }),
-      );
-      navigation.popTo(
-        route.params.fromTask ? "TaskDetail" : "Deal",
+      submitCommand(
+        commit,
+        "conversation",
         {
           id: d.id,
-          notice: only
-            ? "Заметка сохранена"
-            : "Напоминание · " + labelDate(when) + " в " + time,
+          input: {
+            key: token,
+            kind,
+            note,
+            date: when,
+            time,
+            amount: /^\d+$/.test(amount) ? Number(amount) : NaN,
+          },
         },
-        { merge: true },
+        () => {
+          navigation.popTo(
+            route.params.fromTask ? "TaskDetail" : "Deal",
+            {
+              id: d.id,
+              notice: only
+                ? "Заметка сохранена"
+                : "Напоминание · " + labelDate(when) + " в " + time,
+            },
+            { merge: true },
+          );
+        },
       );
     } catch (e) {
       msg(e.message);

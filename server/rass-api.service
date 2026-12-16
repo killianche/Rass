@@ -1,0 +1,25 @@
+[Unit]
+Description=Rass shop API
+After=local-fs.target
+
+[Service]
+Type=exec
+EnvironmentFile=-/etc/rass-api.env
+DynamicUser=yes
+StateDirectory=rass-api
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/rass-api
+UMask=0077
+BindReadOnlyPaths=/root/projects/Rass/.local/rass-runtime:/run/rass-source
+ExecStart=/usr/bin/node /run/rass-source/server/api.mjs
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

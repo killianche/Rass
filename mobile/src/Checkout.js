@@ -1,5 +1,7 @@
+import { submitCommand } from "./commands.mjs";
 import React, { useState, useRef } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
+import Slider from "@react-native-community/slider";
 import {
   T,
   Small,
@@ -15,147 +17,120 @@ import {
   ink,
   white,
   border,
+  rust,
 } from "./ui";
 import { sale, Problem, Step, Choices, PickDate } from "./SaleUI";
+import { defaultPlan, templates } from "./shops.mjs";
 import { ProductRow } from "./Catalog";
 import {
   day,
   date,
   money,
   quote,
-  rates,
   schedule,
   checkRows,
-  create,
   key,
   dayAfterMonths,
 } from "./store.mjs";
 
 const periods = ["По месяцам", "По неделям", "Вручную"];
-const tomorrow = new Date(Date.parse(day) + 86400000)
-  .toISOString()
-  .slice(0, 10);
-export function Checkout({ navigation, route }) {
-  const { db } = useStore(),
-    a = route.params,
-    x = db.items.find((i) => i.id === a.item);
-  const price = x.variants[a.variant][1] * a.qty;
-  const [deposit, setDeposit] = useState(
-      String(a.deposit ?? Math.round(price * 0.2)),
-    ),
-    [term, setTerm] = useState(String(a.months ?? 6)),
-    [percent, setPercent] = useState(String(a.pct ?? 15)),
-    [mode, change] = useState(periods[0]),
-    [first, setFirst] = useState(dayAfterMonths(day, 1)),
-    [custom, select] = useState(!!a.custom);
-  const termInput = useRef(null);
-  const plan = rates[Object.keys(rates)[a.plan ?? 0]];
-  const data = {
-    item: a.item,
-    clientId: a.clientId,
-    qty: a.qty,
-    variant: a.variant,
-    deposit: Number(deposit.replace(/\s/g, "")),
-    months: Number(term),
-    pct: Number(percent.replace(",", ".")),
-  };
-  let q, error;
-  try {
-    if (
-      !/^\d+$/.test(deposit.replace(/\s/g, "")) ||
-      !/^\d+$/.test(term) ||
-      !/^\d+([,.]\d{1,2})?$/.test(percent)
-    )
-      throw Error("Проверьте взнос, срок и наценку.");
-    q = quote(price, data.deposit, data.months, data.pct);
-  } catch (e) {
-    error = e.message;
-  }
-  function review() {
-    const rows = schedule(q, first, mode === periods[1] ? "week" : "month");
-    navigation.push("Review", { ...data, rows, manual: mode === periods[2] });
-  }
+const tomorrow = () =>
+  new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10);
+const modes = ["Шаблоны", "Гибкая настройка"];
+const monthlyStart = () => dayAfterMonths(day, 1);
+const weeklyStart = () =>
+  new Date(Date.parse(day) + 7 * 86400000).toISOString().slice(0, 10);
+
+export function PlanChoices({ plans, selected, choose }) {
   return (
-    <Page>
-      <Step n={3} />
-      <Heading>Условия</Heading>
-      <ProductRow item={x} qty={a.qty} variant={a.variant} />
+    <Row style={{ flexWrap: "wrap", gap: 8, marginVertical: 12 }}>
+      {plans.map((t) => (
+        <Tap
+          key={t.id}
+          accessibilityState={{ selected: t.id === selected }}
+          onPress={() => choose(t.id)}
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            borderWidth: 1,
+            borderRadius: 24,
+            paddingHorizontal: 13,
+            paddingVertical: 7,
+            borderColor: t.id === selected ? ink : border,
+            backgroundColor: t.id === selected ? ink : "transparent",
+          }}
+        >
+          <T center b size={15} color={t.id === selected ? white : ink}>
+            {t.name}
+          </T>
+        </Tap>
+      ))}
+    </Row>
+  );
+}
+function FlexibleTerms({ draft, update, price, deposit, catalogPrice }) {
+  const { db } = useStore();
+  const canPrice = !db.member || db.member.rights.includes("catalog");
+  const { mode, first } = draft;
+  return (
+    <>
+      <Small style={sale.label}>Цена за всё, ₽</Small>
+      <Field
+        editable={canPrice}
+        label="Цена за всё"
+        numeric
+        selectTextOnFocus
+        value={draft.price}
+        set={(v) => update({ price: v })}
+      />
+      <Small style={{ marginTop: 6 }}>
+        В каталоге · {money(catalogPrice)}.{" "}
+        {canPrice
+          ? "Цена изменится только для этой рассрочки."
+          : "Цена установлена магазином."}
+      </Small>
       <Small style={sale.label}>Полученный первый взнос, ₽</Small>
       <Field
         label="Первый взнос"
         numeric
         selectTextOnFocus
-        value={deposit}
-        set={setDeposit}
+        value={draft.deposit}
+        set={(v) => update({ deposit: v })}
       />
-      <Row style={{ marginTop: 12 }}>
-        <T b>Количество платежей</T>
-        <Link
-          onPress={() => {
-            select(true);
-            termInput.current?.focus();
-          }}
-        >
-          Свой срок
-        </Link>
-      </Row>
-      <Row style={{ flexWrap: "wrap" }}>
-        {Object.entries(plan).map(([n, p]) => {
-          const active = !custom && n === term && String(p) === percent;
-          return (
-            <Tap
-              key={n}
-              accessibilityState={{ selected: active }}
-              style={{
-                flexGrow: 1,
-                borderWidth: 1,
-                borderRadius: 13,
-                padding: 9,
-                backgroundColor: active ? ink : "transparent",
-                borderColor: active ? ink : border,
-              }}
-              onPress={() => {
-                select(false);
-                setTerm(n);
-                setPercent(String(p));
-              }}
-            >
-              <T b center color={active ? white : ink}>
-                {n}
-              </T>
-              <Small center color={active ? white : ink}>
-                {p}%
-              </Small>
-            </Tap>
-          );
-        })}
-      </Row>
+      {Number.isSafeInteger(price) && price > 1 && price <= 1e9 && (
+        <Slider
+          style={{ height: 48 }}
+          accessibilityLabel="Размер первого взноса"
+          minimumValue={0}
+          maximumValue={price - 1}
+          step={1}
+          value={Number.isFinite(deposit) ? Math.min(price - 1, deposit) : 0}
+          onValueChange={(value) =>
+            update({ deposit: String(Math.round(value)) })
+          }
+          minimumTrackTintColor={rust}
+          maximumTrackTintColor={border}
+        />
+      )}
       <Row adapt style={{ marginBottom: 16 }}>
-        <View style={{ flexGrow: 1 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1 }}>
           <Small style={sale.label}>Срок, платежей</Small>
           <Field
-            ref={termInput}
             label="Срок, платежей"
             numeric
-            value={term}
             selectTextOnFocus
-            set={(v) => {
-              select(true);
-              setTerm(v);
-            }}
+            value={draft.term}
+            set={(v) => update({ term: v })}
           />
         </View>
-        <View style={{ flexGrow: 1 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1 }}>
           <Small style={sale.label}>Наценка, %</Small>
           <Field
             label="Наценка, %"
             keyboardType="decimal-pad"
-            value={percent}
             selectTextOnFocus
-            set={(v) => {
-              select(true);
-              setPercent(v);
-            }}
+            value={draft.percent}
+            set={(v) => update({ percent: v })}
           />
         </View>
       </Row>
@@ -163,22 +138,18 @@ export function Checkout({ navigation, route }) {
         labels={periods}
         value={mode}
         set={(v) => {
-          if (v === mode) return;
-          change(v);
-          setFirst(
-            v === periods[1]
-              ? new Date(Date.parse(day) + 7 * 86400000)
-                  .toISOString()
-                  .slice(0, 10)
-              : dayAfterMonths(day, 1),
-          );
+          if (v !== mode)
+            update({
+              mode: v,
+              first: v === periods[1] ? weeklyStart() : monthlyStart(),
+            });
         }}
       />
       <Small style={sale.label}>Дата первого платежа</Small>
       <PickDate
         value={first}
-        min={tomorrow}
-        set={setFirst}
+        min={tomorrow()}
+        set={(v) => update({ first: v })}
         label="Дата первого платежа"
       />
       {mode === periods[2] && (
@@ -186,10 +157,141 @@ export function Checkout({ navigation, route }) {
           На следующем шаге укажите даты и суммы каждого взноса.
         </Small>
       )}
+    </>
+  );
+}
+
+function rubles(value) {
+  const digits = value.replace(/\s/g, "");
+  return /^\d+$/.test(digits) ? Number(digits) : NaN;
+}
+
+export function Checkout({ navigation, route }) {
+  const { db } = useStore(),
+    a = route.params,
+    x = db.items.find((i) => i.id === a.item);
+  const catalogPrice = x.variants[a.variant][1] * a.qty;
+  const plans = templates(db);
+  const fromCalc = a.months != null;
+  const inherited = plans.find((x) => x.id === a.plan);
+  const custom =
+    fromCalc &&
+    (a.custom ||
+      !inherited ||
+      inherited.months !== a.months ||
+      a.pct !== inherited.pct ||
+      a.deposit !== Math.round((catalogPrice * inherited.deposit) / 100));
+  const options = custom
+    ? [
+        { id: "calc", name: "Из калькулятора", months: a.months, pct: a.pct },
+        ...plans,
+      ]
+    : plans;
+  const [mode, setMode] = useState(modes[0]);
+  const flexible = mode === modes[1];
+  const [selected, select] = useState(
+    custom ? "calc" : (inherited?.id ?? defaultPlan(db).id),
+  );
+  const active = options.find((x) => x.id === selected) ?? defaultPlan(db);
+  const template = {
+    price: String(catalogPrice),
+    deposit: String(
+      active.id === "calc"
+        ? a.deposit
+        : Math.round((catalogPrice * active.deposit) / 100),
+    ),
+    term: String(active.months),
+    percent: String(active.pct),
+    mode: periods[0],
+    first: monthlyStart(),
+  };
+  // Keep manual edits while switching views. In template mode only the preset applies.
+  const [edits, setEdits] = useState({});
+  const draft = flexible ? { ...template, ...edits } : template;
+  const update = (patch) => setEdits((prev) => ({ ...prev, ...patch }));
+  function choose(n) {
+    if (n === selected) return;
+    select(n);
+    setEdits(({ term, percent, ...rest }) => rest);
+  }
+  const data = {
+    item: a.item,
+    clientId: a.clientId,
+    qty: a.qty,
+    variant: a.variant,
+    price: rubles(draft.price),
+    deposit: rubles(draft.deposit),
+    months: /^\d+$/.test(draft.term) ? Number(draft.term) : NaN,
+    pct: /^\d+([,.]\d{1,2})?$/.test(draft.percent)
+      ? Number(draft.percent.replace(",", "."))
+      : NaN,
+  };
+  let q, error;
+  try {
+    q = quote(data.price, data.deposit, data.months, data.pct);
+  } catch (e) {
+    error = e.message;
+  }
+  function review() {
+    if (!q) return;
+    const rows = schedule(
+      q,
+      draft.first,
+      draft.mode === periods[1] ? "week" : "month",
+    );
+    navigation.push("Review", {
+      ...data,
+      rows,
+      manual: draft.mode === periods[2],
+    });
+  }
+  return (
+    <Page>
+      <Step n={3} />
+      <Heading>Условия</Heading>
+      <ProductRow
+        item={x}
+        qty={a.qty}
+        variant={a.variant}
+        price={data.price > 0 && data.price <= 1e9 ? data.price : undefined}
+      />
+      <View style={{ marginTop: 16 }}>
+        <Choices labels={modes} value={mode} set={setMode} />
+      </View>
+      {flexible ? (
+        <FlexibleTerms
+          draft={draft}
+          update={update}
+          price={data.price}
+          deposit={data.deposit}
+          catalogPrice={catalogPrice}
+        />
+      ) : (
+        <>
+          <PlanChoices plans={options} selected={selected} choose={choose} />
+          <View>
+            <Pair label="Срок" value={active.months + " мес."} />
+            <Pair label="Наценка за весь срок" value={active.pct + "%"} />
+            <Pair label="Первый взнос" value={money(data.deposit)} />
+            <Pair label="Дата платежа" value={date(draft.first, true)} />
+          </View>
+        </>
+      )}
       <Problem message={error} />
       {q && (
-        <View style={sale.gap}>
-          <Pair label="Наценка на остаток" value={money(q.extra)} />
+        <View style={sale.block}>
+          <Pair
+            label={
+              draft.mode === periods[2] || q.parts[0] !== q.parts.at(-1)
+                ? "Первый платёж"
+                : draft.mode === periods[1]
+                  ? "Платёж в неделю"
+                  : "Платёж в месяц"
+            }
+            value={money(q.parts[0])}
+            b
+          />
+          <Pair label="Наценка на остаток" value={money(q.extra)} small />
           <Pair label="Цена по договору" value={money(q.total)} b />
         </View>
       )}
@@ -205,7 +307,7 @@ export function Review({ navigation, route }) {
     x = db.items.find((i) => i.id === a.item),
     buyer = db.clients.find((c) => c.id === a.clientId);
   const terms = quote(
-    x.variants[a.variant][1] * a.qty,
+    a.price ?? x.variants[a.variant][1] * a.qty,
     a.deposit,
     a.months,
     a.pct,
@@ -228,17 +330,27 @@ export function Review({ navigation, route }) {
       }));
       checkRows(terms, clean);
       token.current ??= key();
-      const next = commit((old) =>
-        create(old, { ...a, rows: clean, key: token.current }),
+      submitCommand(
+        commit,
+        "deal",
+        { ...a, rows: clean, key: token.current },
+        (next) => {
+          if (next.member) {
+            done.current = true;
+            navigation.popToTop();
+            Alert.alert("Рассрочка записана");
+            return;
+          }
+          const found = next.deals.find((d) => d.key === token.current);
+          done.current = true;
+          navigation.popToTop();
+          navigation.navigate("Рассрочки", {
+            screen: "Deal",
+            params: { id: found.id, notice: "Рассрочка записана" },
+            initial: false,
+          });
+        },
       );
-      const found = next.deals.find((d) => d.key === token.current);
-      done.current = true;
-      navigation.popToTop();
-      navigation.navigate("Рассрочки", {
-        screen: "Deal",
-        params: { id: found.id, notice: "Рассрочка записана" },
-        initial: false,
-      });
     } catch (e) {
       msg(e.message);
     }
@@ -249,15 +361,23 @@ export function Review({ navigation, route }) {
       <Heading>Проверка</Heading>
       <Row>
         <T b>{buyer.name}</T>
-        <Link
-          onPress={() =>
-            navigation.push("Clients", { pick: true, review: true })
-          }
-        >
-          Изменить
-        </Link>
+        {!db.member && (
+          <Link
+            label="Изменить покупателя"
+            onPress={() =>
+              navigation.push("Clients", { pick: true, review: true })
+            }
+          >
+            Изменить
+          </Link>
+        )}
       </Row>
-      <ProductRow item={x} variant={a.variant} qty={a.qty} />
+      <ProductRow
+        item={x}
+        variant={a.variant}
+        qty={a.qty}
+        price={terms.price}
+      />
       <Pair label={"Наценка · " + a.pct + "%"} value={money(terms.extra)} />
       <Pair label="Цена по договору" value={money(terms.total)} />
       <Pair label="Получено сразу" value={money(terms.deposit)} />
@@ -283,7 +403,7 @@ export function Review({ navigation, route }) {
             <PickDate
               label={"Дата " + (i + 1)}
               value={r.date}
-              min={tomorrow}
+              min={tomorrow()}
               set={(date) => patch(i, { date })}
             />
             <Field

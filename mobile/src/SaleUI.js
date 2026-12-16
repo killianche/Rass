@@ -1,5 +1,12 @@
 import React, { useState } from "react";
-import { View, Platform, StyleSheet } from "react-native";
+import {
+  Alert,
+  View,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+} from "react-native";
+import { useNavigation } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { CalendarDays } from "lucide-react-native";
 import {
@@ -10,6 +17,7 @@ import {
   Sheet,
   Button,
   Bar,
+  Link,
   styles,
   soft,
   paper,
@@ -45,12 +53,51 @@ export function Problem({ message }) {
     </T>
   ) : null;
 }
-export function Step({ n }) {
+export function CancelSale({ color }) {
+  const navigation = useNavigation();
+  function exit() {
+    const { routes, index } = navigation.getState();
+    // Keep the screen that launched the sale, including a standalone product or client.
+    const start = routes.findIndex(
+      ({ name, params }) =>
+        (name === "Clients" && params?.pick && !params.review) ||
+        (name === "Catalog" && params?.clientId != null) ||
+        name === "Checkout",
+    );
+    if (start > 0) navigation.pop(index - start + 1);
+    else navigation.popToTop();
+  }
+  return (
+    <Link
+      color={color}
+      label="Отмена оформления"
+      onPress={() =>
+        Alert.alert(
+          "Выйти из оформления?",
+          "Рассрочка не будет создана. Введённые условия и график не сохранятся.",
+          [
+            { text: "Продолжить", style: "cancel" },
+            { text: "Выйти", style: "destructive", onPress: exit },
+          ],
+        )
+      }
+    >
+      Отмена
+    </Link>
+  );
+}
+export function Step({ n, review = false }) {
+  const { width, fontScale } = useWindowDimensions();
+  const canGoBack = n > 1 || review;
+  const stacked = canGoBack && width / fontScale < 350;
+  const progress = <Small>Шаг {n} из 4</Small>;
   return (
     <>
-      <Bar back={n === 1 ? "Отмена" : "Назад"}>
-        <Small>Шаг {n} из 4</Small>
+      <Bar back={canGoBack ? "Назад" : "Отмена"}>
+        {!stacked && progress}
+        {canGoBack && <CancelSale />}
       </Bar>
+      {stacked && progress}
       <Row style={{ gap: 5, marginVertical: 8 }}>
         {[1, 2, 3, 4].map((x) => (
           <View

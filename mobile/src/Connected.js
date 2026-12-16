@@ -1,0 +1,542 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Alert,
+  AppState,
+  ActivityIndicator,
+  Platform,
+  View,
+  Modal,
+} from "react-native";
+import * as vault from "expo-secure-store";
+import { randomUUID } from "expo-crypto";
+import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import {
+  Page,
+  Bar,
+  Button,
+  Heading,
+  Link,
+  Small,
+  T,
+  paper,
+  rust,
+  styles,
+} from "./ui";
+import { Input } from "./Controls";
+import { Problem, sale } from "./SaleUI";
+import { setBusinessDay, demoDay } from "./store.mjs";
+import { makeClient } from "./api.mjs";
+const Stack = createNativeStackNavigator();
+const preset = process.env.EXPO_PUBLIC_RASS_API_URL;
+const development = __DEV__
+  ? Platform.OS === "android"
+    ? "http://10.0.2.2:47821/v1"
+    : "http://127.0.0.1:47821/v1"
+  : "";
+const serverKey = "rass.server.v2";
+
+function AccessForm({
+  navigation,
+  route,
+  connect,
+  auth,
+  error,
+  busy,
+  url,
+  local,
+  code,
+  finish,
+  reset,
+}) {
+  const mode = route.params?.mode ?? "login";
+  const [sms, requireCode] = useState(false);
+  const [values, set] = useState({
+    phone: "",
+    password: "",
+    owner: "",
+    name: "",
+    recovery: "",
+    address: "",
+  });
+  function input(k, label, props = {}) {
+    return (
+      <Input
+        label={label}
+        editable={!busy}
+        autoCapitalize="none"
+        autoCorrect={false}
+        value={values[k]}
+        set={(v) => set({ ...values, [k]: v })}
+        {...props}
+      />
+    );
+  }
+  if (code)
+    return (
+      <Page>
+        <Bar />
+        <Heading>Сохраните код</Heading>
+        <Small>
+          Он понадобится для восстановления доступа. Сохраните его в менеджере
+          паролей. После закрытия экрана код больше не показывается.
+        </Small>
+        <T selectable style={sale.block}>
+          {code}
+        </T>
+        <Button onPress={finish}>Я сохранил код</Button>
+      </Page>
+    );
+  const title = {
+    employee: "Войти как сотрудник",
+    login: "Войти",
+    register: "Создать магазин",
+    recover: "Восстановить доступ",
+  }[mode];
+  return (
+    <Page>
+      <Bar back={mode === "login" ? undefined : "Назад"}>
+        <Small>Rass · Сервер</Small>
+      </Bar>
+      <Heading>{!url ? "Подключение" : title}</Heading>
+      {!url ? (
+        <>
+          <Small>Укажите HTTPS-адрес сервера вашего магазина.</Small>
+          {input("address", "Адрес сервера", {
+            keyboardType: "url",
+            placeholder: "https://…/v1",
+          })}
+          <Problem message={error} />
+          <Button
+            disabled={busy || !values.address.trim()}
+            style={sale.gap}
+            onPress={() => connect(values.address.trim())}
+          >
+            Подключиться
+          </Button>
+        </>
+      ) : (
+        <>
+          <Small>{url}</Small>
+          {mode === "register" && (
+            <>
+              {input("name", "Название магазина")}
+              {input("owner", "Имя владельца")}
+            </>
+          )}
+          {input("phone", "Телефон для входа", {
+            keyboardType: "phone-pad",
+            maxLength: 22,
+          })}
+          {mode === "employee" && (
+            <>
+              <Small style={sale.gap}>
+                При первом входе введите код от администратора и придумайте
+                пароль. Для повторного входа достаточно телефона и пароля.
+              </Small>
+              {input("invite", "Код приглашения при первом входе", {
+                secureTextEntry: true,
+              })}
+            </>
+          )}
+          {mode === "recover" &&
+            input("recovery", "Код восстановления", { secureTextEntry: true })}
+          {input("password", mode === "recover" ? "Новый пароль" : "Пароль", {
+            secureTextEntry: true,
+            maxLength: 128,
+            textContentType: mode === "login" ? "password" : "newPassword",
+          })}
+          {mode !== "login" && (
+            <Small style={sale.gap}>
+              Не менее 12 символов. Номер служит логином.
+            </Small>
+          )}
+          {sms && (
+            <>
+              {input("smsCode", "Код из СМС", {
+                textContentType: "oneTimeCode",
+                numeric: true,
+                maxLength: 6,
+              })}
+              <Link
+                disabled={busy}
+                onPress={() => {
+                  set({ ...values, smsCode: "" });
+                  return auth(mode, { ...values, smsCode: "" });
+                }}
+              >
+                Отправить повторно
+              </Link>
+            </>
+          )}
+          <Problem message={error} />
+          <Button
+            style={sale.gap}
+            disabled={busy}
+            onPress={async () => {
+              if (await auth(mode, values)) requireCode(true);
+            }}
+          >
+            {busy ? "Подождите…" : title}
+          </Button>
+          {mode === "login" && (
+            <>
+              <Link
+                disabled={busy}
+                onPress={() =>
+                  navigation.push("AccountAccess", { mode: "register" })
+                }
+              >
+                Создать магазин
+              </Link>
+              <Link
+                disabled={busy}
+                onPress={() =>
+                  navigation.push("AccountAccess", { mode: "employee" })
+                }
+              >
+                Войти как сотрудник
+              </Link>
+              <Link
+                disabled={busy}
+                onPress={() =>
+                  navigation.push("AccountAccess", { mode: "recover" })
+                }
+              >
+                Восстановить доступ
+              </Link>
+              {!preset && (
+                <Link disabled={busy} onPress={reset}>
+                  Другой сервер
+                </Link>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {mode === "login" && (
+        <Link disabled={busy} onPress={local}>
+          Локальная демоверсия
+        </Link>
+      )}
+    </Page>
+  );
+}
+export function Connected({ local, Workspace }) {
+  const [url, address] = useState(""),
+    [loading, load] = useState(true),
+    [state, update] = useState(null);
+  const [error, show] = useState(""),
+    [busy, wait] = useState(false),
+    [refreshing, spin] = useState(false);
+  const [epoch, resetStack] = useState(0);
+  const api = useRef(),
+    lock = useRef(false),
+    alive = useRef(true);
+  function accept(next) {
+    if (next) setBusinessDay(next.day);
+    update(next);
+    show("");
+  }
+  async function connect(raw) {
+    if (lock.current) return;
+    lock.current = true;
+    wait(true);
+    show("");
+    try {
+      let base =
+        raw || preset || (await vault.getItemAsync(serverKey)) || development;
+      if (!base) return;
+      base = base.replace(/\/+$/, "");
+      if (!base.endsWith("/v1")) base += "/v1";
+      if (!base.startsWith("https://") && base !== development)
+        throw Error("Укажите HTTPS-адрес.");
+      const client = makeClient({ url: base, vault, uuid: randomUUID });
+      if (raw) {
+        await client.health();
+        await vault.setItemAsync(serverKey, base);
+      }
+      api.current = client;
+      address(base);
+      const next = await client.restore();
+      if (alive.current) {
+        accept(next);
+        if (next?.reconciled) notice(next);
+      }
+    } catch (e) {
+      show(e.message);
+    } finally {
+      lock.current = false;
+      wait(false);
+      load(false);
+    }
+  }
+  function notice(next) {
+    Alert.alert(
+      "Сверка с сервером",
+      next.applied
+        ? "Запись сохранена. Повторно вносить её не нужно."
+        : "Запись пока не найдена. Проверьте журнал перед повтором.",
+    );
+  }
+  useEffect(() => {
+    alive.current = true;
+    connect();
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  async function auth(mode, { address: unused, ...values }) {
+    if (lock.current) return;
+    lock.current = true;
+    wait(true);
+    show("");
+    try {
+      const next = await api.current.auth(mode, values);
+      if (next.smsRequired) return true;
+      accept(next);
+      if (next.reconciled) notice(next);
+    } catch (e) {
+      show(e.message);
+    } finally {
+      lock.current = false;
+      wait(false);
+    }
+  }
+  async function exit() {
+    if (lock.current) return;
+    lock.current = true;
+    wait(true);
+    try {
+      await api.current.logout();
+    } catch {
+      Alert.alert(
+        "Нет подтверждения выхода",
+        "Проверьте связь. Сессия на сервере может оставаться активной.",
+      );
+    } finally {
+      lock.current = false;
+      wait(false);
+      accept(null);
+    }
+  }
+  async function run(work, done, refresh = false, lookup = false) {
+    if (lock.current || !alive.current) return;
+    lock.current = true;
+    if (refresh) spin(true);
+    else wait(true);
+    try {
+      const next = await work();
+      if (!alive.current) return;
+      if (lookup) {
+        done(next);
+        return;
+      }
+      if (
+        refresh &&
+        (next.version !== state.version ||
+          next.day !== state.day ||
+          next.reconciled)
+      ) {
+        accept(next);
+        resetStack((n) => n + 1);
+        if (next.reconciled) notice(next);
+      } else if (!refresh) {
+        accept(next);
+        done?.(next.db);
+      }
+    } catch (e) {
+      if (e.status === 401 && e.message.includes("Сессия")) {
+        accept(null);
+        show(e.message);
+        await api.current.forget();
+      } else {
+        const actions = [{ text: "Закрыть", style: "cancel" }];
+        if (!e.status || e.status === 409)
+          actions.push({ text: "Обновить с сервера", onPress: refreshNow });
+        Alert.alert(
+          lookup
+            ? "Не удалось найти рассрочку"
+            : refresh
+              ? "Не удалось обновить"
+              : "Запись не подтверждена",
+          e.message +
+            (!e.status || e.status === 409
+              ? " При обновлении несохранённые правки могут быть потеряны."
+              : ""),
+          actions,
+        );
+      }
+    } finally {
+      lock.current = false;
+      spin(false);
+      wait(false);
+    }
+  }
+  function refreshNow() {
+    return run(() => api.current.read(), null, true);
+  }
+  useEffect(() => {
+    if (!state || state.recovery) return;
+    const sub = AppState.addEventListener("change", (v) => {
+      if (v === "active" && !lock.current) {
+        // Check the session on resume without overwriting a draft from an older revision.
+        run(
+          async () => {
+            const latest = await api.current.read();
+            if (latest.reconciled) return latest;
+            if (latest.version !== state.version || latest.day !== state.day) {
+              Alert.alert(
+                "Данные изменились",
+                "Обновите магазин перед сохранением. Несохранённый ввод будет сброшен.",
+                [{ text: "Позже" }, { text: "Обновить", onPress: refreshNow }],
+              );
+            }
+            return { ...state, reconciled: false };
+          },
+          null,
+          true,
+        );
+      }
+    });
+    const timer = state.db.member
+      ? setInterval(async () => {
+          if (lock.current || AppState.currentState !== "active") return;
+          const client = api.current;
+          try {
+            await client.checkSession();
+          } catch (e) {
+            if (
+              e.status === 401 &&
+              alive.current &&
+              api.current === client &&
+              !lock.current
+            ) {
+              accept(null);
+              show(e.message);
+              await client.forget();
+            }
+          }
+        }, 30000)
+      : null;
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [state]);
+  if (loading)
+    return (
+      <View style={[styles.center, { flex: 1, backgroundColor: paper }]}>
+        <ActivityIndicator color={rust} />
+      </View>
+    );
+  if (!state || state.recovery)
+    return (
+      <NavigationContainer
+        key={state?.recovery ? "recovery" : "auth"}
+        theme={{
+          ...DefaultTheme,
+          colors: { ...DefaultTheme.colors, background: paper },
+        }}
+      >
+        <Stack.Navigator
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: paper },
+            gestureEnabled: !busy,
+          }}
+        >
+          <Stack.Screen name="AccountAccess">
+            {(props) => (
+              <AccessForm
+                {...props}
+                url={url}
+                connect={connect}
+                busy={busy}
+                auth={auth}
+                local={() => {
+                  setBusinessDay(demoDay);
+                  local();
+                }}
+                code={state?.recovery}
+                finish={() => update({ ...state, recovery: undefined })}
+                error={error}
+                reset={() => {
+                  address("");
+                  show("");
+                  vault
+                    .deleteItemAsync(serverKey)
+                    .catch(() => show("Не удалось удалить адрес."));
+                }}
+              />
+            )}
+          </Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>
+    );
+  function commit() {
+    throw Error("Операция недоступна для сервера.");
+  }
+  commit.remote = (command, done) =>
+    run(() => api.current.save(state, command), done);
+  commit.lookup = (number, done) =>
+    run(() => api.current.lookup(number), done, false, true);
+  commit.imageSource = api.current.image;
+  commit.changePhone = (values, done) =>
+    run(() => api.current.phone(values), done);
+  return (
+    <>
+      <Workspace
+        key={epoch}
+        value={{
+          db: state.db,
+          commit,
+          remote: true,
+          imageSource: api.current.image,
+          logout: exit,
+          refresh: refreshNow,
+          refreshing,
+        }}
+      />
+      <Modal
+        visible={busy || !!state.invitation}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!busy) update({ ...state, invitation: undefined });
+        }}
+      >
+        {state.invitation ? (
+          <View
+            style={{
+              flex: 1,
+              padding: 24,
+              justifyContent: "center",
+              backgroundColor: paper,
+            }}
+          >
+            <Heading>Код приглашения</Heading>
+            <Small style={sale.gap}>
+              Передайте код лично сотруднику. Код действует один раз в течение
+              суток. Для выпуска нового кода повторно сохраните права до первого
+              входа.
+            </Small>
+            <T selectable style={sale.block}>
+              {state.invitation}
+            </T>
+            <Button onPress={() => update({ ...state, invitation: undefined })}>
+              Готово
+            </Button>
+          </View>
+        ) : (
+          <View style={[styles.center, { flex: 1, backgroundColor: "#0003" }]}>
+            <View style={[sale.block, styles.center]}>
+              <ActivityIndicator color={rust} />
+              <T accessibilityRole="alert">Сохранение…</T>
+            </View>
+          </View>
+        )}
+      </Modal>
+    </>
+  );
+}

@@ -1,3 +1,11 @@
+import {
+  StaffHome,
+  StaffCatalog,
+  StaffSale,
+  StaffPayment,
+} from "./src/StaffWorkspace";
+import { Team, TeamClose, TeamForm } from "./src/Team";
+import { Connected } from "./src/Connected";
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
@@ -60,7 +68,28 @@ import {
   gold,
   dim,
 } from "./src/ui";
-import { withClients } from "./src/store.mjs";
+import { loadStores, updateActive } from "./src/shops.mjs";
+import {
+  Access,
+  Shop,
+  Account,
+  PhoneChange,
+  Plans,
+  PlanForm,
+  Examples,
+} from "./src/Settings";
+import {
+  Actions,
+  Receipts,
+  Correction,
+  Destination,
+  Transfer,
+  Revision,
+  Compare,
+  Journal,
+  Operation,
+  Closure,
+} from "./src/Lifecycle";
 import { workdayDemo as initial } from "./src/workday.mjs";
 
 const ios = Platform.OS === "ios",
@@ -70,6 +99,14 @@ const preview =
     ? Settings.get("RassPreview")
     : null;
 const demos = {
+  team: ["Team", {}],
+  addstaff: ["TeamForm", {}],
+  editstaff: ["TeamForm", { id: 2 }],
+  closestaff: ["TeamClose", { id: 2 }],
+  restorestaff: ["TeamForm", { id: 3 }],
+  plans: ["Plans", {}],
+  clients: ["Clients", {}],
+  actions: ["Actions", { id: 124 }],
   ledger: ["Ledger", { period: 1 }],
   sales: ["Ledger", { sales: true, period: 1 }],
   debt: ["Balances", {}],
@@ -92,7 +129,29 @@ const tabs = [
   ["Ещё", "More", More, "ellipsis", Ellipsis],
 ];
 const Stack = createNativeStackNavigator();
+const extraScreens = {
+  Team,
+  TeamForm,
+  TeamClose,
+  Shop,
+  Account,
+  PhoneChange,
+  Plans,
+  PlanForm,
+  Examples,
+  Actions,
+  Receipts,
+  Correction,
+  Destination,
+  Transfer,
+  Revision,
+  Compare,
+  Journal,
+  Operation,
+  Closure,
+};
 const screens = {
+  ...extraScreens,
   Ledger,
   Balances,
   Calendar,
@@ -156,31 +215,38 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <EffectPreferences>
-        <Demo />
+        <Root />
       </EffectPreferences>
     </SafeAreaProvider>
   );
 }
-function Demo() {
-  const insets = useSafeAreaInsets();
+function Root() {
+  const [local, setLocal] = useState(!!preview);
   const [ready, fontError] = useFonts({
     Regular: Inter_400Regular,
     Bold: Inter_600SemiBold,
     Display: SourceSerif4_500Medium,
   });
-  const [db, set] = useState(null),
+  if (fontError) return <T>Не удалось загрузить шрифты.</T>;
+  if (!ready) return <ActivityIndicator color={rust} />;
+  return local ? (
+    <Demo back={() => setLocal(false)} />
+  ) : (
+    <Connected Workspace={Workspace} local={() => setLocal(true)} />
+  );
+}
+function Demo({ back }) {
+  const [all, set] = useState(null),
     current = useRef(null),
     queue = useRef(Promise.resolve()),
-    [error, show] = useState(false),
-    [dark, theme] = useState(preview === "profile");
+    [error, show] = useState(false);
   useEffect(() => {
     let alive = true;
     AsyncStorage.getItem(storageKey)
       .then((raw) => {
         if (!alive) return;
-        const data = raw ? withClients(JSON.parse(raw)) : initial();
-        if (!Array.isArray(data.items) || !Array.isArray(data.deals))
-          throw Error();
+        const data = loadStores(raw ? JSON.parse(raw) : null);
+        if (preview) data.active = 0;
         current.current = data;
         set(data);
       })
@@ -191,7 +257,7 @@ function Demo() {
       alive = false;
     };
   }, []);
-  function commit(fn) {
+  function session(fn) {
     const next = fn(current.current);
     if (next !== current.current) {
       current.current = next;
@@ -207,7 +273,7 @@ function Demo() {
     }
     return next;
   }
-  if (error || fontError || !db || !ready)
+  if (error || !all)
     return (
       <View
         style={[
@@ -215,9 +281,9 @@ function Demo() {
           { flex: 1, backgroundColor: paper, padding: 24 },
         ]}
       >
-        {error || fontError ? (
+        {error ? (
           <>
-            <T>Не удалось загрузить {fontError ? "шрифты" : "демоданные"}.</T>
+            <T>Не удалось загрузить демоданные.</T>
             {error && (
               <Button
                 onPress={() =>
@@ -229,7 +295,7 @@ function Demo() {
                       {
                         text: "Сбросить",
                         onPress: () => {
-                          commit(initial);
+                          session(() => loadStores(initial()));
                           show(false);
                         },
                       },
@@ -246,10 +312,73 @@ function Demo() {
         )}
       </View>
     );
+  if (all.active === null)
+    return (
+      <Store.Provider value={{ all, session, back }}>
+        <NavigationContainer
+          key="login"
+          theme={{
+            ...DefaultTheme,
+            colors: { ...DefaultTheme.colors, background: paper },
+          }}
+        >
+          <Stack.Navigator
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: paper },
+            }}
+          >
+            <Stack.Screen name="Access" component={Access} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </Store.Provider>
+    );
+  const db = all.shops[all.active];
+  function commit(fn) {
+    return session((old) => {
+      if (old.active !== all.active) throw Error("Магазин изменился.");
+      return updateActive(old, fn);
+    }).shops[all.active];
+  }
+  function logout() {
+    session((old) => ({ ...old, active: null }));
+  }
+  return <Workspace value={{ db, commit, logout }} />;
+}
+function Workspace({ value }) {
+  const insets = useSafeAreaInsets();
+  const [dark, theme] = useState(preview === "profile");
+  if (value.db.member)
+    return (
+      <Store.Provider value={value}>
+        <NavigationContainer>
+          <Stack.Navigator
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: paper },
+            }}
+          >
+            {Object.entries({
+              StaffHome,
+              StaffCatalog,
+              StaffSale,
+              StaffPayment,
+              ClientForm,
+              Editor,
+              Checkout,
+              Review,
+            }).map(([name, component]) => (
+              <Stack.Screen key={name} name={name} component={component} />
+            ))}
+          </Stack.Navigator>
+        </NavigationContainer>
+      </Store.Provider>
+    );
   const base = dark ? DarkTheme : DefaultTheme;
   return (
-    <Store.Provider value={{ db, commit }}>
+    <Store.Provider value={value}>
       <NavigationContainer
+        key="shop"
         theme={{
           ...base,
           colors: {
@@ -310,6 +439,7 @@ function Demo() {
               component={groups[i]}
               options={({ route }) => ({
                 ...([
+                  ...Object.keys(extraScreens),
                   "Ledger",
                   "Balances",
                   "Calendar",

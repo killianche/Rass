@@ -22,3 +22,6 @@ credentials.json
 *.apk
 *.keystore
 *.env
+
+.agents/skills/
+/design/reference/v1/

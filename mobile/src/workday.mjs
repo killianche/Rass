@@ -41,6 +41,7 @@ export function report(db, period = 1) {
     movements = [],
     balances = [];
   for (const d of db.deals) {
+    if (d.returned?.kind === "void") continue;
     const s = summary(d);
     if (!d.returned) for (const row of s.rows) due.push({ ...row, deal: d });
     if (s.rest)
@@ -66,12 +67,12 @@ export function report(db, period = 1) {
           value: e.value,
           method: e.method || "Наличные",
         });
-    if (d.returned)
+    if (d.returned?.paid)
       movements.push({
         deal: d,
         date: d.returned.date,
         value: -d.returned.paid,
-        method: "Возврат",
+        method: d.returned.title || "Возврат",
       });
   }
   balances.sort((a, b) => b.rest - a.rest);
@@ -79,7 +80,7 @@ export function report(db, period = 1) {
     .filter((x) => x.days)
     .sort((a, b) => b.days - a.days);
   const sales = db.deals
-    .filter((d) => matches(d.start))
+    .filter((d) => d.returned?.kind !== "void" && matches(d.start))
     .sort((a, b) => b.total - a.total);
   movements.sort((a, b) => b.date.localeCompare(a.date));
   const income = movements.filter((x) => matches(x.date));
@@ -149,7 +150,10 @@ export function taskFor(deal) {
   let left = t.amount;
   for (const e of deal.events) {
     if (e.key === t.key) break;
-    if (e.value && e.date >= t.since) left = Math.max(0, left - e.value);
+    let original = e;
+    while (original.previous) original = original.previous;
+    if (e.value && !original.transferred && e.date >= t.since)
+      left = Math.max(0, left - e.value);
   }
   const done = !!(t.done || !summary(deal).rest || (t.amount && left === 0));
   return { ...t, deal, left, done };
@@ -205,7 +209,7 @@ export function workdayDemo() {
     [10, 4, 3000, 2, "2026-09-03"],
     [11, 3, 9000, 0, "2026-12-11", 9000],
     [12, 2, 7400, 0, "2026-12-09", 6600],
-    [4, 5, 2100, 0, "2026-12-15", 900],
+    [4, 5, 2100, 0, day, 900],
     [7, 2, 5700, 0, "2026-12-06", 1300],
   ].map(([clientId, item, amount, count, start, extra = 0], i) => {
     const x = items[item - 1],
@@ -238,7 +242,7 @@ export function workdayDemo() {
   deals[5].events[0].method = "Карта";
   deals[6].events.unshift({
     key: "partial",
-    date: day,
+    date: "2026-12-15",
     method: "Перевод",
     value: 3000,
   });
@@ -250,7 +254,7 @@ export function workdayDemo() {
     [1, day, "13:00", 2, "Повторить звонок в обед."],
     [6, day, "17:30", 0, "Уточнить, когда поступит остаток."],
     [10, shift(day, -1), "16:00", 0, "Удобнее говорить после работы."],
-    [2, tomorrow, "11:00", 0, "Напомнить о платеже за монтаж."],
+    [2, day, "11:00", 0, "Напомнить о платеже за монтаж."],
     [5, day, "09:00", 0, "Поступление подтверждено."],
   ]) {
     const d = deals[i],

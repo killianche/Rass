@@ -1,3 +1,4 @@
+import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
 import * as Picker from "expo-image-picker";
@@ -28,13 +29,13 @@ import {
   sub,
   soft,
 } from "./ui";
-import { Step } from "./SaleUI";
-import { saveItem, money, key } from "./store.mjs";
-export function ProductRow({ item, qty, variant = 0, choose, picker }) {
+import { CancelSale, Step } from "./SaleUI";
+import { saveItem, money, key, quantityLabel } from "./store.mjs";
+export function ProductRow({ item, qty, variant = 0, choose, picker, price }) {
   const [label, value] = item.variants[variant],
     multiple = item.variants.length > 1;
   const detail = qty
-    ? [label, qty + " " + item.unit].filter(Boolean).join(" · ")
+    ? [label, quantityLabel(qty, item.unit)].filter(Boolean).join(" · ")
     : picker
       ? label || item.unit
       : (item.service ? "Услуга" : "Товар") +
@@ -52,7 +53,9 @@ export function ProductRow({ item, qty, variant = 0, choose, picker }) {
         <T b>
           {multiple && !qty && !picker ? "от " : ""}
           {money(
-            qty ? value * qty : Math.min(...item.variants.map((x) => x[1])),
+            qty
+              ? (price ?? value * qty)
+              : Math.min(...item.variants.map((x) => x[1])),
           )}
         </T>
         {!qty && !picker && (
@@ -184,8 +187,14 @@ export function Editor({ route, navigation }) {
       const result = await Picker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         quality: 0.8,
+        base64: !!commit.remote,
       });
-      if (!result.canceled) update({ photo: result.assets[0].uri });
+      if (!result.canceled)
+        update({
+          photo: commit.remote
+            ? "data:image/jpeg;base64," + result.assets[0].base64
+            : result.assets[0].uri,
+        });
     } catch {
       msg("Не удалось открыть фото. Проверьте доступ к галерее.");
     } finally {
@@ -198,7 +207,11 @@ export function Editor({ route, navigation }) {
       const stored = original
         ? next.items.find((x) => x.id === original.id)
         : next.items[0];
-      if (typeof item.photo === "string" && item.photo !== original?.photo) {
+      if (
+        !commit.remote &&
+        typeof item.photo === "string" &&
+        item.photo !== original?.photo
+      ) {
         const src = new File(item.photo),
           file = new File(
             Paths.document,
@@ -207,14 +220,20 @@ export function Editor({ route, navigation }) {
         src.copy(file);
         stored.photo = file.uri;
       }
-      commit(() => next);
-      if (original) navigation.goBack();
-      else
-        navigation.replace("Item", {
-          id: stored.id,
-          clientId: route.params?.clientId,
-          fromCalc: route.params?.fromCalc,
-        });
+      submitCommand(
+        commit,
+        "item",
+        { ...item, photo: stored.photo },
+        (confirmed) => {
+          if (original || confirmed.member) navigation.goBack();
+          else
+            navigation.replace("Item", {
+              id: confirmed.items[0].id,
+              clientId: route.params?.clientId,
+              fromCalc: route.params?.fromCalc,
+            });
+        },
+      );
     } catch (e) {
       msg(e.message);
     }
@@ -407,10 +426,19 @@ export function Item({ navigation, route }) {
   const ok = /^\d+$/.test(qty) && n >= 1 && n <= 100000 && total <= 1e9;
   return (
     <Page>
-      <Bar back={route.params.fromCalc ? "Калькулятор" : "Каталог"}>
+      <Bar
+        back={
+          route.params.search
+            ? "Поиск"
+            : route.params.fromCalc
+              ? "Калькулятор"
+              : "Каталог"
+        }
+      >
         <Link onPress={() => navigation.push("Editor", { id: item.id })}>
           Изменить
         </Link>
+        {route.params.clientId != null && <CancelSale />}
       </Bar>
       <Row style={{ justifyContent: "flex-start", gap: 15, marginTop: 12 }}>
         <Thumb item={item} size={80} />
@@ -501,7 +529,7 @@ export function Item({ navigation, route }) {
       </Row>
       <Small>
         {ok
-          ? qty + " " + item.unit + " × " + money(rate)
+          ? quantityLabel(qty, item.unit) + " × " + money(rate)
           : "Проверьте количество и стоимость."}
       </Small>
       <Button

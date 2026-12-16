@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday]
+        options: [both, ios, android, sheet, workday, team]
       intel:
         type: boolean
         default: false
@@ -52,6 +52,9 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/out/Build/Products/Release-iphonesimulator/Rass.app"
           pages="list deal schedule profile calc catalog item checkout more"
+          if [[ "$TARGET" == team ]]; then
+            pages="more team addstaff editstaff closestaff restorestaff clients plans checkout actions"
+          fi
           if [[ "$TARGET" == workday ]]; then
             pages="reports ledger sales debt overdue calendar tasks reminder conversation more"
           fi

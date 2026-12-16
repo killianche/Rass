@@ -64,7 +64,7 @@ export function Profile({ navigation, route }) {
           <T title size={27} color={white}>
             {client}
           </T>
-          <Small color={dim}>{contact?.phone || "Демопрофиль"}</Small>
+          <Small color={dim}>{contact?.phone || "Телефон не указан"}</Small>
         </View>
       </Row>
       <View
@@ -305,7 +305,7 @@ export function Profile({ navigation, route }) {
         )}
         <Small color={dim}>
           Первый взнос и будущие сроки не учитываем. Это показатель истории
-          платежей в демо. Он не прогнозирует возврат долга.
+          платежей. Он не прогнозирует возврат долга.
         </Small>
       </Sheet>
     </Page>

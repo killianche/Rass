@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./test/legacy.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -37,7 +37,7 @@ const mocks = {
   react: React,
   "react-native": {
     ...Object.fromEntries(
-      "Text TextInput View Pressable ScrollView Image KeyboardAvoidingView StatusBar"
+      "Text TextInput Switch View Pressable ScrollView Image KeyboardAvoidingView StatusBar"
         .split(" ")
         .map((x) => [x, x]),
     ),
@@ -105,7 +105,8 @@ new Function("module", "require", code)(out, (x) => {
   return mocks[x];
 });
 const o = out.exports;
-let tree,
+let accountTest,
+  tree,
   db = o.initial(),
   action;
 function Wrapper({ name, params }) {
@@ -120,6 +121,7 @@ function Wrapper({ name, params }) {
           set(db);
           return db;
         },
+        ...accountTest,
       },
     },
     React.createElement(o[name], { route: { params }, navigation: nav }),
@@ -331,10 +333,10 @@ function textSize(label) {
 }
 test("Калькулятор • размер текста, подписи и поля", () => {
   screen("Calculator");
-  assert.equal(textSize("Первый взнос"), 17);
+  assert.equal(textSize("Первый взнос, ₽"), 15);
   assert.equal(textSize("Платёж в месяц"), 15);
   assert.equal(textSize("Свои условия"), 16);
-  assert.equal(textSize("Выбрать товар"), 17);
+  assert.equal(textSize("Новая рассрочка"), 17);
   tap("Свои условия");
   assert.equal(textSize("Срок в месяцах"), 15);
   assert.equal(font(tree.root.findAllByType("TextInput")[0]), 17);
@@ -394,7 +396,7 @@ test("Компактный экран • крупный текст, умень�
       .findAllByType("View")
       .find(
         (e) =>
-          txt(e).startsWith("КалькуляторСтандарт") &&
+          txt(e).startsWith("Калькулятор") &&
           Array.isArray(e.props.style) &&
           e.props.style.some((s) => s?.flexDirection === "column"),
       );
@@ -459,7 +461,7 @@ for (const os of ["ios", "android"])
       type("Телефон", "8 000 000 00 07");
       tap("Сохранить");
       screen(...action);
-      tap("Выбрать клиента");
+      tap("Новая рассрочка");
       screen(...action);
       tap("iPhone 16");
       screen(...action);
@@ -520,8 +522,12 @@ test("Запись поступления • превышение, заметк
   assert.equal(o.summary(db.deals[0]).rest, 11000);
   screen("Deal", { id: 124 });
   tap("Возврат товара");
-  type("Причина полного возврата", "Тест");
-  tap("Подтвердить возврат");
+  screen(...action);
+  type("Основание", "Тест");
+  tap("Расчёты завершены");
+  tap("Проверить");
+  screen(...action);
+  tap("Завершить договор");
   assert.equal(db.deals[0].returned.paid, 34000);
   assert.equal(o.summary(db.deals[0]).rest, 0);
   act(() => tree.unmount());
@@ -533,6 +539,7 @@ for (const os of ["ios", "android"])
     mocks["react-native"].Platform.OS = os;
     db = o.initial();
     screen("Checkout", { clientId: 1, item: 2, variant: 1, qty: 1 });
+    tap("Гибкая настройка");
     tap("По неделям");
     tap("Дата первого платежа");
     const picker = tree.root.findByType("DatePicker");
@@ -564,7 +571,7 @@ for (const os of ["ios", "android"])
       mocks["react-native"].Platform.OS = os;
       db = o.workdayDemo();
       screen("Reports");
-      assert(txt(tree.root).includes(o.money(77000)));
+      assert(txt(tree.root).includes(o.money(54800)));
       tap("Сегодня по графику");
       assert.equal(action[0], "Calendar");
       tap("Все записи");
@@ -574,7 +581,7 @@ for (const os of ["ios", "android"])
       assert.equal(action[0], "Deal");
       screen("Reports");
       tap("Сегодня");
-      assert(txt(tree.root).includes(o.money(11700)));
+      assert(txt(tree.root).includes(o.money(6300)));
       tap("Продажи");
       screen(...action);
       assert(txt(tree.root).includes(o.money(18900)));
@@ -590,9 +597,9 @@ for (const os of ["ios", "android"])
       screen("Reports");
       tap("Календарь");
       screen(...action);
-      assert(txt(tree.root).includes(o.money(12500)));
+      assert(txt(tree.root).includes(o.money(12000)));
       tap("Получено");
-      assert(txt(tree.root).includes(o.money(11700)));
+      assert(txt(tree.root).includes(o.money(6300)));
       tap("По графику");
       tap("17 декабря 2026");
       assert(txt(tree.root).includes("На этот день взносов нет"));
@@ -614,7 +621,7 @@ for (const os of ["ios", "android"])
       type("Обещанная сумма", "5000");
       type("Итог разговора", "Завтра");
       tap("Сохранить");
-      assert.equal(o.tasks(db).count, 3);
+      assert.equal(o.tasks(db).count, 4);
       screen("Tasks");
       tap("Позже");
       tap("Амир Алиев");
@@ -635,8 +642,621 @@ for (const os of ["ios", "android"])
       screen("More");
       tap("Поступления");
       screen(...action);
-      assert(txt(tree.root).includes(o.money(79000)));
+      assert(txt(tree.root).includes(o.money(56800)));
       act(() => tree.unmount());
       tree = null;
     },
   );
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • условия • шаблоны и гибкая настройка цены за весь заказ",
+    () => {
+      mocks["react-native"].Platform.OS = os;
+      db = o.initial();
+      screen("Checkout", { clientId: 1, item: 4, variant: 0, qty: 2 });
+      const fields = () => tree.root.findAllByType("TextInput");
+      assert.equal(fields().length, 0);
+      assert(!txt(tree.root).includes("По неделям"));
+      assert(txt(tree.root).includes("2 услуги"));
+      tap("Короткая");
+      tap("Проверить график");
+      assert.deepEqual(
+        action[1].rows.map((r) => r.value),
+        [10800, 10800, 10800],
+      );
+      tap("Гибкая настройка");
+      assert(!txt(tree.root).includes("25%"));
+      type("Цена за всё", "27000");
+      type("Первый взнос", "6000");
+      type("Срок, платежей", "6");
+      type("Наценка, %", "5");
+      assert(txt(tree.root).includes(o.money(28050)));
+      tap("Шаблоны");
+      assert.equal(fields().length, 0);
+      assert(txt(tree.root).includes(o.money(32400)));
+      tap("Гибкая настройка");
+      assert(txt(tree.root).includes(o.money(28050)));
+      type("Цена за всё", "6000");
+      assert(txt(tree.root).includes("Первый взнос должен быть меньше цены"));
+      type("Цена за всё", "27000");
+      tap("Вручную");
+      tap("Проверить график");
+      assert.equal(action[1].rows[0].value, 3675);
+      screen(...action);
+      assert(txt(tree.root).includes(o.money(27000)));
+      assert(fields().some((e) => e.props.accessibilityLabel === "Сумма 1"));
+      tap("Записать рассрочку");
+      assert.equal(db.deals[0].total, 28050);
+      assert.equal(db.items.find((i) => i.id === 4).variants[0][1], 15000);
+      act(() => tree.unmount());
+      tree = null;
+    },
+  );
+  test(
+    os + " • выход из оформления целиком или продолжение без потери условий",
+    (t) => {
+      mocks["react-native"].Platform.OS = os;
+      db = o.initial();
+      const before = JSON.stringify(db);
+      const routes = [
+        { name: "More" },
+        { name: "Catalog" },
+        { name: "Item" },
+        { name: "Clients", params: { pick: true } },
+        { name: "ClientCard" },
+        { name: "Checkout" },
+      ];
+      t.mock.method(nav, "getState", () => ({
+        routes,
+        index: routes.length - 1,
+      }));
+      t.mock.method(nav, "popToTop", () => {
+        throw Error("Нельзя терять экран входа");
+      });
+      const back = t.mock.method(nav, "goBack", () => {});
+      const exits = [];
+      nav.pop = (count) => exits.push(count);
+      t.after(() => {
+        delete nav.pop;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      const alert = t.mock.method(
+        mocks["react-native"].Alert,
+        "alert",
+        () => {},
+      );
+      const confirm = () =>
+        act(() =>
+          alert.mock.calls
+            .at(-1)
+            .arguments[2].find((b) => b.style === "destructive")
+            .onPress(),
+        );
+      screen("Checkout", { clientId: 1, item: 4, variant: 0, qty: 2 });
+      tap("Отмена");
+      assert.equal(alert.mock.callCount(), 1);
+      assert.deepEqual(exits, []);
+      tap("Гибкая настройка");
+      type("Цена за всё", "29000");
+      tap("Отмена");
+      act(() =>
+        alert.mock.calls
+          .at(-1)
+          .arguments[2].find((b) => b.style === "cancel")
+          .onPress?.(),
+      );
+      assert.deepEqual(exits, []);
+      assert(
+        tree.root
+          .findAllByType("TextInput")
+          .some((e) => e.props.value === "29000"),
+      );
+      tap("Назад");
+      assert.equal(back.mock.callCount(), 1);
+      tap("Проверить график");
+      routes.push({ name: "Review" });
+      screen(...action);
+      tap("Отмена");
+      confirm();
+      assert.deepEqual(exits, [4]);
+      tap("Изменить покупателя");
+      routes.push({ name: action[0], params: action[1] });
+      screen(...action);
+      tap("Отмена");
+      confirm();
+      assert.deepEqual(exits, [4, 5]);
+      routes.splice(
+        0,
+        routes.length,
+        { name: "List" },
+        { name: "Clients" },
+        { name: "ClientCard" },
+        { name: "Catalog", params: { clientId: 1 } },
+      );
+      screen("Catalog", { clientId: 1 });
+      tap("Отмена");
+      confirm();
+      assert.deepEqual(exits, [4, 5, 1]);
+      routes.splice(
+        0,
+        routes.length,
+        { name: "List" },
+        { name: "Clients", params: { pick: true } },
+        { name: "ClientCard", params: { pick: true, id: 1 } },
+      );
+      screen("ClientCard", routes.at(-1).params);
+      tap("Отмена");
+      confirm();
+      assert.equal(exits.at(-1), 2);
+      routes.push(
+        { name: "Catalog", params: { clientId: 1 } },
+        { name: "Item", params: { clientId: 1, id: 4 } },
+      );
+      screen("Item", routes.at(-1).params);
+      tap("Отмена");
+      confirm();
+      assert.equal(exits.at(-1), 4);
+      assert.equal(JSON.stringify(db), before);
+    },
+  );
+}
+
+test("Условия из калькулятора • свой срок, ползунок и проверка срока в неделях", () => {
+  db = o.initial();
+  screen("Checkout", {
+    clientId: 1,
+    item: 2,
+    variant: 0,
+    qty: 1,
+    months: 5,
+    pct: 2.5,
+    custom: true,
+    deposit: 10000,
+  });
+  assert.equal(tree.root.findAllByType("TextInput").length, 0);
+  tap("Проверить график");
+  assert.equal(action[1].rows.length, 5);
+  assert.equal(action[1].rows[0].value, 10250);
+  tap("Гибкая настройка");
+  act(() => tree.root.findByType("Slider").props.onValueChange(20000));
+  type("Цена за всё", "65000");
+  type("Наценка, %", "1,5");
+  tap("По неделям");
+  type("Срок, платежей", "0");
+  assert(txt(tree.root).includes("от 1 до 120 платежей"));
+  type("Срок, платежей", "5");
+  tap("Проверить график");
+  assert.equal(action[1].rows[0].value, 9135);
+  assert.equal(action[1].rows[1].date, "2026-12-30");
+  screen(...action);
+  tap("Записать рассрочку");
+  assert.equal(db.deals[0].price, 65000);
+  assert.equal(db.deals[0].total, 65675);
+  assert.equal(db.deals[0].deposit, 20000);
+  act(() => tree.unmount());
+  tree = null;
+});
+for (const os of ["ios", "android"]) {
+  test(os + " • обновление магазина • поиск, анкета и шаблоны", () => {
+    mocks["react-native"].Platform.OS = os;
+    db = o.workdayDemo();
+    screen("More");
+    type("Имя, телефон, товар, №", "Амир");
+    tap("iPhone 16 · № 124");
+    assert.equal(action[1].id, 124);
+    tap("Очистить поиск");
+    tap("Клиенты");
+    screen(...action);
+    tap("Амир Алиев");
+    screen(...action);
+    tap("Изменить");
+    screen(...action);
+    tap("Данные");
+    type("Адрес", "ул. Тестовая");
+    tap("Поручитель");
+    type("Имя поручителя", "Тест");
+    type("Телефон поручителя", "+70000000899");
+    tap("Контакты");
+    tap("Сохранить");
+    assert.equal(db.clients[0].address, "ул. Тестовая");
+    screen("More");
+    tap("Условия рассрочки");
+    screen(...action);
+    tap("Новый шаблон");
+    screen(...action);
+    type("Название", "Четыре");
+    type("Срок в месяцах", "4");
+    type("Взнос, %", "0");
+    type("Наценка, %", "0");
+    tap("Для новых продаж по умолчанию");
+    tap("Сохранить");
+    screen("Calculator");
+    assert(txt(tree.root).includes(o.money(15000)));
+    screen("Checkout", { clientId: 1, item: 2, variant: 0, qty: 1 });
+    tap("Проверить график");
+    assert.deepEqual(
+      action[1].rows.map((x) => x.value),
+      Array(4).fill(15000),
+    );
+    screen("More");
+    tap("Мой магазин");
+    screen(...action);
+    type("Адрес", "ул. Мира");
+    tap("Сохранить");
+    assert.equal(db.shop.address, "ул. Мира");
+    act(() => tree.unmount());
+    tree = null;
+  });
+  test(
+    os + " • обновление договора • график, журнал, перенос и завершение",
+    () => {
+      mocks["react-native"].Platform.OS = os;
+      db = o.workdayDemo();
+      function go(label) {
+        tap(label);
+        screen(...action);
+      }
+      screen("Deal", { id: 124 });
+      go("Действия");
+      go("Пересчитать график");
+      type("Количество месяцев", "5");
+      type("Основание изменения", "Договорились");
+      go("Сверить изменения");
+      tap("Изменения согласованы с клиентом");
+      tap("Сохранить график");
+      assert.equal(o.summary(db.deals[0]).next.value, 3000);
+      screen("Deal", { id: 124 });
+      go("Журнал");
+      go("Новый график");
+      assert(txt(tree.root).includes("До изменения"));
+      screen("Deal", { id: 124 });
+      go("Действия");
+      go("Исправить платёж");
+      go("10 ноября");
+      go("Другой договор");
+      go("Ирина Белова");
+      type("Причина переноса", "Ошибка");
+      tap("Перенести запись");
+      assert.equal(o.summary(db.deals[1]).rest, 23000);
+      screen("Deal", { id: 124 });
+      go("Действия");
+      go("Завершить договор");
+      tap("Расторжение");
+      type("Уже вернули клиенту, ₽", "19000");
+      type("Основание", "Расторжение");
+      tap("Расчёты завершены");
+      go("Проверить");
+      tap("Завершить договор");
+      assert.equal(db.deals[0].returned.paid, 19000);
+      act(() => tree.unmount());
+      tree = null;
+    },
+  );
+}
+for (const os of ["ios", "android"])
+  test(
+    os + " • учебный вход, отдельный магазин, смена телефона и восстановление",
+    (t) => {
+      mocks["react-native"].Platform.OS = os;
+      let all = o.loadStores(null);
+      db = all.shops[0];
+      function go(label) {
+        tap(label);
+        screen(...action);
+      }
+      accountTest = {
+        get all() {
+          return all;
+        },
+        session(fn) {
+          all = fn(all);
+        },
+        commit(fn) {
+          all = o.updateActive(all, fn);
+          db = all.shops[all.active];
+          return db;
+        },
+      };
+      t.after(() => {
+        accountTest = undefined;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      screen("Access");
+      go("Создать магазин");
+      type("Телефон", "+70000000089");
+      go("Продолжить");
+      type("Код", "9999");
+      tap("Подтвердить");
+      assert(txt(tree.root).includes("Проверьте учебный код"));
+      type("Код", "1624");
+      go("Подтвердить");
+      type("Название магазина", "Тепло");
+      type("Имя владельца", "Тест");
+      tap("Создать магазин");
+      assert.equal(all.active, 1);
+      db = all.shops[1];
+      screen("Deals");
+      assert(txt(tree.root).includes("Тепло"));
+      go("Создать рассрочку");
+      assert(txt(tree.root).includes("Новый клиент"));
+      screen("Account");
+      go("Телефон для входа");
+      type("Новый номер для входа", "+70000000090");
+      go("Продолжить");
+      type("Код", "1624");
+      tap("Изменить номер");
+      all = o.loadStores(JSON.parse(JSON.stringify({ ...all, active: null })));
+      screen("Access");
+      go("Войти по телефону");
+      type("Телефон", "+70000000090");
+      go("Восстановить доступ");
+      go("Продолжить");
+      type("Код", "1624");
+      tap("Подтвердить");
+      assert.equal(all.active, 1);
+      assert.equal(all.shops[1].shop.phone, "+70000000089");
+      assert.equal(all.shops[1].deals.length, 0);
+      assert(all.shops[0].deals.length > 0);
+    },
+  );
+test("Калькулятор • ручной расчёт, возврат к шаблону, новая рассрочка", () => {
+  db = o.workdayDemo();
+  screen("Calculator");
+  type("Стоимость, ₽", "30000");
+  type("Первый взнос, ₽", "6000");
+  type("Платежей", "6");
+  type("Наценка за весь срок, %", "5");
+  assert(txt(tree.root).includes(o.money(4200)));
+  assert(txt(tree.root).includes(o.money(31200)));
+  type("Платежей", "0");
+  assert(txt(tree.root).includes("от 1 до 120 платежей"));
+  tap("Короткая");
+  assert(txt(tree.root).includes(o.money(10800)));
+  tap("Новая рассрочка");
+  assert.deepEqual(action, ["Clients", { pick: true }]);
+  act(() => tree.unmount());
+  tree = null;
+});
+test("Состояния экрана • повтор хранит исправление только в примере", () => {
+  db = o.workdayDemo();
+  const shop = o.shopInfo(db);
+  screen("Examples");
+  tap("Нет сети");
+  screen(...action);
+  type("Адрес", "ул. Мира, 8");
+  tap("Повторить");
+  assert.equal(action[0], "Examples");
+  screen(...action);
+  assert(txt(tree.root).includes("ул. Мира, 8"));
+  tap("Ошибка записи");
+  screen(...action);
+  assert.equal(
+    tree.root.findByProps({ accessibilityLabel: "Адрес" }).props.value,
+    "ул. Мира, 8",
+  );
+  assert.deepEqual(o.shopInfo(db), shop);
+  act(() => tree.unmount());
+  tree = null;
+});
+
+test("Сервер • карточка открывается только после подтверждения, форма переживает ошибку", (t) => {
+  let command, confirm;
+  const commit = () => assert.fail("Локальная запись в сетевом режиме");
+  commit.remote = (op, ok) => {
+    command = op;
+    confirm = ok;
+  };
+  accountTest = { commit, remote: true };
+  t.after(() => {
+    accountTest = undefined;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  db = { items: [], deals: [], clients: [] };
+  action = null;
+  screen("ClientForm");
+  type("Имя и фамилия", "Тест");
+  type("Телефон", "+70000000041");
+  tap("Сохранить");
+  assert.equal(action, null);
+  assert.equal(command.type, "client");
+  assert.equal(command.data.name, "Тест");
+  tap("Сохранить");
+  act(() => confirm({ clients: [{ id: 123 }] }));
+  assert.equal(action[1].id, 123);
+  screen("More");
+  assert(!txt(tree.root).includes("Данные хранятся на этом устройстве"));
+  screen("Section", { i: 7 });
+  assert(!txt(tree.root).includes("Сбросить демоданные"));
+});
+test("Подключение приложения • вход, создание клиента, повторное чтение с другого сеанса и выход", async (t) => {
+  const { makeServer } = await import("../../server/api.mjs");
+  const { randomUUID } = require("node:crypto");
+  const { once } = require("node:events");
+  const server = makeServer({ path: ":memory:" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port + "/v1";
+  const creds = {
+    name: "Тест",
+    owner: "Анна",
+    phone: "+70000000008",
+    password: randomUUID(),
+  };
+  const post = async (route, data) => {
+    const r = await fetch(base + "/" + route, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    assert(r.ok);
+    return r.json();
+  };
+  await post("register", creds);
+  const storage = new Map();
+  const updatedMocks = {
+    ...mocks,
+    "expo-crypto": { randomUUID },
+    "expo-secure-store": {
+      getItemAsync: (k) => storage.get(k),
+      setItemAsync: (k, v) => storage.set(k, v),
+      deleteItemAsync: (k) => storage.delete(k),
+    },
+    "react-native": {
+      ...mocks["react-native"],
+      AppState: { addEventListener: () => ({ remove() {} }) },
+      ActivityIndicator: "ActivityIndicator",
+    },
+    "@react-navigation/native": {
+      ...mocks["@react-navigation/native"],
+      DefaultTheme: { colors: {} },
+      NavigationContainer: ({ children }) => children,
+    },
+    "@react-navigation/native-stack": {
+      createNativeStackNavigator: () => ({
+        Navigator: ({ children }) => children,
+        Screen: ({ children }) => children({ route: {}, navigation: nav }),
+      }),
+    },
+  };
+  const bundle = require("esbuild").buildSync({
+    ...opts,
+    stdin: {
+      ...opts.stdin,
+      contents:
+        'export * from "./src/Connected";export * from "./src/Clients";export * from "./src/ui";',
+    },
+    define: {
+      __DEV__: "true",
+      "process.env.EXPO_PUBLIC_RASS_API_URL": JSON.stringify(
+        "https://rass.test/v1",
+      ),
+    },
+  });
+  const mod = { exports: {} };
+  new Function("module", "require", "fetch", bundle.outputFiles[0].text)(
+    mod,
+    (k) => updatedMocks[k],
+    (url, options) => fetch(url.replace("https://rass.test/v1", base), options),
+  );
+  const components = mod.exports;
+  let value;
+  function Workspace(props) {
+    value = props.value;
+    return React.createElement(
+      components.Store.Provider,
+      { value },
+      React.createElement(components.ClientForm, {
+        navigation: nav,
+        route: { params: {} },
+      }),
+    );
+  }
+  t.after(async () => {
+    if (tree) await act(async () => tree.unmount());
+    tree = null;
+    server.close();
+  });
+  await act(async () => {
+    tree = create(React.createElement(components.Connected, { Workspace }));
+  });
+  type("Телефон для входа", creds.phone);
+  type("Пароль", creds.password);
+  async function click(label) {
+    const btn = tree.root
+      .findAllByType("Pressable")
+      .find((x) => txt(x) === label);
+    assert(btn, label);
+    await act(async () => {
+      await btn.props.onPress();
+    });
+  }
+  await click("Войти");
+  assert(value.remote);
+  type("Имя и фамилия", "Ирина");
+  type("Телефон", "+70000000087");
+  await click("Сохранить");
+  for (let i = 0; i < 100 && !value.db.clients.length; i++)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 15));
+    });
+  assert.equal(value.db.clients[0].name, "Ирина");
+  assert.equal((await post("login", creds)).db.clients.length, 1);
+  await act(async () => value.logout());
+  assert(txt(tree.root).includes("Войти"));
+  assert(!storage.has("rass.session.v2"));
+});
+for (const os of ["ios", "android"])
+  test(
+    os +
+      " • сотрудники, новый доступ, запрет дубликата, отмена и восстановление",
+    (t) => {
+      mocks["react-native"].Platform.OS = os;
+      db = o.workdayDemo();
+      t.after(() => {
+        act(() => tree.unmount());
+        tree = null;
+      });
+      screen("More");
+      tap("Сотрудники");
+      screen(...action);
+      assert(txt(tree.root).includes("Администратор"));
+      tap("Новый сотрудник");
+      screen(...action);
+      assert(txt(tree.root).includes("3 из 5"));
+      type("Имя", "Зарина");
+      type("Телефон", "+70000000021");
+      tap("Добавить");
+      assert(txt(tree.root).includes("уже есть"));
+      type("Телефон", "+70000000024");
+      tap("Менять каталог");
+      assert(txt(tree.root).includes("4 из 5"));
+      tap("Добавить");
+      screen("Team");
+      tap("Зарина");
+      screen(...action);
+      tap("Закрыть доступ");
+      screen(...action);
+      tap("Отмена");
+      assert(!db.staff.at(-1).closed);
+      tap("Закрыть доступ");
+      assert(db.staff.at(-1).closed);
+      screen("Team");
+      tap("Зарина");
+      screen(...action);
+      tap("Открыть доступ");
+      assert(!db.staff.at(-1).closed);
+      assert.equal(db.staff.length, 4);
+    },
+  );
+test("Меню сотрудника показывает только выданные действия", (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  db = {
+    shop: { name: "Тест" },
+    member: { name: "Анна", rights: ["payments"] },
+    deals: [],
+    clients: [],
+    items: [],
+  };
+  screen("StaffHome");
+  assert(txt(tree.root).includes("Записать платёж"));
+  assert(!/Каталог|Отчёт|Новый клиент|Оформить рассрочку/.test(txt(tree.root)));
+  tap("Записать платёж");
+  assert.equal(action[0], "StaffPayment");
+  db.member.rights = ["sales", "clients", "catalog", "reports"];
+  db.reports = { received: 1, sold: 2, late: 3, debt: 4 };
+  screen("StaffHome");
+  assert(!txt(tree.root).includes("Записать платёж"));
+  tap("Оформить рассрочку");
+  assert.equal(action[0], "StaffSale");
+  tap("Новый клиент");
+  assert.equal(action[0], "ClientForm");
+  tap("Каталог");
+  assert.equal(action[0], "StaffCatalog");
+});

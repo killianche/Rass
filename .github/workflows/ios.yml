@@ -24,6 +24,7 @@ jobs:
     env:
       EXPO_NO_TELEMETRY: '1'
       RASS_DISTRIBUTION: '1'
+      EXPO_PUBLIC_RASS_API_URL: ${{ vars.RASS_TEST_API_URL }}
     defaults:
       run:
         working-directory: mobile
@@ -47,6 +48,8 @@ jobs:
         run: |
           xcodebuild -version
           npm ci
+          node --test ../server/test.mjs ../server/mobile.test.mjs
+          npm test
           RASS_BUILD_NUMBER="$((GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))" npx expo prebuild --platform ios --no-install
           cd ios && pod install --repo-update
       - name: Sign and export
