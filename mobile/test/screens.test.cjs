@@ -2752,3 +2752,19 @@ if (process.env.RASS_MATRIX === "1")
     assert.equal(markers.length, 158);
     assert.deepEqual(failures, []);
   });
+
+test("04 • текст шаблона и пример меняются вместе со способом", (t) => {
+  t.after(() => {
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = { ...o.workdayDemo(), pricing: ["base", "balance", "fixed"] };
+  screen("PlanForm");
+  assert.match(txt(tree.root), /на остаток после первого взноса/);
+  tap("От цены");
+  assert.match(txt(tree.root), /на полную цену/);
+  assert(txt(tree.root).includes(o.money(69000)));
+  tap("Своя цена");
+  assert.match(txt(tree.root), /включает первый взнос/);
+  assert(!txt(tree.root).includes("на остаток после первого взноса"));
+});
