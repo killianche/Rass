@@ -1,3 +1,5 @@
+import { archiveScreens, archiveSample } from "./src/archiveSamples";
+import { ArchiveList, ArchiveConfirm, ArchiveCard } from "./src/Archive";
 import {
   digestStringAsync,
   CryptoDigestAlgorithm,
@@ -141,6 +143,7 @@ function ClosedPreview() {
   return <StaffNotice closed done={() => {}} />;
 }
 const demos = {
+  ...archiveScreens,
   locked: ["ClosedPreview", {}],
   signin: ["LoginCheck", {}],
   welcome: ["WelcomePreview", {}],
@@ -193,6 +196,9 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  ArchiveList,
+  ArchiveConfirm,
+  ArchiveCard,
   ...(preview ? { WelcomePreview, ClosedPreview } : {}),
   Team,
   LoginCheck,
@@ -313,6 +319,8 @@ function Demo({ back }) {
         if (!alive) return;
         const data = loadStores(raw ? JSON.parse(raw) : null);
         if (preview) data.active = 0;
+        if (archiveScreens[preview])
+          data.shops[0] = archiveSample(data.shops[0], preview);
         if (["first", "firstitem", "newclient"].includes(preview)) {
           data.shops[0] = {
             items: [],

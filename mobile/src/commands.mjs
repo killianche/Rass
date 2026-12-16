@@ -1,5 +1,11 @@
 import { editStaff } from "./team.mjs";
-import { create, record, saveClient, saveItem } from "./store.mjs";
+import {
+  archiveEntry,
+  create,
+  record,
+  saveClient,
+  saveItem,
+} from "./store.mjs";
 import { editShop, savePlan, templates } from "./shops.mjs";
 import { conversation, finish } from "./workday.mjs";
 import { closeDeal, moveReceipt, revise } from "./lifecycle.mjs";
@@ -7,6 +13,9 @@ import { closeDeal, moveReceipt, revise } from "./lifecycle.mjs";
 // Both modes use the same domain operations. The API never accepts a replacement database.
 export function applyCommand(db, { type, data: x }) {
   switch (type) {
+    case "archive":
+    case "restore":
+      return archiveEntry(db, x, type === "restore");
     case "staff":
       return editStaff(db, x);
     case "client":

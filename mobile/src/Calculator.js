@@ -59,7 +59,7 @@ function Estimate({ navigation, route, primary }) {
     [rate, change] = useState(""),
     [error, issue] = useState(""),
     [v, variant] = useState(0);
-  const item = db.items.find((x) => x.id === id),
+  const item = db.items.find((x) => x.id === id && !x.archivedAt),
     actualV = item?.variants[v] ? v : 0;
   const cost = item ? item.variants[actualV][1] : price;
   const amount = (x) => (/^\d+$/.test(String(x)) ? Number(x) : NaN);
@@ -121,8 +121,10 @@ function Estimate({ navigation, route, primary }) {
     setCustom({ months: n, pct: r });
     close();
   }
-  const options = db.items.filter((x) =>
-    x.name.toLowerCase().includes(input.trim().toLowerCase()),
+  const options = db.items.filter(
+    (x) =>
+      !x.archivedAt &&
+      x.name.toLowerCase().includes(input.trim().toLowerCase()),
   );
   return (
     <Page>

@@ -113,19 +113,21 @@ export function lookup(db, query) {
     String(s ?? "")
       .toLowerCase()
       .includes(q);
-  const clients = db.clients.filter(
-    (c) =>
-      match(c.name) ||
-      (digits &&
-        /^[+\d ()-]+$/.test(q) &&
-        [c.phone, c.other].some(
-          (n) => phoneKey(n).includes(digits) || phoneKey(n) === phoneKey(q),
-        )),
-  );
+  const clients = db.clients
+    .filter((c) => !c.archivedAt)
+    .filter(
+      (c) =>
+        match(c.name) ||
+        (digits &&
+          /^[+\d ()-]+$/.test(q) &&
+          [c.phone, c.other].some(
+            (n) => phoneKey(n).includes(digits) || phoneKey(n) === phoneKey(q),
+          )),
+    );
   const ids = new Set(clients.map((c) => c.id));
-  const items = db.items.filter(
-    (x) => match(x.name) || x.variants.some((v) => match(v[0])),
-  );
+  const items = db.items
+    .filter((x) => !x.archivedAt)
+    .filter((x) => match(x.name) || x.variants.some((v) => match(v[0])));
   const deals = db.deals.filter(
     (d) =>
       ids.has(d.clientId) ||

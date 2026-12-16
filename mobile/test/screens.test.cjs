@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -209,7 +209,7 @@ for (let os of ["ios", "android"])
       screen(...action);
       tap("С тёплым полом");
       type("Количество", "80");
-      tap("Рассчитать рассрочку");
+      tap("Выбрать покупателя");
       screen(...action);
       tap("Амир Алиев");
       screen(...action);
@@ -1598,4 +1598,148 @@ test("Сотрудник • калькулятор, выбор покупате
   assert.equal(action[1].deposit, 15600);
   screen(...action);
   assert(txt(tree.root).includes("78 000"));
+});
+
+test("Архив • запрет при долге, карточка, совпадение телефона и отмена", (t) => {
+  const save = db;
+  t.after(() => {
+    db = save;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  screen("ClientCard", { id: 1 });
+  tap("В архив");
+  screen(...action);
+  assert.match(txt(tree.root), /Рассрочка открыта/);
+  tap("iPhone 16");
+  assert.equal(action[0], "Deal");
+  db = o.saveClient(db, { name: "Проверка", phone: "+70000000026" });
+  const id = db.clients[0].id;
+  screen("ClientCard", { id });
+  assert(!txt(tree.root).includes("0 ₽"));
+  tap("В архив");
+  screen(...action);
+  tap("Перенести в архив");
+  screen(...action);
+  assert.equal(db.clients[0].archivedAt, o.day);
+  tap("Отменить");
+  assert(!db.clients[0].archivedAt);
+  screen("ArchiveConfirm", { kind: "client", id });
+  tap("Перенести в архив");
+  screen("ClientForm");
+  type("Телефон", "80000000026");
+  tap("Проверить карточку");
+  screen(...action);
+  assert.match(txt(tree.root), /К анкете/);
+  tap("Восстановить клиента");
+  assert(!db.clients[0].archivedAt);
+});
+
+test("Архив • 17 состояний на четырёх ширинах iOS и Android", (t) => {
+  const rn = mocks["react-native"],
+    dims = rn.useWindowDimensions,
+    platform = rn.Platform.OS,
+    old = db;
+  t.after(() => {
+    db = old;
+    rn.Platform.OS = platform;
+    rn.useWindowDimensions = dims;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  const titles = [
+    "КЛИЕНТЫ · 13",
+    "Все рассрочки закрыты",
+    "Перенести в архив?",
+    "КЛИЕНТЫ · 2",
+    "Восстановить клиента",
+    "15 000",
+    "Проверить карточку",
+    "К анкете",
+    "ТОВАРЫ И УСЛУГИ · 5",
+    "В архив",
+    "128 ГБ, 256 ГБ",
+    "Отменить",
+    "ТОВАРЫ И УСЛУГИ · 3",
+    "Восстановить товар",
+    "Восстановить услугу",
+    "Снова в списке",
+    "Архив пуст",
+  ];
+  for (const os of ["ios", "android"])
+    for (const width of [320, 375, 402, 470]) {
+      rn.Platform.OS = os;
+      rn.useWindowDimensions = () => ({ width, height: 830, fontScale: 1 });
+      let i = 0;
+      for (const [key, route] of Object.entries(o.archiveScreens)) {
+        db = o.archiveSample(o.workdayDemo(), key);
+        screen(...route);
+        const text = txt(tree.root);
+        assert(text.includes(titles[i]), key + ": " + text.slice(0, 125));
+        if (key === "arEmpty")
+          assert.equal(tree.root.findAllByType("TextInput").length, 0);
+        if (key === "arPerson")
+          assert(!text.includes("Остаток в нашем магазине"));
+        if (key === "arList") {
+          tap("Услуги");
+          assert(!txt(tree.root).includes("iPhone 16"));
+        }
+        if (key === "arRestore") {
+          assert(text.includes("72 000"));
+          tap("Восстановить товар");
+          assert.equal(action[0], "Catalog");
+          assert(!db.items[1].archivedAt);
+        }
+        i++;
+      }
+      assert.equal(i, 17);
+    }
+});
+test("Архив • исправление оплаты не открывает долг скрытого клиента", () => {
+  const data = o.archiveSample(o.workdayDemo(), "arCustomer");
+  const d = data.deals.find((x) => x.clientId === 13),
+    e = d.events[0];
+  assert.throws(
+    () =>
+      o.record(data, d.id, {
+        date: e.date,
+        value: 0,
+        key: "fix",
+        replaces: e.key,
+        reason: "Ошибка",
+      }),
+    /восстановите клиента/i,
+  );
+});
+
+test("Архив • отмена возвращает исходный поиск и фильтр, без доступа из новой продажи", (t) => {
+  const old = db;
+  t.after(() => {
+    db = old;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  db = o.archiveSample(o.workdayDemo(), "arUndo");
+  screen("Catalog", { clientId: 1 });
+  assert(!txt(tree.root).includes("iPhone 16"));
+  assert(!txt(tree.root).includes("Архив"));
+  assert.equal(o.lookup(db, "iPhone 16").items.length, 0);
+  screen("Catalog");
+  tap("Товары");
+  type("Название или вариант", "128 ГБ");
+  act(() =>
+    tree.update(
+      React.createElement(Wrapper, {
+        name: "Catalog",
+        params: { archiveNotice: { kind: "item", id: 2, archived: true } },
+      }),
+    ),
+  );
+  tap("Услуги");
+  type("Название или вариант", "Монтаж");
+  tap("Отменить");
+  assert(txt(tree.root).includes("iPhone 16"));
+  assert.equal(tree.root.findByType("TextInput").props.value, "128 ГБ");
+  assert(!txt(tree.root).includes("Монтаж отопления"));
 });

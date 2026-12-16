@@ -104,7 +104,34 @@ export function duplicateClient(db, c) {
       [phoneKey(x.phone), phoneKey(x.other)].some((p) => numbers.includes(p)),
   );
 }
+export function archiveEntry(db, { kind, id }, restore) {
+  requireValue(
+    (kind === "client" || kind === "item") &&
+      Number.isSafeInteger(id) &&
+      id > 0,
+    "Проверьте запись.",
+  );
+  const key = kind === "client" ? "clients" : "items";
+  const row = db[key].find((x) => x.id === id);
+  requireValue(
+    row && !!row.archivedAt === restore,
+    "Список изменился. Обновите данные.",
+  );
+  if (!restore && kind === "client")
+    requireValue(
+      !db.deals.some((d) => d.clientId === id && summary(d).rest > 0),
+      "Сначала закройте все рассрочки клиента.",
+    );
+  const next = { ...row };
+  if (restore) delete next.archivedAt;
+  else next.archivedAt = day;
+  return { ...db, [key]: db[key].map((x) => (x === row ? next : x)) };
+}
 export function saveClient(db, c) {
+  requireValue(
+    !c.archivedAt && !db.clients.some((x) => x.id === c.id && x.archivedAt),
+    "Сначала восстановите клиента.",
+  );
   const name = c.name.trim(),
     phone = c.phone.trim(),
     other = c.other?.trim() || "";
@@ -130,7 +157,13 @@ export function saveClient(db, c) {
     "Проверьте телефон. Пример +7 000 000 00 01.",
   );
   requireValue(phoneKey(phone) !== phoneKey(other), "Укажите другой номер.");
-  requireValue(!duplicateClient(db, c), "Этот номер уже есть.");
+  const clash = duplicateClient(db, c);
+  requireValue(
+    !clash,
+    clash?.archivedAt
+      ? "Номер найден в архиве. Обратитесь к администратору."
+      : "Этот номер уже есть.",
+  );
   requireValue(
     !c.id || db.clients.some((x) => x.id === c.id),
     "Клиент не найден.",
@@ -303,6 +336,11 @@ export function record(db, id, event) {
       "Выберите способ получения.",
     );
   } else requireValue(!old && event.note?.trim(), "Введите текст разговора.");
+  if (old && event.value < old.value)
+    requireValue(
+      !db.clients?.some((c) => c.id === d.clientId && c.archivedAt),
+      "Сначала восстановите клиента из архива, чтобы открыть долг.",
+    );
   const entry = {
     ...event,
     recorded: day,
@@ -336,6 +374,10 @@ export function findDeals(db, filter = "open", q = "") {
   });
 }
 export function saveItem(db, item) {
+  requireValue(
+    !item.archivedAt && !db.items.some((x) => x.id === item.id && x.archivedAt),
+    "Сначала восстановите позицию.",
+  );
   const name = item.name.trim();
   requireValue(name && item.variants.length, "Заполните название и цену.");
   const variants = item.variants.map(([label, v]) => [label.trim(), Number(v)]);
@@ -382,6 +424,10 @@ export function create(db, a) {
   }
   const item = db.items.find((x) => x.id === a.item),
     variant = item?.variants[a.variant];
+  requireValue(
+    !buyer.archivedAt && !item?.archivedAt,
+    "Клиент или позиция в архиве. Сначала восстановите запись.",
+  );
   requireValue(
     variant && positive(a.qty, 100000),
     "Выберите позицию, вариант и количество.",

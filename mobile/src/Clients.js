@@ -1,8 +1,10 @@
+import { ArchiveLink, ArchiveNotice, ArchiveCard, dealCount } from "./Archive";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Plus } from "lucide-react-native";
 import {
+  Add,
   T,
   Small,
   Row,
@@ -17,7 +19,6 @@ import {
   useStore,
   flex,
   rust,
-  ink,
   night,
   gold,
   dim,
@@ -49,11 +50,14 @@ export function Clients({ navigation, route }) {
   const p = route.params || {},
     q = query.trim().toLowerCase(),
     digits = phoneKey(q);
-  const clients = db.clients.filter(
-    (c) =>
-      c.name.toLowerCase().includes(q) ||
-      (digits && [c.phone, c.other].some((x) => phoneKey(x).includes(digits))),
-  );
+  const clients = db.clients
+    .filter((c) => !c.archivedAt)
+    .filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (digits &&
+          [c.phone, c.other].some((x) => phoneKey(x).includes(digits))),
+    );
   const groups = new Map(db.clients.map((c) => [c.id, []]));
   for (const d of db.deals) groups.get(d.clientId)?.push(d);
   return (
@@ -61,29 +65,50 @@ export function Clients({ navigation, route }) {
       {p.pick ? (
         <Step n={1} review={p.review} />
       ) : (
-        <Bar back={p.more ? "Ещё" : "Рассрочки"} />
+        <Bar back={p.more ? "Ещё" : "Рассрочки"}>
+          <Add
+            label="Новый клиент"
+            onPress={() => navigation.push("ClientForm", p)}
+          />
+        </Bar>
       )}
       <Heading>{p.pick ? "Покупатель" : "Клиенты"}</Heading>
+      <ArchiveNotice
+        route={route}
+        navigation={navigation}
+        restoreFilters={() => set(query)}
+      />
       <SearchBox text={query} set={set} placeholder="Имя или телефон" />
-      <Link
-        style={{ alignSelf: "flex-start" }}
-        icon={Plus}
-        onPress={() => navigation.push("ClientForm", p)}
-      >
-        Новый клиент
-      </Link>
-      <Small style={sale.gap}>
-        {q ? "НАЙДЕНО" : "ВСЕ КЛИЕНТЫ"} · {clients.length}
-      </Small>
+      {p.pick && (
+        <Link
+          style={{ alignSelf: "flex-start" }}
+          icon={Plus}
+          onPress={() => navigation.push("ClientForm", p)}
+        >
+          Новый клиент
+        </Link>
+      )}
+      <Row style={{ marginTop: 8, minHeight: 48 }}>
+        <Small size={12} b>
+          {q ? "НАЙДЕНО" : "КЛИЕНТЫ"} · {clients.length}
+        </Small>
+        {!p.pick && <ArchiveLink navigation={navigation} kind="client" />}
+      </Row>
       {!clients.length && <T>Клиенты не найдены</T>}
       {clients.map((c) => {
         const list = groups.get(c.id),
-          { rest, late } = balance(list);
+          count = list.filter((d) => summary(d).rest > 0).length;
         return (
           <Row key={c.id} style={sale.line} adapt>
             <Tap
               style={{ flexGrow: 1, flexShrink: 1 }}
-              onPress={() => navigation.push("ClientCard", { ...p, id: c.id })}
+              onPress={() =>
+                navigation.push("ClientCard", {
+                  ...p,
+                  archiveNotice: undefined,
+                  id: c.id,
+                })
+              }
             >
               <Row adapt>
                 <Row style={{ flexShrink: 1 }}>
@@ -93,43 +118,28 @@ export function Clients({ navigation, route }) {
                     <Small>{c.phone || "Телефон не указан"}</Small>
                   </View>
                 </Row>
-                <View style={{ alignItems: "flex-end", gap: 4 }}>
-                  <T b size={15} color={late ? rust : ink}>
-                    {late
-                      ? "Просрочка"
-                      : rest
-                        ? "Открыто"
-                        : list.length
-                          ? "Закрыто"
-                          : "Новый"}
-                  </T>
-                  {!!rest && (
-                    <Small color={late ? rust : ink}>
-                      {money(late || rest)}
-                    </Small>
-                  )}
-                </View>
+                <T b size={14} style={{ maxWidth: "48%", textAlign: "right" }}>
+                  {count ? dealCount(count) : "Без долга"}
+                </T>
               </Row>
             </Tap>
-            <Tap
-              label={(p.pick ? "Выбрать · " : "Новая рассрочка · ") + c.name}
-              style={{
-                minWidth: 48,
-                alignItems: "center",
-                backgroundColor: "#f3eadf",
-                borderRadius: 24,
-                paddingHorizontal: 10,
-              }}
-              onPress={() => selectBuyer(navigation, p, c.id)}
-            >
-              {p.pick ? (
+            {p.pick && (
+              <Tap
+                label={"Выбрать · " + c.name}
+                style={{
+                  minWidth: 48,
+                  alignItems: "center",
+                  backgroundColor: "#f3eadf",
+                  borderRadius: 24,
+                  paddingHorizontal: 10,
+                }}
+                onPress={() => selectBuyer(navigation, p, c.id)}
+              >
                 <T b color={rust} size={15}>
                   Выбрать
                 </T>
-              ) : (
-                <Plus color={rust} size={19} />
-              )}
-            </Tap>
+              </Tap>
+            )}
           </Row>
         );
       })}
@@ -140,7 +150,9 @@ export function ClientForm({ navigation, route }) {
   const { db, commit } = useStore(),
     p = route.params || {};
   const [c, set] = useState(
-      () => db.clients.find((x) => x.id === p.id) || { name: "", phone: "" },
+      () =>
+        db.clients.find((x) => x.id === p.id) ||
+        p.example || { name: "", phone: "" },
     ),
     [error, msg] = useState("");
   const [section, switchSection] = useState("Контакты");
@@ -172,7 +184,7 @@ export function ClientForm({ navigation, route }) {
           Сохранить
         </Link>
       </Bar>
-      <Heading>{p.firstSale ? "Новый клиент" : "Анкета клиента"}</Heading>
+      <Heading>{!c.id ? "Новый клиент" : "Анкета клиента"}</Heading>
       <Choices
         labels={["Контакты", "Данные", "Поручитель"]}
         value={section}
@@ -228,15 +240,27 @@ export function ClientForm({ navigation, route }) {
             {duplicate && k === "phone" && (
               <View style={sale.block}>
                 <T b color={rust}>
-                  Этот номер уже есть
+                  {duplicate.archivedAt
+                    ? "Клиент с этим номером в архиве"
+                    : "Этот номер уже есть"}
                 </T>
                 <T>{duplicate.name}</T>
                 {!db.member && (
                   <Link
                     style={{ alignSelf: "flex-start" }}
-                    onPress={() => open(duplicate.id)}
+                    onPress={() =>
+                      duplicate.archivedAt
+                        ? navigation.push("ArchiveCard", {
+                            kind: "client",
+                            id: duplicate.id,
+                            fromForm: true,
+                          })
+                        : open(duplicate.id)
+                    }
                   >
-                    Открыть карточку
+                    {duplicate.archivedAt
+                      ? "Проверить карточку"
+                      : "Открыть карточку"}
                   </Link>
                 )}
               </View>
@@ -260,6 +284,13 @@ export function ClientCard({ navigation, route }) {
     c = db.clients.find((x) => x.id === p.id);
   const list = db.deals.filter((x) => x.clientId === p.id),
     { rest, late } = balance(list);
+  if (c?.archivedAt)
+    return (
+      <ArchiveCard
+        navigation={navigation}
+        route={{ params: { kind: "client", id: p.id } }}
+      />
+    );
   if (!c)
     return (
       <Page>
@@ -289,16 +320,29 @@ export function ClientCard({ navigation, route }) {
         </View>
       </Row>
       <View style={[sale.block, { backgroundColor: "#29292a" }]}>
-        <Small color={dim}>Остаток в нашем магазине</Small>
-        <T b color={white} size={35}>
-          {money(rest)}
-        </T>
-        <Row style={{ marginTop: 16 }}>
-          <Small color={dim}>Из него просрочено</Small>
-          <T b color={gold}>
-            {money(late)}
-          </T>
-        </Row>
+        {!rest ? (
+          <>
+            <T b color={white} size={19}>
+              {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
+            </T>
+            <Small color={dim} style={{ marginTop: 8 }}>
+              Долга в нашем магазине нет
+            </Small>
+          </>
+        ) : (
+          <>
+            <Small color={dim}>Остаток в нашем магазине</Small>
+            <T b color={white} size={35}>
+              {money(rest)}
+            </T>
+            <Row style={{ marginTop: 16 }}>
+              <Small color={dim}>Из него просрочено</Small>
+              <T b color={gold}>
+                {money(late)}
+              </T>
+            </Row>
+          </>
+        )}
       </View>
       {[
         ["Адрес", c.address],
@@ -373,6 +417,9 @@ export function ClientCard({ navigation, route }) {
           </Tap>
         );
       })}
+      {!p.pick && !p.search && (
+        <ArchiveLink kind="client" id={c.id} navigation={navigation} />
+      )}
     </Page>
   );
 }

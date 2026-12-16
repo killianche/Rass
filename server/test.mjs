@@ -557,3 +557,51 @@ test("Рабочее место • личные продажи по идент�
   const closed = await call("state", null, w.token, 401);
   assert.match(closed.error, /Доступ закрыт/);
 });
+
+test("Архив • долг, история, запрет продажи и дубликатов, восстановление и права", async (t) => {
+  const { call, restart } = await setup(t);
+  const owner = await call("register", user);
+  let v = 0;
+  const change = (type, data, status = 200, token = owner.token) =>
+    call("commands", cmd(status === 200 ? v++ : v, type, data), token, status);
+  await change("client", client);
+  await change("item", item);
+  const before = await change("deal", deal);
+  const person = { kind: "client", id: 1 },
+    product = { kind: "item", id: 1 };
+  await change("archive", person, 422);
+  await change("client", { name: "Второй", phone: "+70000000021" });
+  await change("archive", { ...person, id: 2 });
+  await change("client", { name: "Третий", phone: "80000000021" }, 422);
+  await change("deal", { ...deal, key: randomUUID(), clientId: 2 }, 422);
+  const entry = cmd(v++, "archive", product);
+  const archived = await call("commands", entry, owner.token);
+  assert.equal(archived.db.items[0].archivedAt, entry.day);
+  assert.deepEqual(archived.db.deals, before.db.deals);
+  assert.equal((await call("commands", entry, owner.token)).version, v);
+  await change("item", { ...item, id: 1 }, 422);
+  await change("deal", { ...deal, key: randomUUID() }, 422);
+  await change("restore", { kind: "other", id: 1 }, 422);
+  const a = {
+    name: "Пример",
+    login: "staff.arch",
+    password: randomUUID(),
+    rights: ["sales", "clients", "catalog"],
+  };
+  await change("staff", a);
+  const staff = await call("employee", a);
+  assert.equal(staff.db.items.length, 0);
+  assert.equal(staff.db.clients.length, 1);
+  await change("restore", product, 403, staff.token);
+  await restart();
+  const back = await change("restore", product);
+  assert.deepEqual(back.db.items, before.db.items);
+  assert.deepEqual(back.db.deals, before.db.deals);
+  await change("restore", { ...person, id: 2 });
+  const ready = await change("deal", {
+    ...deal,
+    key: randomUUID(),
+    clientId: 2,
+  });
+  assert.equal(ready.db.deals.length, 2);
+});

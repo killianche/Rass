@@ -1,3 +1,4 @@
+import { ArchiveLink, ArchiveNotice, ArchiveCard } from "./Archive";
 import { MenuRow } from "./Controls";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
@@ -12,7 +13,6 @@ import {
   Check,
   Camera,
   X,
-  ArrowRight,
 } from "lucide-react-native";
 import {
   T,
@@ -88,7 +88,7 @@ export function Catalog({ navigation, route }) {
     [filter, choose] = useState(0),
     [q, search] = useState("");
   const clientId = route.params?.clientId;
-  if (clientId && !db.items.length)
+  if (clientId && !db.items.some((i) => !i.archivedAt))
     return (
       <Page>
         <Step n={2} />
@@ -113,14 +113,16 @@ export function Catalog({ navigation, route }) {
         />
       </Page>
     );
-  const items = db.items.filter(
-    (x) =>
-      (!filter || x.service === (filter === 2)) &&
-      [x.name, ...x.variants.map((v) => v[0])]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()),
-  );
+  const items = db.items
+    .filter((i) => !i.archivedAt)
+    .filter(
+      (x) =>
+        (!filter || x.service === (filter === 2)) &&
+        [x.name, ...x.variants.map((v) => v[0])]
+          .join(" ")
+          .toLowerCase()
+          .includes(q.trim().toLowerCase()),
+    );
   return (
     <Page>
       {clientId ? (
@@ -139,32 +141,33 @@ export function Catalog({ navigation, route }) {
       ) : (
         <>
           <Bar back={route.params?.newDeal ? "Рассрочки" : "Ещё"}>
-            <Link
-              onPress={() =>
-                navigation.navigate("Рассрочки", { screen: "List" })
-              }
-            >
-              Рассрочки
-            </Link>
-          </Bar>
-          <Row>
-            <Heading>Каталог</Heading>
             <Add
               onPress={() => navigation.push("Editor")}
               label="Новая позиция"
             />
-          </Row>
-          <SearchBox
-            text={q}
-            set={search}
-            placeholder="Найти товар или услугу"
+          </Bar>
+          <Heading>Каталог</Heading>
+          <ArchiveNotice
+            navigation={navigation}
+            route={route}
+            restoreFilters={() => {
+              search(q);
+              choose(filter);
+            }}
           />
+          <SearchBox text={q} set={search} placeholder="Название или вариант" />
           <Tabs
             labels={["Все", "Товары", "Услуги"]}
             index={filter}
             set={choose}
             counts={[]}
           />
+          <Row style={{ marginTop: 8, minHeight: 48 }}>
+            <Small size={12} b>
+              ТОВАРЫ И УСЛУГИ · {items.length}
+            </Small>
+            <ArchiveLink kind="item" navigation={navigation} />
+          </Row>
         </>
       )}
       {items.map((x) => (
@@ -455,6 +458,13 @@ export function Item({ navigation, route }) {
     item = db.items.find((x) => x.id === route.params.id);
   const [choice, set] = useState(route.params.variant ?? 0),
     [qty, amount] = useState(String(route.params.qty ?? 1));
+  if (item?.archivedAt)
+    return (
+      <ArchiveCard
+        navigation={navigation}
+        route={{ params: { kind: "item", id: item.id } }}
+      />
+    );
   const v = choice < item.variants.length ? choice : 0;
   const rate = item.variants[v][1],
     n = Number(qty),
@@ -571,7 +581,6 @@ export function Item({ navigation, route }) {
       <Button
         disabled={!ok}
         style={{ marginVertical: 20 }}
-        icon={ArrowRight}
         onPress={() =>
           route.params.clientId
             ? navigation.push("Checkout", {
@@ -586,11 +595,16 @@ export function Item({ navigation, route }) {
               })
         }
       >
-        {route.params.clientId ? "Выбрать условия" : "Рассчитать рассрочку"}
+        {route.params.clientId ? "Выбрать условия" : "Выбрать покупателя"}
       </Button>
       <Small>
         Количество и вариант выбираются отдельно для каждого клиента.
       </Small>
+      {!route.params.clientId &&
+        !route.params.search &&
+        !route.params.fromCalc && (
+          <ArchiveLink kind="item" id={item.id} navigation={navigation} />
+        )}
     </Page>
   );
 }

@@ -108,7 +108,7 @@ export function Deals({ navigation }) {
           <Button
             style={sale.gap}
             onPress={() =>
-              db.clients.length
+              db.clients.some((c) => !c.archivedAt)
                 ? navigation.push("Clients", { pick: true })
                 : navigation.push("ClientForm", { firstSale: true })
             }

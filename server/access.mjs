@@ -33,13 +33,16 @@ export function project(state, member) {
     clients: [],
     items: [],
   };
-  if (has("sales") || has("catalog")) view.items = db.items;
+  if (has("sales") || has("catalog"))
+    view.items = db.items.filter((i) => !i.archivedAt);
   if (has("sales") || has("clients")) {
-    view.clients = db.clients.map(({ id, name, phone }) => ({
-      id,
-      name,
-      phone,
-    }));
+    view.clients = db.clients
+      .filter((c) => !c.archivedAt)
+      .map(({ id, name, phone }) => ({
+        id,
+        name,
+        phone,
+      }));
   }
   if (has("sales")) {
     view.sales = db.deals

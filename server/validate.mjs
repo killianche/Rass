@@ -69,6 +69,10 @@ function image(x, media) {
 export function execute(db, cmd, media) {
   const x = cmd.data;
   switch (cmd.type) {
+    case "archive":
+    case "restore":
+      fields(x, "kind id");
+      break;
     case "staff":
       check(x && typeof x === "object" && !Array.isArray(x));
       break;
