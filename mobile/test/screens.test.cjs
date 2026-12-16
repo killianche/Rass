@@ -1696,23 +1696,31 @@ test("Архив • 17 состояний на четырёх ширинах iO
       assert.equal(i, 17);
     }
 });
-test("Архив • исправление оплаты не открывает долг скрытого клиента", () => {
-  const data = o.archiveSample(o.workdayDemo(), "arCustomer");
-  const d = data.deals.find((x) => x.clientId === 13),
+test("05 • уменьшение платежа возвращает клиента из архива с причиной", () => {
+  const db = o.archiveSample(o.workdayDemo(), "arCustomer");
+  const d = db.deals.find((x) => x.clientId === 13),
     e = d.events[0];
-  assert.throws(
-    () =>
-      o.record(data, d.id, {
-        date: e.date,
-        value: 0,
-        key: "fix",
-        replaces: e.key,
-        reason: "Ошибка",
-      }),
-    /восстановите клиента/i,
+  const event = {
+    date: e.date,
+    value: 0,
+    key: "fix",
+    replaces: e.key,
+    reason: "Ошибка",
+  };
+  const next = o.record(db, d.id, event);
+  assert(db.clients.find((x) => x.id === 13).archivedAt);
+  assert(!next.clients.find((x) => x.id === 13).archivedAt);
+  assert.equal(o.summary(next.deals.find((x) => x.id === d.id)).rest, e.value);
+  assert(
+    next.operations.some(
+      (x) =>
+        x.id === d.id &&
+        x.reason.includes("Ошибка") &&
+        x.title.includes("восстановлен"),
+    ),
   );
+  assert.equal(o.record(next, d.id, event), next);
 });
-
 test("Архив • отмена возвращает исходный поиск и фильтр, без доступа из новой продажи", (t) => {
   const old = db;
   t.after(() => {

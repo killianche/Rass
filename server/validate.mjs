@@ -132,7 +132,7 @@ export function execute(db, cmd, media) {
       fields(x, "id");
       break;
     case "payment":
-      fields(x, "id event");
+      fields(x, "id event confirmed");
       fields(x.event, "key value date method memo reason replaces photo");
       check(Number.isSafeInteger(x.event.value));
       image(x.event, media);

@@ -293,6 +293,16 @@ export function summary(d) {
     due: late || next?.rest || 0,
   };
 }
+export function similarPayment(d, { date, value, method }) {
+  return !d || !(value > 0)
+    ? null
+    : d.events.find(
+        (e) =>
+          e.value === value &&
+          e.date === date &&
+          (e.method || "Наличные") === (method || "Наличные"),
+      );
+}
 export function record(db, id, event) {
   const d = db.deals.find((x) => x.id === id);
   requireValue(
@@ -339,11 +349,10 @@ export function record(db, id, event) {
       "Выберите способ получения.",
     );
   } else requireValue(!old && event.note?.trim(), "Введите текст разговора.");
-  if (old && event.value < old.value)
-    requireValue(
-      !db.clients?.some((c) => c.id === d.clientId && c.archivedAt),
-      "Сначала восстановите клиента из архива, чтобы открыть долг.",
-    );
+  const restore =
+    old &&
+    event.value < old.value &&
+    db.clients?.some((c) => c.id === d.clientId && c.archivedAt);
   const entry = {
     ...event,
     recorded: day,
@@ -355,6 +364,25 @@ export function record(db, id, event) {
     : [entry, ...d.events];
   return {
     ...db,
+    ...(restore
+      ? {
+          clients: archiveEntry(db, { kind: "client", id: d.clientId }, true)
+            .clients,
+          operations: [
+            {
+              key: key(),
+              id: d.id,
+              type: "Исправления",
+              title: "Клиент восстановлен из архива",
+              reason: "После исправления открыт долг. " + event.reason,
+              actor: entry.actor,
+              date: day,
+              loggedAt: entry.loggedAt,
+            },
+            ...(db.operations || []),
+          ],
+        }
+      : {}),
     deals: db.deals.map((x) => (x === d ? { ...x, events } : x)),
   };
 }
@@ -539,6 +567,14 @@ export function create(db, a) {
     clientId: buyer.id,
     key: a.key,
     signature: JSON.stringify(a),
+    rulesVersion: "rub-1",
+    currency: "RUB",
+    unit: item.unit,
+    quantity: a.qty,
+    unitPrice: variant[1],
+    variantName: variant[0],
+    itemId: a.item,
+    buyerAtSale: { id: buyer.id, name: buyer.name, phone: buyer.phone },
     actor: db.actingAs || db.shop?.owner || "Алина",
     loggedAt: Date.now(),
     start: day,

@@ -1,3 +1,4 @@
+export const checkDelay = (n) => Math.min(60000, 12000 * 2 ** Math.min(n, 3));
 const offline = "Нет ответа от сервера. Проверьте подключение.";
 export function makeClient({
   url,
@@ -35,6 +36,7 @@ export function makeClient({
       id,
       dealId: data.id,
       event,
+      ...(data.confirmed ? { confirmed: true } : {}),
       status,
       missingPhoto: !!photo && !event.photo,
       canRetry:
@@ -180,6 +182,7 @@ export function makeClient({
         return await sendPayment(current, {
           id: current.pending.dealId,
           event: current.pending.event,
+          ...(current.pending.confirmed ? { confirmed: true } : {}),
         });
       }
       await vault.deleteItemAsync(paymentKey());

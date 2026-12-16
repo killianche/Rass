@@ -37,6 +37,7 @@ import {
   summary,
   key,
   allocation,
+  similarPayment,
 } from "./store.mjs";
 
 function Buyer({ d, detail }) {
@@ -109,15 +110,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         : text && (!Number.isSafeInteger(value) || (!old && !value))
           ? "Укажите сумму в целых рублях."
           : "";
-  const similar =
-    !old &&
-    value > 0 &&
-    d.events.find(
-      (e) =>
-        e.value === value &&
-        e.date === when &&
-        (!e.method || e.method === method),
-    );
+  const similar = !old && similarPayment(d, { date: when, value, method });
   const [separate, confirmSeparate] = useState(false);
   const [conflict, showConflict] = useState(null);
   const valid =
@@ -177,7 +170,11 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
       submitCommand(
         commit,
         "payment",
-        { id: d.id, event },
+        {
+          id: d.id,
+          event,
+          ...(similar && separate ? { confirmed: true } : {}),
+        },
         () => {
           posted.current = true;
           close();
@@ -453,6 +450,14 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
             <Pair label="Получено" value={money(value)} />
             <Pair label="Новый остаток" value={money(s.rest - value)} />
             {old && <T>{reason}</T>}
+            {old &&
+              value < old.value &&
+              db.clients?.some((c) => c.id === d.clientId && c.archivedAt) && (
+                <Small>
+                  Долг откроется снова. Клиент вернётся из архива, а причина
+                  сохранится в журнале.
+                </Small>
+              )}
             <Small style={sale.gap}>Только запись в журнале магазина</Small>
             {!!similar && (
               <>

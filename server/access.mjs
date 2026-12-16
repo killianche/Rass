@@ -90,7 +90,13 @@ export function project(state, member) {
           deposit,
           parts,
           dates,
-          events: events.map(({ value, date }) => ({ value, date })),
+          events: events
+            .filter((e) => e.value)
+            .map(({ value, date, method }) => ({
+              value,
+              date,
+              method: method || "Наличные",
+            })),
         }),
       );
   }

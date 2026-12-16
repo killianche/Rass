@@ -49,7 +49,7 @@ async function setup(t, options = {}) {
     assert.equal(response.status, status, result.error || path);
     return result;
   }
-  return { restart, call };
+  return { restart, call, path: join(dir, "test.sqlite") };
 }
 const cmd = (version, type, data, id = randomUUID()) => ({
   version,
@@ -657,4 +657,135 @@ test("04 • черновик владельца сохраняется на с�
   assert.equal(final.db.drafts.length, 0);
   assert.equal(final.db.deals.length, 1);
   assert.equal(summary(final.db.deals[0]).rest, 25200);
+});
+test("05 • повтор ключа, два кассира, отзыв доступа и похожая сумма", async (t) => {
+  const { call } = await setup(t);
+  const owner = await call("register", user);
+  let version = 0;
+  const put = (type, data, token = owner.token) =>
+    call("commands", cmd(version++, type, data), token);
+  await put("client", client);
+  await put("item", item);
+  await put("deal", { ...deal, price: 10000, deposit: 0, pct: 0 });
+  const cashiers = [];
+  for (const login of ["cash.one", "cash.two"]) {
+    const password = randomUUID();
+    await put("staff", { name: login, login, password, rights: ["payments"] });
+    cashiers.push(
+      (await call("employee", { login, password, liveRights: true })).token,
+    );
+  }
+  const payment = (value, method = "Карта") => ({
+    id: 125,
+    event: { date: "2026-12-16", value, key: randomUUID(), method },
+  });
+  const first = cmd(version, "payment", payment(7000)),
+    second = cmd(version, "payment", payment(7000));
+  const results = await Promise.all(
+    [first, second].map(async (c, i) => {
+      try {
+        return await call("commands", c, cashiers[i]);
+      } catch (e) {
+        if (e.actual === 409) return null;
+        throw e;
+      }
+    }),
+  );
+  assert.equal(results.filter(Boolean).length, 1);
+  const i = results[0] ? 0 : 1,
+    winner = [first, second][i],
+    operator = cashiers[i],
+    other = cashiers[1 - i];
+  version++;
+  const ret = await call("commands", winner, operator);
+  assert.equal(ret.version, version);
+  assert.equal((await call("lookup/125", null, other)).rest, 3000);
+  await call("commands", winner, other, 409);
+  await call("status/" + winner.id, null, other, 403);
+  await call("commands", cmd(version, "payment", winner.data), other, 409);
+  await call("commands", cmd(version, "payment", payment(7000)), operator, 422);
+  const paid = await put("payment", payment(500), operator);
+  assert.equal(paid.db.queue[0].events[0].method, "Карта");
+  const duplicate = payment(500);
+  await call("commands", cmd(version, "payment", duplicate), other, 422);
+  await put("payment", { ...duplicate, confirmed: true }, other);
+  await put("payment", payment(500, "Наличные"), operator);
+  const end = await put("staff", { id: i + 1, rights: ["sales"] });
+  assert.equal(summary(end.db.deals[0]).rest, 1500);
+  await call("commands", winner, operator, 403);
+  await call("status/" + winner.id, null, operator, 403);
+});
+test("05 • перенос откатывается после сбоя базы, после восстановления повтор не создаёт доход", async (t) => {
+  const { call, restart, path } = await setup(t);
+  const { token } = await call("register", user);
+  const send = (v, type, data) => call("commands", cmd(v, type, data), token);
+  await send(0, "client", client);
+  await send(1, "item", item);
+  await send(2, "deal", { ...deal, price: 20000, pct: 0, deposit: 0 });
+  await send(3, "deal", {
+    ...deal,
+    key: randomUUID(),
+    price: 28000,
+    pct: 0,
+    deposit: 0,
+  });
+  const event = {
+    key: randomUUID(),
+    value: 5000,
+    date: "2026-12-16",
+    method: "Наличные",
+  };
+  const before = await send(4, "payment", { id: 125, event });
+  const move = cmd(5, "transfer", {
+    id: 125,
+    input: {
+      key: event.key,
+      target: 126,
+      reason: "Ошибка выбора",
+      confirmed: true,
+    },
+  });
+  const { DatabaseSync, backup } = await import("node:sqlite");
+  const sql = new DatabaseSync(path);
+  try {
+    sql.exec(
+      "CREATE TRIGGER test_abort BEFORE INSERT ON requests BEGIN SELECT RAISE(ABORT,'test rollback'); END;",
+    );
+    await call("commands", move, token, 500);
+    sql.exec("DROP TRIGGER test_abort");
+    await restart();
+    assert.deepEqual((await call("state", null, token)).db, before.db);
+    const result = await call("commands", move, token);
+    const copy = path + ".backup";
+    await backup(sql, copy);
+    const mirror = new DatabaseSync(copy, { readOnly: true });
+    try {
+      assert.equal(
+        mirror.prepare("PRAGMA quick_check").get().quick_check,
+        "ok",
+      );
+      assert.deepEqual(
+        JSON.parse(mirror.prepare("SELECT state FROM shops").get().state),
+        result.db,
+      );
+      assert.equal(
+        mirror
+          .prepare("SELECT COUNT(*) n FROM requests WHERE id=?")
+          .get(move.id).n,
+        1,
+      );
+    } finally {
+      mirror.close();
+    }
+    await restart();
+    const repeated = await call("commands", move, token);
+    assert.deepEqual(result.db, repeated.db);
+    assert.deepEqual(
+      result.db.deals.map((d) => summary(d).rest),
+      [23000, 20000],
+    );
+    assert.equal(report(result.db).received, 5000);
+  } finally {
+    sql.close();
+  }
 });

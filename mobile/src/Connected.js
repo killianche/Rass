@@ -29,7 +29,7 @@ import {
 import { Input } from "./Controls";
 import { Problem, sale } from "./SaleUI";
 import { setBusinessDay, demoDay } from "./store.mjs";
-import { makeClient } from "./api.mjs";
+import { makeClient, checkDelay } from "./api.mjs";
 const Stack = createNativeStackNavigator();
 const preset = process.env.EXPO_PUBLIC_RASS_API_URL;
 const development = __DEV__
@@ -246,6 +246,7 @@ export function Connected({ local, Workspace }) {
   const [returning, mark] = useState(false);
   const [rightsUpdated, changed] = useState(0);
   const [epoch, resetStack] = useState(0);
+  const checks = useRef({});
   const api = useRef(),
     lock = useRef(false),
     alive = useRef(true);
@@ -527,13 +528,27 @@ export function Connected({ local, Workspace }) {
     });
     let active = true,
       checking = false;
-    const check =
-      state.pending?.status === "waiting"
-        ? setInterval(() => {
-            if (AppState.currentState === "active" && !lock.current)
-              run(() => api.current.read(), null, true, false, undefined, true);
-          }, 12000)
-        : null;
+    let check;
+    if (state.pending?.status === "waiting") {
+      const id = state.pending.id;
+      if (checks.current.id !== id) checks.current = { id, n: 0 };
+      async function poll() {
+        if (!active) return;
+        if (AppState.currentState === "active" && !lock.current) {
+          checks.current.n++;
+          await run(
+            () => api.current.read(),
+            null,
+            true,
+            false,
+            undefined,
+            true,
+          );
+        }
+        if (active) check = setTimeout(poll, checkDelay(checks.current.n));
+      }
+      check = setTimeout(poll, checkDelay(checks.current.n));
+    } else checks.current = {};
     const timer = state.db.member
       ? setInterval(async () => {
           if (checking || lock.current || AppState.currentState !== "active")
@@ -569,7 +584,7 @@ export function Connected({ local, Workspace }) {
     return () => {
       active = false;
       clearInterval(timer);
-      clearInterval(check);
+      clearTimeout(check);
       sub.remove();
     };
   }, [state]);

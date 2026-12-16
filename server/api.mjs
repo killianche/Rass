@@ -129,6 +129,8 @@ export function makeServer({ path, today = moscow, sendCode }) {
  CREATE TABLE IF NOT EXISTS staff_sessions(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,member INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS live_staff(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,blocked INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS requests(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(shop,id));
+ CREATE TABLE IF NOT EXISTS request_actors(shop INTEGER NOT NULL,id TEXT NOT NULL,actor INTEGER NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(shop,id),FOREIGN KEY(shop,id) REFERENCES requests(shop,id));
+ CREATE TABLE IF NOT EXISTS payment_intents(shop INTEGER NOT NULL REFERENCES shops(id),intent TEXT NOT NULL,actor INTEGER NOT NULL,fingerprint TEXT NOT NULL,PRIMARY KEY(shop,intent));
  CREATE TABLE IF NOT EXISTS payment_attempts(shop INTEGER NOT NULL REFERENCES shops(id),id TEXT NOT NULL,actor INTEGER NOT NULL,applied INTEGER NOT NULL,PRIMARY KEY(shop,id));
  CREATE TABLE IF NOT EXISTS images(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(shop,id));`);
   const get = (q, ...args) => sql.prepare(q).get(...args);
@@ -493,6 +495,59 @@ export function makeServer({ path, today = moscow, sendCode }) {
         );
         return project(state, member);
       }
+      const payment = c.type === "payment",
+        intent = payment && c.data?.event?.key,
+        actor = memberId ?? 0;
+      function remember() {
+        run("INSERT INTO requests VALUES(?,?,?)", shop, c.id, fingerprint);
+        run(
+          "INSERT INTO request_actors VALUES(?,?,?,?)",
+          shop,
+          c.id,
+          actor,
+          c.type,
+        );
+        if (payment)
+          run(
+            "INSERT INTO payment_attempts VALUES(?,?,?,1)",
+            shop,
+            c.id,
+            actor,
+          );
+      }
+      if (payment) {
+        requireThat(
+          typeof intent === "string" &&
+            intent.length > 0 &&
+            intent.length <= 2000,
+          422,
+          "Проверьте номер операции.",
+        );
+        const prior = get(
+          "SELECT actor,fingerprint FROM payment_intents WHERE shop=? AND intent=?",
+          shop,
+          intent,
+        );
+        // Compare the business operation before the version. A new transport
+        // request may carry an already accepted receipt after a timeout.
+        const body = digest(JSON.stringify(c.data));
+        if (prior) {
+          requireThat(
+            prior.actor === actor && prior.fingerprint === body,
+            409,
+            "Запись уже изменена.",
+          );
+          remember();
+          return project(state, member);
+        }
+        run(
+          "INSERT INTO payment_intents VALUES(?,?,?,?)",
+          shop,
+          intent,
+          actor,
+          body,
+        );
+      }
       requireThat(
         state.version === c.version && c.day === state.day,
         409,
@@ -539,14 +594,7 @@ export function makeServer({ path, today = moscow, sendCode }) {
         JSON.stringify(next),
         shop,
       );
-      run("INSERT INTO requests VALUES(?,?,?)", shop, c.id, fingerprint);
-      if (c.type === "payment")
-        run(
-          "INSERT INTO payment_attempts VALUES(?,?,?,1)",
-          shop,
-          c.id,
-          memberId ?? 0,
-        );
+      remember();
       return project(snapshot(shop), member);
     });
   }
@@ -645,6 +693,12 @@ export function makeServer({ path, today = moscow, sendCode }) {
             transaction(() => {
               const id = route.slice(7),
                 actor = memberId ?? 0;
+              const viewer = visible();
+              if (
+                viewer.db.member &&
+                !viewer.db.member.rights.includes("payments")
+              )
+                return { ...viewer, applied: false, checked: id };
               const found = get(
                 "SELECT actor,applied FROM payment_attempts WHERE shop=? AND id=?",
                 shop,
@@ -669,17 +723,49 @@ export function makeServer({ path, today = moscow, sendCode }) {
                   actor,
                 );
               }
-              return { ...visible(), applied: !!found?.applied, checked: id };
+              return { ...viewer, applied: !!found?.applied, checked: id };
             }),
           );
         }
         if (!post && /^status\/[a-f0-9-]{36}$/.test(route)) {
-          const applied = !!get(
-            "SELECT id FROM requests WHERE shop=? AND id=?",
-            shop,
-            route.slice(7),
-          );
-          return send({ ...visible(), applied });
+          const id = route.slice(7),
+            view = visible();
+          const saved =
+            get(
+              "SELECT actor,kind FROM request_actors WHERE shop=? AND id=?",
+              shop,
+              id,
+            ) ??
+            get(
+              "SELECT actor,'payment' AS kind FROM payment_attempts WHERE shop=? AND id=? AND applied=1",
+              shop,
+              id,
+            );
+          if (saved) {
+            requireThat(
+              saved.actor === (memberId ?? 0),
+              403,
+              "Запись недоступна.",
+            );
+            if (view.db.member) {
+              const right = {
+                client: "clients",
+                item: "catalog",
+                deal: "sales",
+                payment: "payments",
+              }[saved.kind];
+              requireThat(
+                right && view.db.member.rights.includes(right),
+                403,
+                "Недостаточно прав.",
+              );
+            }
+          }
+          const applied =
+            !!saved ||
+            (!memberId &&
+              !!get("SELECT id FROM requests WHERE shop=? AND id=?", shop, id));
+          return send({ ...view, applied });
         }
         if (!post && /^images\/[a-f0-9]{64}$/.test(route)) {
           if (memberId) {

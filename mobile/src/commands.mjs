@@ -5,6 +5,7 @@ import {
   dropDraft,
   create,
   record,
+  similarPayment,
   saveClient,
   saveItem,
 } from "./store.mjs";
@@ -31,6 +32,14 @@ export function applyCommand(db, { type, data: x }) {
     case "deal":
       return create(db, x);
     case "payment":
+      if (!x.event.replaces && x.confirmed !== true) {
+        const d = db.deals.find((d) => d.id === x.id),
+          match = similarPayment(d, x.event);
+        if (match && !d.events.some((e) => e.key === x.event.key))
+          throw Error(
+            "Похожий взнос уже есть. Подтвердите отдельное поступление в новой версии приложения.",
+          );
+      }
       return record(db, x.id, x.event);
     case "conversation":
       return conversation(db, x.id, x.input);

@@ -134,7 +134,21 @@ test("Обрыв после платежа • запрос статуса вм�
   assert(confirmed.reconciled && confirmed.applied);
   assert.equal(writes, 1);
   assert.equal(reads, 1);
-  await assert.rejects(b.save(second, payment), (e) => e.status === 409);
+  const replay = await b.save(second, payment);
+  assert.equal(replay.version, confirmed.version);
+  assert.equal(replay.db.deals[0].events.length, 1);
+  const change = (patch) => ({
+    ...payment,
+    data: { ...payment.data, event: { ...payment.data.event, ...patch } },
+  });
+  await assert.rejects(
+    b.save(second, change({ key: randomUUID() })),
+    (e) => e.status === 409,
+  );
+  await assert.rejects(
+    b.save(replay, change({ value: 1000 })),
+    (e) => e.status === 409,
+  );
   const latest = await b.read();
   assert.equal(latest.db.deals[0].events.length, 1);
   assert.equal(latest.db.deals[0].events[0].value, 2000);
@@ -343,7 +357,11 @@ test("Safety • потерянная попытка, поздний пакет,
   mode = "drop";
   const uncertain = await b.save(ok, {
     ...pay,
-    data: { ...pay.data, event: { ...pay.data.event, key: randomUUID() } },
+    data: {
+      ...pay.data,
+      confirmed: true,
+      event: { ...pay.data.event, key: randomUUID() },
+    },
   });
   assert.equal(uncertain.pending.status, "waiting");
   mode = "ok";
@@ -453,4 +471,11 @@ test("Safety • потерянная попытка, поздний пакет,
   const before = writes;
   assert(!(await b.retryPayment(stale.pending.id)).pending.canRetry);
   assert.equal(before, writes);
+});
+test("05 • паузы автоматической проверки увеличиваются до минуты", async () => {
+  const { checkDelay } = await import("../mobile/src/api.mjs");
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 1000].map(checkDelay),
+    [12000, 24000, 48000, 60000, 60000, 60000],
+  );
 });
