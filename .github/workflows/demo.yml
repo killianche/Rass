@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified]
+        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified, recheck]
       intel:
         type: boolean
         default: false
@@ -68,6 +68,10 @@ jobs:
             pages="safeHistory safeDetail safeEqual safeVoid safeWait safeHold safeDone safeMiss safeRetry safePlain"
             signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
           fi
+          if [[ "$TARGET" == recheck ]]; then
+            pages="safeHistory list deal"
+            signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
+          fi
           if [[ "$TARGET" == review ]]; then
             pages="phone create first newclient firstitem returning wrongpin otp list more checkout team addstaff handoff staffhome editstaff resetstaff taken closestaff restorestaff entry welcome"
           fi
@@ -115,8 +119,12 @@ jobs:
             sleep 40
           fi
           for page in $pages; do
+            if [[ -n "${signals:-}" && "$TARGET" != sheet ]]; then
+              xcrun simctl terminate "$device" app.rass.mobile || true
+              rm -f "$signals/ready-$page"
+            fi
             xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
-            if [[ "$TARGET" == employee || "$TARGET" == archive || "$TARGET" == safety || "$TARGET" == unified ]]; then
+            if [[ -n "${signals:-}" && "$TARGET" != sheet ]]; then
               for ((i=0; i<100; i++)); do
                 if [[ -f "$signals/ready-$page" ]]; then break; fi
                 sleep 1
@@ -126,7 +134,21 @@ jobs:
             else
               sleep 12
             fi
-            xcrun simctl io "$device" screenshot "previews/Rass-$page.png"
+            if [[ "$TARGET" == safety || "$TARGET" == unified || "$TARGET" == recheck ]]; then
+              # A ready signal from JS does not guarantee a visible native frame.
+              frame="$RUNNER_TEMP/frame.png"
+              for ((attempt=1; attempt<=12; attempt++)); do
+                xcrun simctl io "$device" screenshot "$frame"
+                if node mobile/scripts/preview-ready.cjs "$frame"; then
+                  mv "$frame" "previews/Rass-$page.png"
+                  break
+                fi
+                sleep 3
+              done
+              test -s "previews/Rass-$page.png" || { echo "::error::Empty preview: $page"; exit 1; }
+            else
+              xcrun simctl io "$device" screenshot "previews/Rass-$page.png"
+            fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
