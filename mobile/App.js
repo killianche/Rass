@@ -327,7 +327,10 @@ function Demo() {
                   "Item",
                   "Checkout",
                   "Editor",
-                ].includes(getFocusedRouteNameFromRoute(route))
+                ].includes(
+                  getFocusedRouteNameFromRoute(route) ??
+                    (i === 0 ? demos[preview]?.[0] : undefined),
+                )
                   ? { tabBarStyle: { display: "none" } }
                   : {}),
                 tabBarIcon: ios

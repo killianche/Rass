@@ -81,7 +81,8 @@ const S = StyleSheet.create({
     padding: 2,
   },
   line: { ...sale.line, paddingVertical: 13 },
-  right: { alignItems: "flex-end", flexShrink: 1, gap: 4 },
+  bounded: { maxWidth: "48%" },
+  right: { alignItems: "flex-end", flexShrink: 0, gap: 4 },
   chip: {
     borderRadius: 28,
     paddingHorizontal: 14,
@@ -150,7 +151,7 @@ function Period({ period, set }) {
     />
   );
 }
-function Entry({ deal, detail, value, status, warn, onPress, done }) {
+function Entry({ deal, detail, value, status, warn, onPress, done, note }) {
   const { db } = useStore(),
     client = db.clients.find((c) => c.id === deal.clientId);
   return (
@@ -161,9 +162,10 @@ function Entry({ deal, detail, value, status, warn, onPress, done }) {
           <View style={S.short}>
             <T b>{deal.client}</T>
             <Small>{detail ?? deal.name}</Small>
+            {!!note && <Small color={warn ? rust : sub}>{note}</Small>}
           </View>
         </Row>
-        <View style={S.right}>
+        <View style={note ? S.right : [S.right, S.bounded]}>
           {done ? (
             <CheckCircle2 color={good} size={21} />
           ) : (
@@ -316,8 +318,9 @@ export function Reports({ navigation }) {
         label="Продажи"
         detail={
           period
-            ? date(r.start) +
-              " – " +
+            ? (r.start.slice(0, 7) === day.slice(0, 7)
+                ? Number(r.start.slice(-2)) + "–"
+                : date(r.start) + " – ") +
               date(day) +
               " · " +
               r.sales.length +
@@ -832,11 +835,7 @@ export function Tasks({ navigation, route }) {
             done={x.done}
             warn={!x.done && x.date < day}
             value={x.date === day ? x.time : dayTitle(x.date)}
-            detail={
-              x.deal.name +
-              " · " +
-              (x.done ? x.kind : (x.date < day ? "Пропущено · " : "") + x.kind)
-            }
+            note={(!x.done && x.date < day ? "Пропущено · " : "") + x.kind}
             status={
               x.done
                 ? x.deal.task.done

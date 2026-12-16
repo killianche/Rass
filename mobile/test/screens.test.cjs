@@ -600,6 +600,12 @@ for (const os of ["ios", "android"])
       tap("Сегодня");
       tap("Задачи");
       screen(...action);
+      let deadline = tree.root
+        .findAllByType("Text")
+        .find((e) => txt(e) === "Вчера");
+      while (deadline.type !== "View") deadline = deadline.parent;
+      assert.equal(deadline.props.style.flexShrink, 0);
+      assert(txt(deadline).includes(o.money(3000)));
       tap("Амир Алиев");
       screen(...action);
       tap("Записать разговор");
