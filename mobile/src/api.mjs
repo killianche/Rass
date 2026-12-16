@@ -75,9 +75,14 @@ export function makeClient({
     async health() {
       const result = await call("health", undefined, false);
       if (result.ok !== true) throw Error("Проверьте адрес сервера Rass.");
+      return result;
     },
     async auth(route, input) {
       const { token: ticket, ...s } = await call(route, input, false);
+      if (route === "owner-code" && typeof s.challenge === "string")
+        return { challenge: s.challenge, retryAfter: s.retryAfter };
+      if (route === "owner-verify" && typeof s.registration === "string")
+        return { registration: s.registration };
       if (s.smsRequired) return { smsRequired: true };
       if (!ticket || !s.shopId) throw Error("Проверьте адрес сервера.");
       token = ticket;
@@ -89,7 +94,9 @@ export function makeClient({
         JSON.stringify({ url, token, shopId, memberId }),
       );
       if (
-        (route === "login" || route === "employee") &&
+        (route === "login" ||
+          route === "employee" ||
+          route === "owner-verify") &&
         (await vault.getItemAsync(pendingKey()))
       )
         return read();

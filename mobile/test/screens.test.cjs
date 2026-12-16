@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -15,7 +15,7 @@ const opts = {
   format: "cjs",
   platform: "node",
   packages: "external",
-  loader: { ".js": "jsx", ".jpg": "dataurl" },
+  loader: { ".js": "jsx", ".jpg": "dataurl", ".png": "dataurl" },
 };
 const code = require("esbuild").buildSync(opts).outputFiles[0].text;
 const out = {},
@@ -980,7 +980,7 @@ for (const os of ["ios", "android"])
       db = all.shops[1];
       screen("Deals");
       assert(txt(tree.root).includes("Тепло"));
-      go("Создать рассрочку");
+      go("Новая рассрочка");
       assert(txt(tree.root).includes("Новый клиент"));
       screen("Account");
       go("Телефон для входа");
@@ -1102,7 +1102,7 @@ test("Подключение приложения • вход, создание
     "expo-crypto": { randomUUID },
     "expo-secure-store": {
       getItemAsync: (k) => storage.get(k),
-      setItemAsync: (k, v) => storage.set(k, v),
+      setItemAsync: async (k, v) => storage.set(k, v),
       deleteItemAsync: (k) => storage.delete(k),
     },
     "react-native": {
@@ -1118,7 +1118,8 @@ test("Подключение приложения • вход, создание
     "@react-navigation/native-stack": {
       createNativeStackNavigator: () => ({
         Navigator: ({ children }) => children,
-        Screen: ({ children }) => children({ route: {}, navigation: nav }),
+        Screen: ({ children }) =>
+          children({ route: { params: { mode: "login" } }, navigation: nav }),
       }),
     },
   };
@@ -1351,3 +1352,128 @@ for (const [width, height, fontScale] of [
     },
   );
 }
+test("Первая продажа • пустой магазин сразу ведёт к созданию клиента и первой услуги", (t) => {
+  db = {
+    shop: { name: "Север", owner: "Владелец" },
+    clients: [],
+    items: [],
+    deals: [],
+  };
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  screen("Deals");
+  assert(!txt(tree.root).includes("Открытые"));
+  tap("Новая рассрочка");
+  assert.equal(action[0], "ClientForm");
+  screen(...action);
+  type("Имя и фамилия", "Проверка");
+  type("Телефон", "+70000000068");
+  tap("Сохранить");
+  assert.equal(action[0], "Catalog");
+  screen(...action);
+  tap("Услуга");
+  assert(action[1].service);
+  assert(action[1].clientId);
+  screen(...action);
+  assert(txt(tree.root).includes("Фиксированная цена"));
+});
+
+for (const [os, width] of [
+  ["ios", 320],
+  ["ios", 393],
+  ["android", 360],
+  ["android", 430],
+])
+  test(
+    os + " " + width + " • приветствие, номер, ошибка кода, создание магазина",
+    async (t) => {
+      const rn = mocks["react-native"],
+        dims = rn.useWindowDimensions;
+      rn.Platform.OS = os;
+      rn.useWindowDimensions = () => ({ width, height: 760, fontScale: 1 });
+      t.after(() => {
+        rn.useWindowDimensions = dims;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      screen("Welcome");
+      tap("Вход сотрудника");
+      assert.deepEqual(action, ["AccountAccess", { mode: "employee" }]);
+      tap("Я владелец");
+      assert.deepEqual(action, ["AccountAccess", { mode: "owner" }]);
+      let created,
+        checks = 0;
+      const request = async (route, input) => {
+        if (route === "owner-code")
+          return { challenge: "sample", retryAfter: 30 };
+        if (route === "owner-verify") {
+          checks++;
+          assert.equal(input.challenge, "sample");
+          if (input.code !== "1234") throw Error("Неверный код.");
+          return { registration: "verified" };
+        }
+        created = input;
+      };
+      act(() => {
+        tree.unmount();
+        tree = create(
+          React.createElement(o.OwnerStart, { navigation: nav, request }),
+        );
+      });
+      assert(!txt(tree.root).includes("учебный"));
+      const click = async (label) => {
+        await act(async () => {
+          await tree.root
+            .findAllByType("Pressable")
+            .find((x) => txt(x) === label)
+            .props.onPress();
+        });
+      };
+      const code = async (v) => {
+        await act(async () => {
+          await tree.root.findAllByType("TextInput")[0].props.onChangeText(v);
+        });
+      };
+      await click("Получить код");
+      assert.match(txt(tree.root), /Введите номер/);
+      type("Номер телефона", "+70000000024");
+      await click("Получить код");
+      assert.match(txt(tree.root), /Повторить через/);
+      await code("000");
+      assert.equal(checks, 0);
+      await code("0000");
+      assert.match(txt(tree.root), /Неверный код/);
+      await code("1234");
+      assert.match(txt(tree.root), /Создайте магазин/);
+      type("Название магазина", " Север ");
+      await click("Создать магазин");
+      assert.deepEqual(created, {
+        phone: "+70000000024",
+        name: "Север",
+        registration: "verified",
+      });
+    },
+  );
+test("Владелец • без провайдера СМС сразу доступен серверный вход по паролю", async (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  await act(async () => {
+    tree = create(
+      React.createElement(o.OwnerStart, {
+        navigation: nav,
+        client: { health: async () => ({ ownerSms: false }) },
+      }),
+    );
+  });
+  assert(!txt(tree.root).includes("Получить код"));
+  type("Номер телефона", "+70000000028");
+  tap("Продолжить с паролем");
+  assert.deepEqual(action, [
+    "AccountAccess",
+    { mode: "login", phone: "+70000000028" },
+  ]);
+});

@@ -1,3 +1,4 @@
+import { ownerAccess } from "./owner.mjs";
 import {
   normalizeLogin,
   validLogin,
@@ -211,6 +212,37 @@ export function makeServer({ path, today = moscow, sendCode }) {
       run("INSERT INTO staff_sessions VALUES(?,?)", digest(token), member.id);
     return { ...project(snapshot(id), member), token, recovery };
   }
+  const owner = ownerAccess({
+    sendCode,
+    verified: (phone) =>
+      transaction(() => {
+        const shop = get("SELECT id FROM shops WHERE phone=?", phone);
+        return shop ? issue(shop.id) : null;
+      }),
+    create: (phone, name) =>
+      transaction(() => {
+        requireThat(
+          !get("SELECT id FROM shops WHERE phone=?", phone),
+          409,
+          "Магазин уже создан. Войдите заново.",
+        );
+        const db = addShop(
+          { shops: [] },
+          { login: phone, name, owner: "Владелец" },
+        ).shops[0];
+        // SMS-only accounts have no usable password or recovery code.
+        db.shop.smsOnly = true;
+        const id = run(
+          "INSERT INTO shops(phone,salt,verifier,recovery,state) VALUES(?,?,?,?,?)",
+          phone,
+          secret(),
+          randomBytes(64),
+          secret(),
+          JSON.stringify(db),
+        ).lastInsertRowid;
+        return issue(id);
+      }),
+  });
   const attempts = new Map();
   let hashing = 0;
   async function access(route, data, hash, ip) {
@@ -224,6 +256,14 @@ export function makeServer({ path, today = moscow, sendCode }) {
       429,
       "Слишком много попыток. Повторите через минуту.",
     );
+    if (["owner-code", "owner-verify", "owner-create"].includes(route))
+      return owner(route, data, ip);
+    if (sendCode && (route === "register" || route === "phone"))
+      requireThat(
+        false,
+        422,
+        "Подтвердите номер по СМС в новой версии приложения.",
+      );
     const password = data.password;
     requireThat(
       typeof password === "string" &&
@@ -490,13 +530,19 @@ export function makeServer({ path, today = moscow, sendCode }) {
           post = req.method === "POST";
         requireThat(post || req.method === "GET", 405);
         if (!post && route === "health")
-          return send({ ok: get("SELECT 1 AS healthy").healthy === 1 });
+          return send({
+            ok: get("SELECT 1 AS healthy").healthy === 1,
+            ownerSms: !!sendCode,
+          });
         const hash = digest(
           /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization)?.[1] ?? "",
         );
         const auth =
           post &&
           [
+            "owner-code",
+            "owner-verify",
+            "owner-create",
             "employee-check",
             "employee",
             "login",

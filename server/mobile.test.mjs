@@ -192,3 +192,54 @@ test("Вход сотрудника с другого устройства, пр
   });
   assert.equal(await workerDevice.open().restore(), null);
 });
+
+test("Первый вход владельца • подтверждение, новый магазин, повторный вход со второго устройства", async (t) => {
+  let pin;
+  const s = makeServer({
+    path: ":memory:",
+    sendCode: async (_, code) => {
+      pin = code;
+    },
+  });
+  s.listen(0, "127.0.0.1");
+  await once(s, "listening");
+  t.after(() => s.close());
+  const url = "http://127.0.0.1:" + s.address().port + "/v1";
+  const phone = "+70000000019";
+  function mobile() {
+    const store = new Map();
+    const vault = {
+      getItemAsync: (k) => store.get(k),
+      setItemAsync: (k, v) => store.set(k, v),
+      deleteItemAsync: (k) => store.delete(k),
+    };
+    return () => makeClient({ url, vault, uuid: randomUUID });
+  }
+  const one = mobile(),
+    first = one();
+  const { challenge } = await first.auth("owner-code", { phone });
+  assert.equal(await one().restore(), null);
+  const { registration } = await first.auth("owner-verify", {
+    phone,
+    challenge,
+    code: pin,
+  });
+  assert.equal(await one().restore(), null);
+  const state = await first.auth("owner-create", {
+    phone,
+    registration,
+    name: "Север",
+  });
+  assert.equal((await one().restore()).db.shop.name, "Север");
+  assert.equal(state.db.deals.length, 0);
+  const second = mobile()();
+  const next = await second.auth("owner-code", { phone });
+  const again = await second.auth("owner-verify", {
+    phone,
+    challenge: next.challenge,
+    code: pin,
+  });
+  assert.equal(state.shopId, again.shopId);
+  await second.logout();
+  assert.equal((await one().restore()).shopId, state.shopId);
+});

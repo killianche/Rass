@@ -1,3 +1,4 @@
+import { OwnerStart } from "./Welcome";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
 import { View, Alert } from "react-native";
@@ -110,6 +111,35 @@ export function Access({ navigation, route }) {
         addShop(old, { name: v.name, owner: v.owner, login: phone }),
       );
   }
+  if (!step && back)
+    return (
+      <OwnerStart
+        demo
+        back={back}
+        navigation={navigation}
+        request={async (route, data) => {
+          if (route === "owner-code")
+            return { challenge: "demo", retryAfter: 30 };
+          if (route === "owner-verify") {
+            if (data.code !== "1624")
+              throw Error("Код не подошёл. Попробуйте ещё раз.");
+            const active = shopIndex(all, data.phone);
+            if (active >= 0) {
+              enter(active);
+              return;
+            }
+            return { registration: "demo" };
+          }
+          session((old) =>
+            addShop(old, {
+              login: data.phone,
+              name: data.name,
+              owner: "Владелец",
+            }),
+          );
+        }}
+      />
+    );
   if (!step)
     return (
       <Page>
@@ -232,15 +262,21 @@ export function Account({ navigation }) {
       </Row>
       <Input label="Имя владельца" {...bind("owner")} />
       <Problem message={error} />
-      <MenuRow
-        title="Телефон для входа"
-        detail={s.login}
-        icon={Phone}
-        onPress={() => navigation.push("PhoneChange")}
-      />
+      {s.smsOnly ? (
+        <Pair label="Телефон для входа" value={s.login} />
+      ) : (
+        <MenuRow
+          title="Телефон для входа"
+          detail={s.login}
+          icon={Phone}
+          onPress={() => navigation.push("PhoneChange")}
+        />
+      )}
       <Small style={sale.gap}>
         {commit.remote
-          ? "Данные хранятся на сервере. После выхода понадобится номер и пароль."
+          ? s.smsOnly
+            ? "Данные хранятся на сервере. Для входа понадобится код из СМС."
+            : "Данные хранятся на сервере. После выхода понадобится номер и пароль."
           : "После выхода записи останутся на этом устройстве. Вход моделируется учебным кодом."}
       </Small>
       <Link
@@ -253,10 +289,7 @@ export function Account({ navigation }) {
       >
         Выйти из аккаунта
       </Link>
-      <MenuRow
-        title="Сотрудники"
-        onPress={() => navigation.push("Team")}
-      />
+      <MenuRow title="Сотрудники" onPress={() => navigation.push("Team")} />
       <MenuRow
         title="Настройки"
         onPress={() => navigation.push("Section", { i: 7 })}

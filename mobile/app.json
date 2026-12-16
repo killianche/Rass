@@ -8,6 +8,9 @@
       "bundleIdentifier": "app.rass.mobile",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "CFBundleDisplayName": "Rass Business"
       }
     },
     "android": {
@@ -28,6 +31,7 @@
         }
       ]
     ],
-    "userInterfaceStyle": "light"
+    "userInterfaceStyle": "light",
+    "icon": "./assets/ios-icon.png"
   }
 }

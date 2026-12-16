@@ -1,3 +1,4 @@
+import { Stamp } from "./Welcome";
 import { shift } from "./workday.mjs";
 import { shopInfo } from "./shops.mjs";
 import React, { useState } from "react";
@@ -80,6 +81,43 @@ export function Deals({ navigation }) {
     [query, set] = useState(""),
     [sort, order] = useState(0),
     [modal, pick] = useState(false);
+  if (!db.deals.length)
+    return (
+      <Page refresh>
+        <Bar storeName={shopInfo(db).name}>
+          <Link onPress={() => navigation.push("Clients")}>Клиенты</Link>
+        </Bar>
+        <Heading>Рассрочки</Heading>
+        <View
+          style={{
+            flexGrow: 1,
+            justifyContent: "center",
+            paddingHorizontal: 15,
+            paddingBottom: 55,
+          }}
+        >
+          <View style={styles.center}>
+            <Stamp />
+          </View>
+          <Heading size={28} center>
+            Первая продажа
+          </Heading>
+          <T color={sub} center style={sale.gap}>
+            Добавьте клиента и товар или услугу прямо при оформлении.
+          </T>
+          <Button
+            style={sale.gap}
+            onPress={() =>
+              db.clients.length
+                ? navigation.push("Clients", { pick: true })
+                : navigation.push("ClientForm", { firstSale: true })
+            }
+          >
+            Новая рассрочка
+          </Button>
+        </View>
+      </Page>
+    );
   const list = findDeals(db, ["open", "late", "closed"][index], query).map(
     (d) => ({ ...d, s: summary(d) }),
   );
@@ -182,26 +220,10 @@ export function Deals({ navigation }) {
           </Tap>
         );
       })}
-      {!db.deals.length && !query && index === 0 ? (
-        <View style={sale.block}>
-          <Heading size={26}>Первая продажа</Heading>
-          <Small>
-            Добавьте покупателя и товар или услугу. Проверьте график перед
-            сохранением.
-          </Small>
-          <Button
-            style={sale.gap}
-            onPress={() => navigation.push("Clients", { pick: true })}
-          >
-            Создать рассрочку
-          </Button>
-        </View>
-      ) : (
-        !list.length && (
-          <T center color={sub} style={{ marginTop: 35 }}>
-            Здесь пока нет рассрочек
-          </T>
-        )
+      {!list.length && (
+        <T center color={sub} style={{ marginTop: 35 }}>
+          Здесь пока нет рассрочек
+        </T>
       )}
       <Small style={{ marginTop: 16 }}>
         {remote

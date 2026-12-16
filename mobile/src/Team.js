@@ -1,10 +1,10 @@
+import { Brand } from "./Welcome";
 import React, { useState } from "react";
 import { View, Switch, useWindowDimensions } from "react-native";
 import {
   Check,
   Eye,
   EyeOff,
-  Store as StoreIcon,
   ChevronRight,
   LockKeyhole,
 } from "lucide-react-native";
@@ -283,19 +283,9 @@ export function EmployeeAccess({ auth, busy, error, sample }) {
   return (
     <Page>
       <Bar back="Назад" />
-      <Row style={[sale.gap, { justifyContent: "flex-start" }]}>
-        <View
-          style={[
-            styles.center,
-            { width: 44, height: 44, backgroundColor: gold, borderRadius: 13 },
-          ]}
-        >
-          <StoreIcon color={ink} size={23} />
-        </View>
-        <T title size={24}>
-          Rass Business
-        </T>
-      </Row>
+      <View style={sale.gap}>
+        <Brand />
+      </View>
       <Heading>Вход сотрудника</Heading>
       <Small style={sale.gap}>
         Введите данные, которые вам передал администратор. Магазин откроется

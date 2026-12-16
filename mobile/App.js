@@ -110,7 +110,31 @@ const sampleEmployee = preview
       rights: ["sales", "payments", "clients"],
     }
   : undefined;
+import { Welcome, OwnerStart } from "./src/Welcome";
+function WelcomePreview({ navigation, route }) {
+  const params = route.params;
+  if (!params.step)
+    return <Welcome navigation={navigation} returning={params.returning} />;
+  return (
+    <OwnerStart
+      navigation={navigation}
+      preview={{ phone: "+7 000 000 00 42", ...params }}
+      request={async () => {}}
+    />
+  );
+}
 const demos = {
+  welcome: ["WelcomePreview", {}],
+  phone: ["WelcomePreview", { step: "phone" }],
+  otp: ["WelcomePreview", { step: "code" }],
+  create: ["WelcomePreview", { step: "shop", name: "Север" }],
+  newclient: ["ClientForm", { firstSale: true }],
+  firstitem: ["Catalog", { clientId: 1 }],
+  returning: ["WelcomePreview", { returning: true }],
+  wrongpin: [
+    "WelcomePreview",
+    { step: "code", error: "Код не подошёл. Попробуйте ещё раз." },
+  ],
   team: ["Team", {}],
   addstaff: ["TeamForm", { sample: sampleEmployee }],
   handoff: ["TeamForm", { sample: sampleEmployee, handoff: true }],
@@ -150,6 +174,7 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  ...(preview ? { WelcomePreview } : {}),
   Team,
   LoginCheck,
   TeamForm,
@@ -269,6 +294,20 @@ function Demo({ back }) {
         if (!alive) return;
         const data = loadStores(raw ? JSON.parse(raw) : null);
         if (preview) data.active = 0;
+        if (["first", "firstitem", "newclient"].includes(preview)) {
+          data.shops[0] = {
+            items: [],
+            deals: [],
+            clients: [],
+            shop: {
+              name: "Север",
+              owner: "Владелец",
+              login: "+7 000 000 00 42",
+              phone: "+7 000 000 00 42",
+            },
+            demo: true,
+          };
+        }
         current.current = data;
         set(data);
       })

@@ -1,9 +1,19 @@
+import { MenuRow } from "./Controls";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
 import * as Picker from "expo-image-picker";
 import { File, Paths } from "expo-file-system";
-import { Plus, Minus, Check, Camera, X, ArrowRight } from "lucide-react-native";
+import {
+  Box,
+  Wrench,
+  Plus,
+  Minus,
+  Check,
+  Camera,
+  X,
+  ArrowRight,
+} from "lucide-react-native";
 import {
   T,
   Small,
@@ -78,6 +88,31 @@ export function Catalog({ navigation, route }) {
     [filter, choose] = useState(0),
     [q, search] = useState("");
   const clientId = route.params?.clientId;
+  if (clientId && !db.items.length)
+    return (
+      <Page>
+        <Step n={2} />
+        <Heading>Товар или услуга</Heading>
+        <Small style={{ marginVertical: 16 }}>
+          Добавьте первую позицию. Она сохранится в каталоге для следующих
+          продаж.
+        </Small>
+        <MenuRow
+          icon={Box}
+          title="Товар"
+          detail="Например, телефон или холодильник"
+          onPress={() =>
+            navigation.push("Editor", { clientId, service: false })
+          }
+        />
+        <MenuRow
+          icon={Wrench}
+          title="Услуга"
+          detail="Например, монтаж отопления"
+          onPress={() => navigation.push("Editor", { clientId, service: true })}
+        />
+      </Page>
+    );
   const items = db.items.filter(
     (x) =>
       (!filter || x.service === (filter === 2)) &&
@@ -155,8 +190,9 @@ export function Editor({ route, navigation }) {
       original || {
         name: "",
         desc: "",
-        service: false,
-        unit: "шт.",
+        service: !!route.params?.service,
+        unit: route.params?.service ? "услуга" : "шт.",
+        icon: route.params?.service ? "tool" : "box",
         variants: [["", ""]],
       },
   );

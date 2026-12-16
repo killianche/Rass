@@ -351,12 +351,16 @@ test("Сотрудники • защита прав, отзыв сеансов,
 });
 test("СМС • после проверки пароля, однократный код и ограничение попыток", async (t) => {
   let sms;
-  const { call } = await setup(t, {
+  const options = {
     sendCode: async (phone, code) => {
       sms = { phone, code };
     },
-  });
+  };
+  const config = {};
+  const { call, restart } = await setup(t, config);
   await call("register", user);
+  Object.assign(config, options);
+  await restart();
   await call("login", { ...user, password: randomUUID() }, null, 401);
   assert.equal(sms, undefined);
   const reply = await call("login", user);
@@ -433,4 +437,62 @@ test("Глобальные логины • разные магазины, пр�
   );
   assert((await call("employee", { login, password: fresh })).db.reports);
   assert.equal((await call("state", null, other.token)).shopId, b.shopId);
+});
+test("Владелец • подтверждение телефона, создание только по названию и повторный вход", async (t) => {
+  const phone = user.phone;
+  let delivered;
+  const { call, restart } = await setup(t, {
+    sendCode: async (p, code) => {
+      delivered = code;
+    },
+  });
+  const request = await call("owner-code", { phone });
+  assert.match(delivered, /^\d{4}$/);
+  assert(!request.code && !request.token);
+  await call("owner-code", { phone }, null, 429);
+  const proof = { phone, challenge: request.challenge, code: delivered };
+  await call(
+    "owner-verify",
+    { ...proof, code: delivered === "0000" ? "9999" : "0000" },
+    null,
+    401,
+  );
+  await call("owner-verify", { ...proof, phone: "+70000000033" }, null, 401);
+  const first = await call("owner-verify", proof);
+  assert(first.registration && !first.token);
+  await call("owner-verify", proof, null, 401);
+  const data = { phone, name: "Север", registration: first.registration };
+  await call("owner-create", { ...data, name: "  " }, null, 422);
+  await call("owner-create", { ...data, phone: "+70000000020" }, null, 401);
+  const shop = await call("owner-create", data);
+  assert.equal(shop.db.shop.name, "Север");
+  assert(shop.token);
+  assert.deepEqual(shop.db.deals, []);
+  await call("owner-create", data, null, 401);
+  await call("logout", {}, shop.token);
+  await restart();
+  const again = await call("owner-code", { phone });
+  const known = await call("owner-verify", {
+    phone,
+    challenge: again.challenge,
+    code: delivered,
+  });
+  assert.equal(known.shopId, shop.shopId);
+  assert(known.token);
+  assert(!known.registration);
+});
+test("Владелец • без отправителя код не выдается, после пяти ошибок проверка закрыта", async (t) => {
+  const phone = user.phone;
+  const plain = await setup(t);
+  await plain.call("owner-code", { phone }, null, 503);
+  let code;
+  const { call } = await setup(t, {
+    sendCode: async (p, v) => {
+      code = v;
+    },
+  });
+  const { challenge } = await call("owner-code", { phone });
+  for (let i = 0; i < 5; i++)
+    await call("owner-verify", { phone, challenge, code: "xxxx" }, null, 401);
+  await call("owner-verify", { phone, challenge, code }, null, 401);
 });

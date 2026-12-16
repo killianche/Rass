@@ -1,3 +1,4 @@
+import { OwnerStart, Welcome } from "./Welcome";
 import { EmployeeAccess } from "./Team";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -42,6 +43,9 @@ function AccessForm({
   route,
   connect,
   auth,
+  ownerRequest,
+  returning,
+  client,
   error,
   busy,
   url,
@@ -53,7 +57,7 @@ function AccessForm({
   const mode = route.params?.mode ?? "login";
   const [sms, requireCode] = useState(false);
   const [values, set] = useState({
-    phone: "",
+    phone: route.params?.phone ?? "",
     password: "",
     owner: "",
     name: "",
@@ -73,6 +77,18 @@ function AccessForm({
       />
     );
   }
+  if (url && !code && !route.params?.mode)
+    return (
+      <Welcome navigation={navigation} returning={returning} error={error} />
+    );
+  if (mode === "owner")
+    return (
+      <OwnerStart
+        navigation={navigation}
+        request={ownerRequest}
+        client={client}
+      />
+    );
   if (mode === "employee")
     return <EmployeeAccess auth={auth} busy={busy} error={error} />;
   if (code)
@@ -97,7 +113,7 @@ function AccessForm({
   }[mode];
   return (
     <Page>
-      <Bar back={mode === "login" ? undefined : "Назад"}>
+      <Bar back={url ? "Назад" : undefined}>
         <Small>Rass · Сервер</Small>
       </Bar>
       <Heading>{!url ? "Подключение" : title}</Heading>
@@ -175,7 +191,10 @@ function AccessForm({
               <Link
                 disabled={busy}
                 onPress={() =>
-                  navigation.push("AccountAccess", { mode: "register" })
+                  navigation.push("AccountAccess", {
+                    mode: "register",
+                    phone: values.phone,
+                  })
                 }
               >
                 Создать магазин
@@ -191,7 +210,10 @@ function AccessForm({
               <Link
                 disabled={busy}
                 onPress={() =>
-                  navigation.push("AccountAccess", { mode: "recover" })
+                  navigation.push("AccountAccess", {
+                    mode: "recover",
+                    phone: values.phone,
+                  })
                 }
               >
                 Восстановить доступ
@@ -220,12 +242,17 @@ export function Connected({ local, Workspace }) {
   const [error, show] = useState(""),
     [busy, wait] = useState(false),
     [refreshing, spin] = useState(false);
+  const [returning, mark] = useState(false);
   const [epoch, resetStack] = useState(0);
   const api = useRef(),
     lock = useRef(false),
     alive = useRef(true);
   function accept(next) {
-    if (next) setBusinessDay(next.day);
+    if (next) {
+      setBusinessDay(next.day);
+      mark(true);
+      vault.setItemAsync("rass.seen.v1", "yes").catch(() => {});
+    }
     update(next);
     show("");
   }
@@ -249,6 +276,7 @@ export function Connected({ local, Workspace }) {
       }
       api.current = client;
       address(base);
+      mark(!!(await vault.getItemAsync("rass.seen.v1")));
       const next = await client.restore();
       if (alive.current) {
         accept(next);
@@ -277,6 +305,21 @@ export function Connected({ local, Workspace }) {
       alive.current = false;
     };
   }, []);
+  async function ownerRequest(route, input) {
+    if (lock.current) return;
+    lock.current = true;
+    wait(true);
+    show("");
+    try {
+      const next = await api.current.auth(route, input);
+      if (next.challenge || next.registration) return next;
+      accept(next);
+      if (next.reconciled) notice(next);
+    } finally {
+      lock.current = false;
+      wait(false);
+    }
+  }
   async function auth(mode, { address: unused, ...values }) {
     if (lock.current) return;
     lock.current = true;
@@ -447,6 +490,9 @@ export function Connected({ local, Workspace }) {
                 connect={connect}
                 busy={busy}
                 auth={auth}
+                ownerRequest={ownerRequest}
+                client={api.current}
+                returning={returning}
                 local={() => {
                   setBusinessDay(demoDay);
                   local();

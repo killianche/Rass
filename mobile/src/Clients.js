@@ -152,6 +152,8 @@ export function ClientForm({ navigation, route }) {
     try {
       submitCommand(commit, "client", c, (next) => {
         if (c.id || next.member) navigation.goBack();
+        else if (p.firstSale)
+          navigation.replace("Catalog", { clientId: next.clients[0].id });
         else open(next.clients[0].id);
       });
     } catch (e) {
@@ -165,7 +167,7 @@ export function ClientForm({ navigation, route }) {
           Сохранить
         </Link>
       </Bar>
-      <Heading>Анкета клиента</Heading>
+      <Heading>{p.firstSale ? "Новый клиент" : "Анкета клиента"}</Heading>
       <Choices
         labels={["Контакты", "Данные", "Поручитель"]}
         value={section}

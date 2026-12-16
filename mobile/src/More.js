@@ -2,9 +2,8 @@ import { getStaff } from "./team.mjs";
 import { weekday } from "./store.mjs";
 import { workdayDemo as initial } from "./workday.mjs";
 import React, { useState } from "react";
-import { View, Alert, useWindowDimensions } from "react-native";
+import { View, Image, Alert, useWindowDimensions } from "react-native";
 import {
-  Store as StoreIcon,
   UsersRound,
   BookOpen,
   Box,
@@ -187,19 +186,10 @@ export function More({ navigation }) {
             onPress={() => navigation.push("Shop")}
           >
             <Row>
-              <View
-                style={[
-                  styles.center,
-                  {
-                    width: 50,
-                    height: 50,
-                    borderRadius: 16,
-                    backgroundColor: gold,
-                  },
-                ]}
-              >
-                <StoreIcon color={ink} size={26} />
-              </View>
+              <Image
+                source={require("../assets/store-avatar.png")}
+                style={{ width: 50, height: 50, borderRadius: 25 }}
+              />
               <View style={[flex, { gap: 4 }]}>
                 <Small color={gold}>Мой магазин</Small>
                 <T color={white} title size={23}>
