@@ -1,7 +1,7 @@
+import { initial } from "./legacy.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  initial,
   quote,
   create,
   summary,

@@ -21,7 +21,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Rass использует выбранное фото для карточки товара или услуги.",
+          "photosPermission": "Rass использует выбранное фото для карточки товара, услуги или записи о платеже.",
           "cameraPermission": false,
           "microphonePermission": false
         }

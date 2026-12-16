@@ -1,0 +1,1137 @@
+import React, { useMemo, useState } from "react";
+import {
+  View,
+  StyleSheet,
+  useWindowDimensions,
+  Platform,
+  ScrollView,
+} from "react-native";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import {
+  CalendarDays,
+  ListChecks,
+  ChevronLeft,
+  ChevronRight,
+  Box,
+  Wallet,
+  Clock,
+  CheckCircle2,
+} from "lucide-react-native";
+import {
+  T,
+  Small,
+  Row,
+  Pair,
+  Page,
+  Heading,
+  Tap,
+  Bar,
+  Add,
+  Button,
+  Field,
+  Link,
+  Sheet,
+  SearchBox,
+  useStore,
+  styles,
+  flex,
+  ink,
+  sub,
+  rust,
+  good,
+  soft,
+  paper,
+  white,
+  border,
+} from "./ui";
+import { Avatar, Choices, PickDate, Problem, sale } from "./SaleUI";
+import { day, date, money, key, summary, dayAfterMonths } from "./store.mjs";
+import {
+  report,
+  sum,
+  shift,
+  onDay,
+  kinds,
+  tasks,
+  taskFor,
+  conversation,
+  finish,
+  tomorrow,
+} from "./workday.mjs";
+
+const periods = ["Сегодня", "7 дней", "С 1 декабря"];
+const dayTitle = (d) =>
+  d === day
+    ? "Сегодня"
+    : d === tomorrow
+      ? "Завтра"
+      : d === shift(day, -1)
+        ? "Вчера"
+        : date(d, d.slice(0, 4) !== day.slice(0, 4));
+const labelDate = (d) => date(d, true);
+const S = StyleSheet.create({
+  icon: { ...styles.circle, ...styles.center, backgroundColor: soft },
+  badge: {
+    position: "absolute",
+    right: -2,
+    top: -3,
+    borderRadius: 14,
+    minWidth: 22,
+    backgroundColor: rust,
+    padding: 2,
+  },
+  line: { ...sale.line, paddingVertical: 13 },
+  right: { alignItems: "flex-end", flexShrink: 1, gap: 4 },
+  chip: {
+    borderRadius: 28,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: border,
+  },
+  label: { marginTop: 18, marginBottom: 8 },
+  short: { flexShrink: 1, gap: 4 },
+});
+export function Tools({ navigation, calendar = true, list = true }) {
+  const { db } = useStore(),
+    count = tasks(db).count;
+  return (
+    <Row>
+      {calendar && (
+        <Tap
+          style={S.icon}
+          label="Календарь"
+          onPress={() =>
+            navigation.push("Calendar", {
+              back: !list
+                ? "Задачи"
+                : navigation.getState().routes.at(-1)?.name === "More"
+                  ? "Ещё"
+                  : "Отчёты",
+            })
+          }
+        >
+          <CalendarDays size={20} color={ink} />
+        </Tap>
+      )}
+      {list && (
+        <Tap
+          style={S.icon}
+          label="Задачи"
+          accessibilityValue={{ text: String(count) }}
+          onPress={() =>
+            navigation.push("Tasks", {
+              back: !calendar
+                ? "Календарь"
+                : navigation.getState().routes.at(-1)?.name === "More"
+                  ? "Ещё"
+                  : "Отчёты",
+            })
+          }
+        >
+          <ListChecks size={21} color={ink} />
+          {count > 0 && (
+            <View style={S.badge}>
+              <T center size={13} color={white} b>
+                {count}
+              </T>
+            </View>
+          )}
+        </Tap>
+      )}
+    </Row>
+  );
+}
+function Period({ period, set }) {
+  return (
+    <Choices
+      labels={periods}
+      value={periods[period]}
+      set={(v) => set(periods.indexOf(v))}
+    />
+  );
+}
+function Entry({ deal, detail, value, status, warn, onPress, done }) {
+  const { db } = useStore(),
+    client = db.clients.find((c) => c.id === deal.clientId);
+  return (
+    <Tap style={S.line} onPress={onPress}>
+      <Row adapt>
+        <Row style={S.short}>
+          <Avatar client={client} />
+          <View style={S.short}>
+            <T b>{deal.client}</T>
+            <Small>{detail ?? deal.name}</Small>
+          </View>
+        </Row>
+        <View style={S.right}>
+          {done ? (
+            <CheckCircle2 color={good} size={21} />
+          ) : (
+            <T b color={warn ? rust : ink}>
+              {value}
+            </T>
+          )}
+          {!!status && <Small color={warn ? rust : sub}>{status}</Small>}
+        </View>
+      </Row>
+    </Tap>
+  );
+}
+function Metric({ label, detail, value, Icon, warn, onPress }) {
+  const c = warn ? rust : ink;
+  return (
+    <Tap style={S.line} onPress={onPress}>
+      <Row adapt>
+        <Row style={S.short}>
+          <View style={S.icon}>
+            <Icon color={c} size={21} />
+          </View>
+          <View style={S.short}>
+            <T b color={c}>
+              {label}
+            </T>
+            <Small>{detail}</Small>
+          </View>
+        </Row>
+        <Row>
+          <T b color={c}>
+            {money(value)}
+          </T>
+          <ChevronRight color={sub} size={16} />
+        </Row>
+      </Row>
+    </Tap>
+  );
+}
+function Chart({ r, period, navigation }) {
+  const daily = period === 0,
+    days = (Date.parse(day) - Date.parse(r.start)) / 86400000 + 1;
+  const bars = daily
+    ? ["Взносы", "Наличные", "Перевод", "Прочее"].map((label, i) => {
+        const amounts = r.income.filter(
+          (x) =>
+            (x.method === "Первый взнос"
+              ? 0
+              : x.method === "Наличные"
+                ? 1
+                : x.method === "Перевод"
+                  ? 2
+                  : 3) === i,
+        );
+        return {
+          label,
+          amount: sum(amounts, (x) => x.value),
+          methods: [...new Set(amounts.map((x) => x.method))],
+        };
+      })
+    : Array.from({ length: days }, (_, i) => {
+        const iso = shift(r.start, i);
+        return {
+          iso,
+          label: String(Number(iso.slice(-2))),
+          amount: onDay(r, iso).received,
+        };
+      });
+  const high = Math.max(1, ...bars.map((x) => Math.abs(x.amount)));
+  const { width, fontScale } = useWindowDimensions();
+  const cell = Math.max(
+    (width - (width < 370 ? 32 : 44)) / bars.length,
+    (daily ? 82 : 50) * fontScale,
+  );
+  return (
+    <>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        scrollsToTop={false}
+        contentContainerStyle={{ paddingVertical: 12 }}
+      >
+        {bars.map(({ label, amount, iso, methods }) => (
+          <Tap
+            key={label}
+            style={{
+              width: cell,
+              alignItems: "center",
+              justifyContent: "flex-end",
+              gap: 6,
+            }}
+            label={(iso ? labelDate(iso) : label) + " · " + money(amount)}
+            onPress={() =>
+              navigation.push("Ledger", { period, iso, methods, group: label })
+            }
+          >
+            <T b size={13}>
+              {amount ? amount.toLocaleString("ru-RU") : "—"}
+            </T>
+            <View
+              style={{
+                height: Math.max(2, (92 * Math.abs(amount)) / high),
+                width: "62%",
+                backgroundColor: iso === day || amount < 0 ? rust : ink,
+                borderRadius: 7,
+              }}
+            />
+            <T size={14} color={iso === day ? rust : sub}>
+              {label}
+            </T>
+          </Tap>
+        ))}
+      </ScrollView>
+      {daily && (
+        <Small>
+          Первые взносы показаны отдельно. В «Прочее» входят карта, другие
+          способы и возвраты.
+        </Small>
+      )}
+    </>
+  );
+}
+export function Reports({ navigation }) {
+  const { db } = useStore(),
+    [period, set] = useState(1),
+    r = useMemo(() => report(db, period), [db, period]);
+  return (
+    <Page>
+      <Bar>
+        <Small>{date(day)} · Вт</Small>
+      </Bar>
+      <Row>
+        <Heading size={40} style={flex}>
+          Отчёты
+        </Heading>
+        <Tools navigation={navigation} />
+      </Row>
+      <Period period={period} set={set} />
+      <Row style={{ marginTop: 14 }}>
+        <Small>Поступления</Small>
+        <Link onPress={() => navigation.push("Ledger", { period })}>
+          Все записи
+        </Link>
+      </Row>
+      <T size={38} b>
+        {money(r.received)}
+      </T>
+      <Chart r={r} period={period} navigation={navigation} />
+      <Metric
+        label="Продажи"
+        detail={
+          period
+            ? date(r.start) +
+              " – " +
+              date(day) +
+              " · " +
+              r.sales.length +
+              " дог."
+            : date(day)
+        }
+        Icon={Box}
+        value={r.sold}
+        onPress={() => navigation.push("Ledger", { sales: true, period })}
+      />
+      <Small style={S.label}>НА {date(day).toUpperCase()}</Small>
+      <Metric
+        label="Долг клиентов"
+        detail="По открытым договорам"
+        Icon={Wallet}
+        value={r.debt}
+        onPress={() => navigation.push("Balances")}
+      />
+      <Metric
+        label="Из них просрочено"
+        warn
+        detail={"Договоров с просрочкой · " + r.overdue.length}
+        Icon={Clock}
+        value={r.late}
+        onPress={() => navigation.push("Balances", { late: true })}
+      />
+      <Tap
+        label="Сегодня по графику"
+        style={[sale.block, { backgroundColor: ink }]}
+        onPress={() => navigation.push("Calendar", { back: "Отчёты" })}
+      >
+        <Row>
+          <T b color={white}>
+            Сегодня по графику
+          </T>
+          <ChevronRight size={18} color={white} />
+        </Row>
+        <View
+          style={{
+            height: 6,
+            backgroundColor: "#ffffff33",
+            borderRadius: 4,
+            marginVertical: 8,
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              borderRadius: 4,
+              backgroundColor: white,
+              width:
+                (r.today.plan ? (100 * r.today.paid) / r.today.plan : 0) + "%",
+            }}
+          />
+        </View>
+        <Row adapt>
+          <Small color={white}>Из {money(r.today.plan)} осталось</Small>
+          <T b color={white}>
+            {money(r.today.left)}
+          </T>
+        </Row>
+      </Tap>
+    </Page>
+  );
+}
+function Entries({ list, navigation, calendar = false }) {
+  return list.map((x, i) => (
+    <React.Fragment key={i}>
+      {!calendar && x.date !== list[i - 1]?.date && (
+        <Small style={S.label}>{dayTitle(x.date).toUpperCase()}</Small>
+      )}
+      <Entry
+        deal={x.deal}
+        detail={calendar ? x.deal.name : x.method}
+        value={money(x.value)}
+        warn={x.value < 0}
+        status={calendar ? x.method : x.deal.name}
+        onPress={() => navigation.push("Deal", { id: x.deal.id })}
+      />
+    </React.Fragment>
+  ));
+}
+export function Ledger({ route, navigation }) {
+  const p = route.params || {},
+    [period, set] = useState(p.period ?? 1),
+    { db } = useStore(),
+    r = useMemo(() => report(db, period), [db, period]);
+  const filtered = p.iso || p.methods;
+  const list = r.income.filter(
+    (x) =>
+      (!p.iso || x.date === p.iso) &&
+      (!p.methods || p.methods.includes(x.method)),
+  );
+  return (
+    <Page>
+      <Bar back={p.more ? "Ещё" : "Отчёты"} />
+      <Heading>{p.sales ? "Продажи" : "Поступления"}</Heading>
+      {filtered ? (
+        <Small>{p.iso ? labelDate(p.iso) : p.group}</Small>
+      ) : (
+        <Period period={period} set={set} />
+      )}
+      {p.sales ? (
+        <>
+          <Small style={S.label}>Сумма заключённых договоров</Small>
+          <T b size={36}>
+            {money(r.sold)}
+          </T>
+          <Pair label="Первоначальные взносы" value={money(r.deposits)} />
+          <Pair label="Начисленная наценка" value={money(r.markup)} />
+          <Small style={S.label}>ПРОДАЖИ · {r.sales.length}</Small>
+          {r.sales.map((d) => (
+            <Entry
+              key={d.id}
+              deal={d}
+              value={money(d.total)}
+              status={date(d.start)}
+              onPress={() => navigation.push("Deal", { id: d.id })}
+            />
+          ))}
+          <Small style={sale.gap}>
+            По дате оформления, включая возвращённые товары. Возвраты видны в
+            поступлениях. Наценка не учитывает расходы.
+          </Small>
+        </>
+      ) : (
+        <>
+          <T b size={36} style={S.label}>
+            {money(sum(list, (x) => x.value))}
+          </T>
+          <Small>По дате получения · записей {list.length}</Small>
+          {list.some((x) => x.value < 0) && (
+            <Pair
+              label="Возвраты"
+              value={money(-sum(list, (x) => Math.min(x.value, 0)))}
+            />
+          )}
+          <Entries list={list} navigation={navigation} />
+          {!list.length && (
+            <Small style={sale.gap}>За этот период поступлений нет</Small>
+          )}
+        </>
+      )}
+    </Page>
+  );
+}
+export function Balances({ route, navigation }) {
+  const { db } = useStore(),
+    [range, set] = useState(0),
+    late = route.params?.late,
+    r = useMemo(() => report(db), [db]);
+  const intervals = [
+    "Все",
+    "1–7 дн.",
+    "8–30 дн.",
+    "31–60 дн.",
+    "61–90 дн.",
+    "91+ дн.",
+  ];
+  const bin = (n) => (n <= 7 ? 1 : n <= 30 ? 2 : n <= 60 ? 3 : n <= 90 ? 4 : 5);
+  const list = late
+    ? r.overdue.filter((x) => !range || bin(x.days) === range)
+    : r.balances;
+  return (
+    <Page>
+      <Bar back="Отчёты" />
+      <Heading>{late ? "Просрочки" : "Долг клиентов"}</Heading>
+      <T b size={36} color={late ? rust : ink}>
+        {money(sum(list, (x) => (late ? x.late : x.rest)))}
+      </T>
+      {late ? (
+        <>
+          <Row
+            style={{
+              ...sale.gap,
+              justifyContent: "flex-start",
+              flexWrap: "wrap",
+            }}
+          >
+            {intervals.map((label, i) =>
+              !i || r.overdue.some((x) => bin(x.days) === i) ? (
+                <Tap
+                  key={label}
+                  style={[
+                    S.chip,
+                    { backgroundColor: i === range ? ink : paper },
+                  ]}
+                  accessibilityState={{ selected: i === range }}
+                  onPress={() => set(i)}
+                >
+                  <T size={15} color={range === i ? white : ink}>
+                    {label}
+                  </T>
+                </Tap>
+              ) : null,
+            )}
+          </Row>
+          <Small>
+            Срок от первого непогашенного взноса. Сумма включает только
+            пропущенные платежи.
+          </Small>
+        </>
+      ) : (
+        <>
+          <Pair label="В том числе просрочено" value={money(r.late)} />
+          <Small style={S.label}>ПО УБЫВАНИЮ ОСТАТКА</Small>
+        </>
+      )}
+      {list.map((x) => (
+        <Entry
+          key={x.deal.id}
+          deal={x.deal}
+          warn={late}
+          value={money(late ? x.late : x.rest)}
+          status={
+            late
+              ? x.days + " дн. · " + x.overdue.length + " взн."
+              : x.late
+                ? "Просрочено " + money(x.late)
+                : "По графику"
+          }
+          onPress={() => navigation.push("Deal", { id: x.deal.id })}
+        />
+      ))}
+      {!list.length && (
+        <Small style={sale.gap}>
+          {late ? "Просрочек нет" : "Открытых договоров нет"}
+        </Small>
+      )}
+      {late && (
+        <Link onPress={() => navigation.push("Tasks")}>Открыть задачи</Link>
+      )}
+    </Page>
+  );
+}
+export function Calendar({ route, navigation }) {
+  const { db } = useStore(),
+    [iso, select] = useState(day),
+    [mode, set] = useState("По графику");
+  const r = useMemo(() => report(db), [db]),
+    first = iso.slice(0, 8) + "01",
+    next = dayAfterMonths(first, 1);
+  const offset = (new Date(first).getUTCDay() + 6) % 7;
+  const received = mode === "Получено",
+    d = onDay(r, iso);
+  const { fontScale, width } = useWindowDimensions(),
+    cell = Math.max((width - (width < 370 ? 32 : 44)) / 7, 44 * fontScale);
+  const month = new Date(first)
+    .toLocaleString("ru-RU", {
+      timeZone: "UTC",
+      month: "long",
+      year: "numeric",
+    })
+    .replace(/\s*г\.$/, "");
+  return (
+    <Page>
+      <Bar back={route.params?.back || "Отчёты"}>
+        <Link onPress={() => select(day)}>Сегодня</Link>
+      </Bar>
+      <Row>
+        <Heading style={flex}>Календарь</Heading>
+        <Tools calendar={false} navigation={navigation} />
+      </Row>
+      <Choices labels={["По графику", "Получено"]} value={mode} set={set} />
+      <Row style={S.label}>
+        <T b style={flex}>
+          {month[0].toUpperCase() + month.slice(1)}
+        </T>
+        <Tap
+          style={styles.circle}
+          label="Предыдущий месяц"
+          onPress={() => select(dayAfterMonths(first, -1))}
+        >
+          <ChevronLeft size={20} color={ink} />
+        </Tap>
+        <Tap
+          style={styles.circle}
+          label="Следующий месяц"
+          onPress={() => select(next)}
+        >
+          <ChevronRight size={20} color={ink} />
+        </Tap>
+      </Row>
+      <ScrollView horizontal scrollsToTop={false}>
+        <View
+          style={{
+            width: cell * 7 + 0.25,
+            flexDirection: "row",
+            flexWrap: "wrap",
+          }}
+        >
+          {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((v, i) => (
+            <Small
+              key={v}
+              style={{ width: cell, textAlign: "center", marginBottom: 7 }}
+              color={i > 4 ? rust : sub}
+            >
+              {v}
+            </Small>
+          ))}
+          {Array.from(
+            { length: offset + Number(shift(next, -1).slice(-2)) },
+            (_, i) => {
+              if (i < offset) return <View key={i} style={{ width: cell }} />;
+              const dateKey = shift(first, i - offset),
+                info = onDay(r, dateKey);
+              const active = iso === dateKey,
+                today = day === dateKey;
+              const status = received
+                ? info.income.length
+                  ? "Получено"
+                  : ""
+                : !info.plan
+                  ? ""
+                  : !info.left
+                    ? "Закрыто"
+                    : dateKey < day
+                      ? "Просрочено"
+                      : "К оплате";
+              return (
+                <Tap
+                  key={i}
+                  label={labelDate(dateKey)}
+                  accessibilityState={{ selected: active }}
+                  accessibilityValue={{ text: status }}
+                  onPress={() => select(dateKey)}
+                  style={{
+                    width: cell,
+                    alignItems: "center",
+                    minHeight: Math.max(48, cell),
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.center,
+                      {
+                        height: cell - 4,
+                        width: cell - 4,
+                        borderRadius: 14,
+                        borderColor: today ? rust : "transparent",
+                        borderWidth: 1,
+                        backgroundColor: active
+                          ? today
+                            ? rust
+                            : ink
+                          : "transparent",
+                      },
+                    ]}
+                  >
+                    <T b={active} size={16} color={active ? white : ink}>
+                      {i - offset + 1}
+                    </T>
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        marginTop: 2,
+                        backgroundColor: !status
+                          ? "transparent"
+                          : active
+                            ? white
+                            : status === "Просрочено"
+                              ? rust
+                              : status === "К оплате"
+                                ? sub
+                                : good,
+                      }}
+                    />
+                  </View>
+                </Tap>
+              );
+            },
+          )}
+        </View>
+      </ScrollView>
+      <Row
+        style={[sale.gap, { flexWrap: "wrap", justifyContent: "flex-start" }]}
+      >
+        {(received
+          ? [[good, "Поступления и возвраты"]]
+          : [
+              [rust, "Просрочено"],
+              [sub, "К оплате"],
+              [good, "Закрыто"],
+            ]
+        ).map(([color, label]) => (
+          <Row key={label} style={{ gap: 4 }}>
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 4,
+                backgroundColor: color,
+              }}
+            />
+            <T size={14} color={sub}>
+              {label}
+            </T>
+          </Row>
+        ))}
+      </Row>
+      <Row adapt style={sale.line}>
+        <T title size={25}>
+          {date(iso)}
+        </T>
+        <T b>
+          {received ? "Итого " : "Осталось "}
+          {money(received ? d.received : d.left)}
+        </T>
+      </Row>
+      {received ? (
+        <>
+          <Small>За вычетом возвратов за день</Small>
+          <Entries navigation={navigation} list={d.income} calendar />
+          {!d.income.length && (
+            <Small center style={sale.gap}>
+              За этот день поступлений нет
+            </Small>
+          )}
+        </>
+      ) : (
+        <>
+          <Small>
+            План {money(d.plan)} · Зачтено {money(d.paid)}
+          </Small>
+          {d.due.map((x) => (
+            <Entry
+              key={x.deal.id}
+              deal={x.deal}
+              value={money(x.rest || x.value)}
+              warn={!!x.rest && iso < day}
+              status={
+                !x.rest
+                  ? "Получено"
+                  : (iso < day
+                      ? "Просрочено"
+                      : x.rest < x.value
+                        ? "Осталось"
+                        : "К оплате") +
+                    (x.rest < x.value ? " из " + money(x.value) : "")
+              }
+              onPress={() => navigation.push("Deal", { id: x.deal.id })}
+            />
+          ))}
+          {!d.due.length && (
+            <Small center style={sale.gap}>
+              На этот день взносов нет
+            </Small>
+          )}
+        </>
+      )}
+    </Page>
+  );
+}
+export function Tasks({ navigation, route }) {
+  const { db } = useStore(),
+    [tab, set] = useState("Сегодня"),
+    [add, open] = useState(false),
+    [query, search] = useState("");
+  const labels = ["Сегодня", "Позже", "Готово"],
+    idx = labels.indexOf(tab),
+    t = tasks(db);
+  const list = [t.today, t.later, t.done][idx];
+  const groups = new Map();
+  for (const x of list) {
+    const id = x.deal.clientId;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(x);
+  }
+  const candidates = add
+    ? db.deals.filter(
+        (d) =>
+          summary(d).rest &&
+          [d.client, d.name, d.id]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      )
+    : [];
+  return (
+    <Page>
+      <Bar back={route.params?.back || "Назад"}>
+        <Tools list={false} navigation={navigation} />
+      </Bar>
+      <Row>
+        <Heading style={flex}>Задачи</Heading>
+        <Add
+          label="Новая задача"
+          onPress={() => {
+            search("");
+            open(true);
+          }}
+        />
+      </Row>
+      <Choices labels={labels} value={tab} set={set} />
+      <Small style={S.label}>
+        {
+          [
+            "Сегодня и пропущенные",
+            "Запланированные контакты",
+            "Выполненные задачи",
+          ][idx]
+        }{" "}
+        · {list.length}
+      </Small>
+      {[...groups.values()].flatMap((group) =>
+        group.map((x) => (
+          <Entry
+            key={x.deal.id}
+            deal={x.deal}
+            done={x.done}
+            warn={!x.done && x.date < day}
+            value={x.date === day ? x.time : dayTitle(x.date)}
+            detail={
+              x.deal.name +
+              " · " +
+              (x.done ? x.kind : (x.date < day ? "Пропущено · " : "") + x.kind)
+            }
+            status={
+              x.done
+                ? x.deal.task.done
+                  ? "Завершено вручную"
+                  : "Выполнено"
+                : money(x.left || summary(x.deal).due)
+            }
+            onPress={() => navigation.push("TaskDetail", { id: x.deal.id })}
+          />
+        )),
+      )}
+      {!list.length && (
+        <Small center style={sale.gap}>
+          Здесь пока нет задач
+        </Small>
+      )}
+      <Sheet title="Выберите договор" show={add} close={() => open(false)}>
+        <SearchBox
+          placeholder="Клиент, товар или № договора"
+          text={query}
+          set={search}
+        />
+        {candidates.map((d) => (
+          <Entry
+            key={d.id}
+            deal={d}
+            detail={d.name + " · № " + d.id}
+            value={money(summary(d).rest)}
+            onPress={() => {
+              open(false);
+              navigation.push("TaskDetail", { id: d.id });
+            }}
+          />
+        ))}
+        {!candidates.length && <Small>Нет подходящих открытых договоров</Small>}
+      </Sheet>
+    </Page>
+  );
+}
+function Contact({ d }) {
+  const { db } = useStore(),
+    c = db.clients.find((c) => c.id === d.clientId);
+  return (
+    <Row style={sale.gap}>
+      <Avatar client={c} />
+      <View style={flex}>
+        <T title size={25}>
+          {c.name}
+        </T>
+        <Small>{c.phone || "Телефон не указан"}</Small>
+      </View>
+    </Row>
+  );
+}
+export function TaskDetail({ navigation, route }) {
+  const { db, commit } = useStore(),
+    d = db.deals.find((x) => x.id === route.params.id),
+    s = summary(d),
+    t = taskFor(d);
+  return (
+    <Page>
+      <Bar back="Задачи">
+        <Link onPress={() => navigation.push("Deal", { id: d.id })}>
+          Договор
+        </Link>
+      </Bar>
+      {!!route.params.notice && (
+        <T style={[sale.block, { color: good, backgroundColor: "#e3eee2" }]}>
+          {route.params.notice}
+        </T>
+      )}
+      <Contact d={d} />
+      <Pair label={d.name} value={money(s.rest)} b />
+      <Small>Остаток по договору от {labelDate(d.start)}</Small>
+      {!!s.late && (
+        <>
+          <Pair label="Просрочено" value={money(s.late)} color={rust} />
+          <Small color={rust}>С {labelDate(s.next.date)}</Small>
+        </>
+      )}
+      {t && (
+        <View style={sale.block}>
+          <Row adapt>
+            <T b>{t.kind}</T>
+            <Small>
+              {t.done ? "Выполнено" : dayTitle(t.date) + " · " + t.time}
+            </Small>
+          </Row>
+          {!!t.amount && (
+            <>
+              <Pair label="Обещано" value={money(t.amount)} />
+              {t.left !== t.amount && (
+                <Pair label="Осталось по обещанию" value={money(t.left)} />
+              )}
+            </>
+          )}
+          {!!t.note && <T>{t.note}</T>}
+        </View>
+      )}
+      {!!s.rest && (
+        <>
+          <Button
+            style={sale.gap}
+            onPress={() =>
+              navigation.push("Conversation", { id: d.id, fromTask: true })
+            }
+          >
+            Записать разговор
+          </Button>
+          <Tap
+            style={[S.chip, styles.center]}
+            onPress={() =>
+              navigation.push("Payment", { id: d.id, fromTask: true })
+            }
+          >
+            <T b>Записать платёж</T>
+          </Tap>
+        </>
+      )}
+      {t && !t.done && (
+        <Link
+          onPress={() => {
+            commit((old) => finish(old, d.id));
+            navigation.goBack();
+          }}
+        >
+          Завершить задачу
+        </Link>
+      )}
+    </Page>
+  );
+}
+function PickTime({ time, set }) {
+  const [temp, change] = useState(null),
+    ios = Platform.OS === "ios",
+    close = () => change(null);
+  const picker = temp && (
+    <DateTimePicker
+      mode="time"
+      display={ios ? "spinner" : "default"}
+      themeVariant="light"
+      locale="ru-RU"
+      is24Hour
+      value={new Date(day + "T" + temp + ":00")}
+      onDismiss={close}
+      onValueChange={(_, v) => {
+        const t = [v.getHours(), v.getMinutes()]
+          .map((x) => String(x).padStart(2, "0"))
+          .join(":");
+        if (ios) change(t);
+        else {
+          set(t);
+          close();
+        }
+      }}
+    />
+  );
+  return (
+    <>
+      <Tap
+        label="Время"
+        accessibilityValue={{ text: time }}
+        style={styles.field}
+        onPress={() => change(time)}
+      >
+        <T>{time}</T>
+      </Tap>
+      {ios ? (
+        <Sheet title="Время" show={!!temp} close={close}>
+          {picker}
+          <Button
+            onPress={() => {
+              set(temp);
+              close();
+            }}
+          >
+            Готово
+          </Button>
+        </Sheet>
+      ) : (
+        picker
+      )}
+    </>
+  );
+}
+export function Conversation({ route, navigation }) {
+  const { db, commit } = useStore(),
+    d = db.deals.find((x) => x.id === route.params.id);
+  const [kind, select] = useState(summary(d).rest ? kinds[0] : kinds[4]),
+    [amount, set] = useState(String(summary(d).due)),
+    [when, pick] = useState(tomorrow),
+    [time, choose] = useState("11:00"),
+    [note, type] = useState(""),
+    [error, msg] = useState(""),
+    [token] = useState(key);
+  const only = kind === kinds[4];
+  function save() {
+    try {
+      commit((old) =>
+        conversation(old, d.id, {
+          key: token,
+          kind,
+          note,
+          date: when,
+          time,
+          amount: /^\d+$/.test(amount) ? Number(amount) : NaN,
+        }),
+      );
+      navigation.popTo(
+        route.params.fromTask ? "TaskDetail" : "Deal",
+        {
+          id: d.id,
+          notice: only
+            ? "Заметка сохранена"
+            : "Напоминание · " + labelDate(when) + " в " + time,
+        },
+        { merge: true },
+      );
+    } catch (e) {
+      msg(e.message);
+    }
+  }
+  return (
+    <Page>
+      <Bar back="Отмена">
+        <Link onPress={save}>Сохранить</Link>
+      </Bar>
+      <Heading>Разговор</Heading>
+      <Contact d={d} />
+      <Row style={{ flexWrap: "wrap", gap: 8 }}>
+        {(summary(d).rest ? kinds : [kinds[4]]).map((label) => (
+          <Tap
+            key={label}
+            accessibilityState={{ selected: kind === label }}
+            style={[
+              S.chip,
+              {
+                flexGrow: 1,
+                flexBasis: "46%",
+                backgroundColor: label === kind ? ink : paper,
+                paddingHorizontal: 6,
+              },
+            ]}
+            onPress={() => select(label)}
+          >
+            <T b center size={15} color={label === kind ? white : ink}>
+              {label}
+            </T>
+          </Tap>
+        ))}
+      </Row>
+      {kind === kinds[1] && (
+        <>
+          <Small style={S.label}>Обещанная сумма, ₽</Small>
+          <Field
+            label="Обещанная сумма"
+            numeric
+            selectTextOnFocus
+            value={amount}
+            set={(v) => set(v.replace(/\s/g, ""))}
+          />
+        </>
+      )}
+      {!only && (
+        <Row adapt>
+          <View style={{ flexGrow: 1 }}>
+            <Small style={S.label}>Когда проверить</Small>
+            <PickDate
+              label="Когда проверить"
+              min={day}
+              value={when}
+              set={pick}
+            />
+          </View>
+          <View style={{ flexGrow: 1 }}>
+            <Small style={S.label}>Время</Small>
+            <PickTime time={time} set={choose} />
+          </View>
+        </Row>
+      )}
+      <Small style={S.label}>Итог разговора</Small>
+      <Field
+        label="Итог разговора"
+        multiline
+        maxLength={1200}
+        value={note}
+        set={type}
+        style={{ minHeight: 112, textAlignVertical: "top" }}
+      />
+      <Small style={sale.gap}>
+        {only
+          ? "Заметка не изменит напоминание."
+          : "Обещание не меняет долг и график. Новое напоминание заменит текущее по этой рассрочке."}
+      </Small>
+      <Problem message={error} />
+    </Page>
+  );
+}

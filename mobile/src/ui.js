@@ -657,6 +657,7 @@ export function Options({ show, close, title, labels = [], choose, index }) {
       {labels.map((s, i) => (
         <Tap
           key={i}
+          accessibilityState={{ selected: index === i }}
           onPress={() => {
             close();
             choose(i);

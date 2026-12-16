@@ -1,13 +1,12 @@
-import React, { useState, useRef } from "react";
-import { View, Alert } from "react-native";
+import React, { useState } from "react";
+import { View } from "react-native";
 import Slider from "@react-native-community/slider";
-import { Pencil, Plus, ArrowRight } from "lucide-react-native";
+import { Pencil, Plus } from "lucide-react-native";
 import {
   T,
   Small,
   Row,
   Hr,
-  Bar,
   Heading,
   Page,
   Button,
@@ -19,7 +18,6 @@ import {
   Options,
   Pair,
   useStore,
-  styles,
   flex,
   rust,
   ink,
@@ -27,16 +25,7 @@ import {
   sub,
   soft,
 } from "./ui";
-import {
-  day,
-  date,
-  money,
-  quote,
-  rates,
-  create,
-  dayAfterMonths,
-  key,
-} from "./store.mjs";
+import { day, date, money, quote, rates, dayAfterMonths } from "./store.mjs";
 import { ProductRow } from "./Catalog";
 function result(...args) {
   try {
@@ -247,15 +236,18 @@ export function Calculator({ navigation, route }) {
         style={{ marginVertical: 12 }}
         onPress={() =>
           item
-            ? navigation.push("Checkout", {
-                item: item.id,
-                qty: 1,
-                variant: actualV,
-                deposit: a,
-                months: term,
-                pct,
-                plan,
-                custom: custom != null,
+            ? navigation.push("Clients", {
+                pick: true,
+                product: {
+                  item: item.id,
+                  qty: 1,
+                  variant: actualV,
+                  deposit: a,
+                  months: term,
+                  pct,
+                  plan,
+                  custom: custom != null,
+                },
               })
             : open("catalog")
         }
@@ -366,156 +358,6 @@ export function Calculator({ navigation, route }) {
         <Button style={{ marginTop: 16 }} onPress={apply}>
           Применить
         </Button>
-      </Sheet>
-    </Page>
-  );
-}
-export function Checkout({ navigation, route }) {
-  const { db, commit } = useStore(),
-    a = route.params,
-    x = db.items.find((i) => i.id === a.item),
-    clients = [...new Set(db.deals.map((d) => d.client))];
-  const price = x.variants[a.variant][1] * a.qty;
-  const [client, choose] = useState(clients[0]),
-    [deposit, set] = useState(String(a.deposit ?? Math.round(price * 0.2))),
-    [months, term] = useState(a.months || 6),
-    [modal, open] = useState(""),
-    [name, type] = useState("");
-  const token = useRef(key());
-  const ratesByTerm = rates[plans[a.plan || 0]],
-    terms = [
-      ...new Set([months, ...Object.keys(ratesByTerm).map(Number)]),
-    ].sort((x, y) => x - y);
-  const pct = months === a.months ? a.pct : ratesByTerm[months],
-    amount = /^\d+$/.test(deposit) ? Number(deposit) : NaN,
-    q = result(price, amount, months, pct);
-  function post() {
-    try {
-      const next = commit((current) =>
-        create(current, {
-          ...a,
-          client,
-          months,
-          pct,
-          deposit: amount,
-          key: token.current,
-        }),
-      );
-      const d = next.deals.find((x) => x.key === token.current);
-      navigation.popToTop();
-      navigation.navigate("Рассрочки", {
-        screen: "Deal",
-        params: { id: d.id },
-        initial: false,
-      });
-    } catch (e) {
-      Alert.alert("Запись не добавлена", e.message);
-    }
-  }
-  return (
-    <Page>
-      <Bar back={a.plan == null ? "К позиции" : "Калькулятор"} />
-      <Heading>Рассрочка</Heading>
-      <ProductRow item={x} qty={a.qty} variant={a.variant} />
-      <Tap onPress={() => open("client")} style={styles.line}>
-        <Pair label="Клиент" value={client + " ⌄"} />
-      </Tap>
-      <Row line>
-        <T>Первый взнос, ₽</T>
-        <Field
-          label="Первый взнос"
-          numeric
-          value={deposit}
-          set={set}
-          selectTextOnFocus
-          style={{
-            width: "47%",
-            backgroundColor: paper,
-            textAlign: "right",
-            fontFamily: "Bold",
-            paddingHorizontal: 0,
-          }}
-        />
-      </Row>
-      <Tap style={styles.line} onPress={() => open("term")}>
-        <Pair label="Срок" value={months + " мес. ⌄"} />
-      </Tap>
-      {q.error ? (
-        <T color={rust}>{q.error}</T>
-      ) : (
-        <>
-          <Pair
-            label={"Наценка на остаток · " + pct + "%"}
-            value={money(q.extra)}
-          />
-          <Pair label="Цена по договору" value={money(q.total)} line />
-          <Small center style={{ marginTop: 22 }}>
-            Ежемесячный платёж
-          </Small>
-          <T center b size={39}>
-            {money(q.parts[0])}
-          </T>
-          <Link onPress={() => open("schedule")}>
-            {q.parts.at(-1) === q.parts[0]
-              ? months + " × " + money(q.parts[0])
-              : "Проверить график по датам"}
-          </Link>
-        </>
-      )}
-      <Button
-        icon={ArrowRight}
-        disabled={!!q.error}
-        style={{ marginVertical: 16 }}
-        onPress={post}
-      >
-        Записать рассрочку
-      </Button>
-      <Small>Демонстрация учёта. Деньги не списываются.</Small>
-      <Options
-        title="Срок"
-        show={modal === "term"}
-        labels={terms.map((m) => m + " мес.")}
-        choose={(i) => term(terms[i])}
-        index={terms.indexOf(months)}
-        close={() => open("")}
-      />
-      <Sheet title="Клиент" show={modal === "client"} close={() => open("")}>
-        <SearchBox placeholder="Имя покупателя" text={name} set={type} />
-        {name.trim() && !clients.includes(name.trim()) && (
-          <Link
-            icon={Plus}
-            onPress={() => {
-              choose(name.trim());
-              open("");
-            }}
-          >
-            Выбрать «{name.trim()}»
-          </Link>
-        )}
-        {clients
-          .filter((c) => c.toLowerCase().includes(name.toLowerCase()))
-          .map((c) => (
-            <Tap
-              style={styles.line}
-              key={c}
-              onPress={() => {
-                choose(c);
-                open("");
-              }}
-            >
-              <T b={client === c}>{c}</T>
-            </Tap>
-          ))}
-      </Sheet>
-      <Sheet title="График" show={modal === "schedule"} close={() => open("")}>
-        {q.parts?.map((v, i) => (
-          <Pair
-            line
-            key={i}
-            label={date(dayAfterMonths(day, i + 1), true)}
-            value={money(v)}
-          />
-        ))}
       </Sheet>
     </Page>
   );

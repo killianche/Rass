@@ -1,5 +1,5 @@
 // The owner's examples share this business date. All records live in the local demo.
-export const day = "2026-12-14";
+export const day = "2026-12-15";
 export const rates = {
   Стандарт: { 3: 8, 6: 15, 9: 20, 12: 25 },
   "Без наценки": { 3: 0, 6: 0 },
@@ -64,15 +64,157 @@ export function quote(price, deposit, months, pct) {
     ),
   };
 }
+// Migrate the demo in place on its next save. Old deals were grouped by name.
+export function withClients(db) {
+  if (db.clients) return db;
+  const sample = [
+    "Амир Алиев",
+    "Адам Диев",
+    "Ирина Белова",
+    "Зарина Озова",
+    "Тимур Ахриев",
+    "Марьям Султанова",
+  ];
+  const names = [...new Set([...sample, ...db.deals.map((d) => d.client)])];
+  const clients = names.map((name, i) => ({
+    id: i + 1,
+    name,
+    phone: i < sample.length ? "+7 000 000 00 0" + (i + 1) : "",
+  }));
+  return {
+    ...db,
+    clients,
+    deals: db.deals.map((d) => ({
+      ...d,
+      clientId: names.indexOf(d.client) + 1,
+    })),
+  };
+}
+export function phoneKey(raw = "") {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 10 ? "7" + digits : digits.replace(/^8/, "7");
+}
+export function duplicateClient(db, c) {
+  const numbers = [phoneKey(c.phone), phoneKey(c.other)].filter(Boolean);
+  return db.clients.find(
+    (x) =>
+      x.id !== c.id &&
+      [phoneKey(x.phone), phoneKey(x.other)].some((p) => numbers.includes(p)),
+  );
+}
+export function saveClient(db, c) {
+  const name = c.name.trim(),
+    phone = c.phone.trim(),
+    other = c.other?.trim() || "";
+  requireValue(name, "Укажите имя клиента.");
+  const valid = (v) => /^[+\d ()-]+$/.test(v) && /^7\d{10}$/.test(phoneKey(v));
+  requireValue(
+    valid(phone) && (!other || valid(other)),
+    "Проверьте телефон. Пример +7 000 000 00 01.",
+  );
+  requireValue(phoneKey(phone) !== phoneKey(other), "Укажите другой номер.");
+  requireValue(!duplicateClient(db, c), "Этот номер уже есть.");
+  requireValue(
+    !c.id || db.clients.some((x) => x.id === c.id),
+    "Клиент не найден.",
+  );
+  const client = {
+    ...c,
+    id: c.id ?? Math.max(0, ...db.clients.map((x) => x.id)) + 1,
+    name,
+    phone,
+    other,
+  };
+  return {
+    ...db,
+    clients: c.id
+      ? db.clients.map((x) => (x.id === c.id ? client : x))
+      : [client, ...db.clients],
+    deals: c.id
+      ? db.deals.map((d) => (d.clientId === c.id ? { ...d, client: name } : d))
+      : db.deals,
+  };
+}
+export function validDate(v) {
+  return (
+    /^\d{4}-\d\d-\d\d$/.test(v) &&
+    Number.isFinite(Date.parse(v)) &&
+    new Date(v).toISOString().slice(0, 10) === v
+  );
+}
+export function schedule(terms, first, mode) {
+  requireValue(
+    validDate(first) && first > day,
+    "Первый платёж должен быть после оформления.",
+  );
+  return terms.parts.map((value, i) => ({
+    value,
+    date:
+      mode === "week"
+        ? new Date(Date.parse(first) + i * 7 * 86400000)
+            .toISOString()
+            .slice(0, 10)
+        : dayAfterMonths(first, i),
+  }));
+}
+export function checkRows(terms, rows) {
+  requireValue(
+    Array.isArray(rows) && rows.length === terms.months,
+    "Проверьте число платежей.",
+  );
+  let prev = day,
+    total = terms.deposit;
+  for (const row of rows) {
+    requireValue(
+      validDate(row.date) && row.date > prev,
+      "Даты платежей должны идти по порядку после оформления.",
+    );
+    requireValue(
+      positive(row.value, 2e9),
+      "Укажите положительную сумму каждого платежа.",
+    );
+    prev = row.date;
+    total += row.value;
+  }
+  requireValue(
+    total === terms.total,
+    "Сумма платежей должна составлять " +
+      money(terms.total - terms.deposit) +
+      ".",
+  );
+}
+export function allocation(d, value) {
+  let left = value;
+  return summary(d)
+    .rows.filter((r) => r.rest)
+    .flatMap((r) => {
+      const applied = Math.min(left, r.rest);
+      left -= applied;
+      return applied ? [{ ...r, applied, rest: r.rest - applied }] : [];
+    });
+}
+export function returnSale(db, id, reason) {
+  const d = db.deals.find((x) => x.id === id);
+  requireValue(
+    d && !d.returned && reason.trim(),
+    "Проверьте договор и причину возврата.",
+  );
+  const returned = { reason: reason.trim(), date: day, paid: summary(d).paid };
+  return {
+    ...db,
+    deals: db.deals.map((x) => (x === d ? { ...d, returned } : x)),
+  };
+}
 export function summary(d) {
   let receipts = d.events
       .filter((x) => x.value)
       .slice()
-      .reverse(),
+      .reverse()
+      .sort((a, b) => a.date.localeCompare(b.date)),
     paid = d.deposit + receipts.reduce((n, x) => n + x.value, 0);
   let threshold = 0;
   const rows = d.parts.map((value, i) => {
-    const date = dayAfterMonths(d.start, i + 1);
+    const date = d.dates?.[i] ?? dayAfterMonths(d.start, i + 1);
     const rest = Math.min(
       value,
       Math.max(0, (threshold += value) - (paid - d.deposit)),
@@ -83,6 +225,8 @@ export function summary(d) {
       : receipts.find((x) => (left -= x.value) <= 0)?.date;
     return { value, date, rest, completed };
   });
+  if (d.returned)
+    return { paid: 0, rest: 0, rows, late: 0, overdue: [], next: null, due: 0 };
   const overdue = rows.filter((r) => r.rest && r.date < day),
     late = overdue.reduce((a, b) => a + b.rest, 0);
   const next = rows.find((r) => r.rest);
@@ -99,30 +243,58 @@ export function summary(d) {
 export function record(db, id, event) {
   const d = db.deals.find((x) => x.id === id);
   requireValue(
-    d && event.date === day && event.key,
+    d &&
+      !d.returned &&
+      event.key &&
+      validDate(event.date) &&
+      event.date >= d.start &&
+      event.date <= day,
     "Проверьте договор и дату.",
   );
-  const last = d.events.find((x) => x.key === event.key);
-  if (last) {
-    requireValue(
-      event.value === last.value && event.note === last.note,
-      "Запись уже изменена.",
-    );
-    return db;
+  // Retried requests can refer to the original entry even after a correction.
+  for (const deal of db.deals) {
+    for (const latest of deal.events) {
+      for (let revision = latest; revision; revision = revision.previous) {
+        if (revision.key !== event.key) continue;
+        const { previous, ...saved } = revision;
+        requireValue(
+          deal === d && JSON.stringify(saved) === JSON.stringify(event),
+          "Запись уже изменена.",
+        );
+        return db;
+      }
+    }
   }
-  if (event.value != null)
+  const old = event.replaces
+    ? d.events.find((x) => x.key === event.replaces)
+    : null;
+  if (event.replaces)
     requireValue(
-      positive(event.value, summary(d).rest) && !event.note,
+      old?.value && event.reason?.trim(),
+      "Проверьте исходный платёж и укажите причину.",
+    );
+  if (event.value != null) {
+    requireValue(
+      Number.isSafeInteger(event.value) &&
+        event.value >= (old ? 0 : 1) &&
+        event.value <= summary(d).rest + (old?.value || 0) &&
+        !event.note,
       "Проверьте сумму и остаток по договору.",
     );
-  else requireValue(event.note?.trim(), "Введите текст разговора.");
+    requireValue(
+      !event.method || methods.includes(event.method),
+      "Выберите способ получения.",
+    );
+  } else requireValue(!old && event.note?.trim(), "Введите текст разговора.");
+  const events = old
+    ? d.events.map((e) => (e === old ? { ...event, previous: old } : e))
+    : [event, ...d.events];
   return {
     ...db,
-    deals: db.deals.map((x) =>
-      x === d ? { ...x, events: [event, ...x.events] } : x,
-    ),
+    deals: db.deals.map((x) => (x === d ? { ...x, events } : x)),
   };
 }
+export const methods = ["Наличные", "Перевод", "Карта", "Другое"];
 export function findDeals(db, filter = "open", q = "") {
   const text = q.trim().toLowerCase().replace(/^№\s*/, "");
   return db.deals.filter((d) => {
@@ -168,7 +340,10 @@ export function saveItem(db, item) {
   };
 }
 export function create(db, a) {
-  requireValue(a.key && a.client.trim(), "Выберите клиента.");
+  const buyer = a.clientId
+    ? db.clients.find((c) => c.id === a.clientId)
+    : db.clients.find((c) => c.name === a.client?.trim());
+  requireValue(a.key && buyer, "Выберите клиента.");
   const previous = db.deals.find((d) => d.key === a.key);
   if (previous) {
     requireValue(previous.signature === JSON.stringify(a), "Расчёт изменился.");
@@ -181,10 +356,15 @@ export function create(db, a) {
     "Выберите позицию, вариант и количество.",
   );
   const terms = quote(variant[1] * a.qty, a.deposit, a.months, a.pct);
+  if (a.rows) checkRows(terms, a.rows);
   const d = {
     ...terms,
+    ...(a.rows
+      ? { parts: a.rows.map((r) => r.value), dates: a.rows.map((r) => r.date) }
+      : {}),
     id: Math.max(124, ...db.deals.map((x) => x.id)) + 1,
-    client: a.client.trim(),
+    client: buyer.name,
+    clientId: buyer.id,
     key: a.key,
     signature: JSON.stringify(a),
     start: day,
@@ -198,12 +378,16 @@ export function create(db, a) {
   };
   return { ...db, deals: [d, ...db.deals] };
 }
-export function profile(db, client) {
+export function profile(
+  db,
+  client,
+  clientId = db.clients.find((c) => c.name === client)?.id,
+) {
   let good = 0,
     bad = 0,
     late = 0;
   const own = db.deals
-    .filter((x) => x.client === client)
+    .filter((x) => x.clientId === clientId && !x.returned)
     .map((d) => {
       const s = summary(d);
       for (const r of s.rows) {
@@ -224,7 +408,7 @@ export function profile(db, client) {
     });
   // Separate, read-only demo summaries. They never enter this shop's books.
   const outside =
-    client === "Амир Алиев"
+    clientId === 1
       ? [
           {
             shop: "Дом и уют",
@@ -267,8 +451,8 @@ export function profile(db, client) {
     shops: new Set(all.map((x) => x.shop)).size,
   };
 }
-export function initial() {
-  const items = [
+export function catalog() {
+  return [
     [
       "Монтаж отопления",
       "м²",
@@ -325,100 +509,4 @@ export function initial() {
     variants,
     ...(typeof image === "number" ? { photo: image } : { icon: image }),
   }));
-  function seed(
-    id,
-    client,
-    name,
-    rate,
-    start,
-    count = 3,
-    deposit = 0,
-    extra = 0,
-    details = {},
-  ) {
-    const total = deposit + rate * 6;
-    const events = Array.from({ length: count }, (_, j) => ({
-      value: rate,
-      date: dayAfterMonths(start, count - j),
-      key: id + "-" + j,
-    }));
-    return {
-      id,
-      client,
-      name,
-      title: name,
-      price: total - extra,
-      start,
-      parts: Array(6).fill(rate),
-      deposit,
-      extra,
-      total,
-      events,
-      ...details,
-    };
-  }
-  const amir = "Амир Алиев",
-    adam = "Адам Диев";
-  const deals = [
-    seed(124, amir, "iPhone 16", 5000, "2026-08-10", 3, 15000, 5000, {
-      title: "Apple iPhone 16",
-      photo: 0,
-      spec: "128 ГБ · Чёрный",
-      desc: "Новый, в заводской упаковке. В комплекте телефон и кабель USB-C.",
-      code: "IP16-128-BK",
-      serial: "DEMO-016-0124",
-    }),
-    seed(123, "Ирина Белова", "Холодильник", 3500, "2026-07-12", 3, 0, 0, {
-      photo: 3,
-    }),
-    seed(121, adam, "MacBook Air", 12000, "2026-08-14", 3, 0, 0, {
-      icon: "laptop",
-    }),
-    seed(120, "Лейла Осмиева", "Диван", 3500, "2026-08-14", 3, 0, 0, {
-      icon: "sofa",
-    }),
-    seed(119, "Тимур Ахриев", "Телевизор", 8000, "2026-08-15"),
-    seed(118, "Зарина Озова", "Кофемашина", 3000, "2026-08-18"),
-    seed(122, adam, "Холодильник LG", 12000, "2026-08-14", 3, 6000, 6000, {
-      photo: 3,
-      title:
-        "Холодильник LG LF21G6201S French Door Counter-Depth MAX, нержавеющая сталь",
-      spec: "3 двери · Стальной",
-      desc: "Новый, три двери, нижняя морозильная камера.",
-      code: "LF21G6201S",
-    }),
-    ...[
-      "Анна",
-      "Руслан",
-      "Алина",
-      "Ева",
-      "Тимур",
-      "Ася",
-      "Роман",
-      "Милана",
-      "Амина",
-      "Егор",
-      "Александр",
-    ].map((n, i) =>
-      seed(
-        117 - i,
-        n,
-        ["Телевизор", "Диван", "Ноутбук"][i % 3],
-        2000 + i * 500,
-        "2026-08-" + (19 + i),
-      ),
-    ),
-    seed(90, amir, "AirPods Pro", 4000, "2026-01-12", 6),
-    seed(89, amir, "Apple Watch SE", 3000, "2025-05-08", 6),
-  ];
-  deals[18].events[0].date = "2026-07-14";
-  for (const i of [0, 6])
-    deals[i].events.unshift({
-      key: "note" + i,
-      date: "2026-12-12",
-      note: i
-        ? "Уточнить поступление сегодня после 12:00."
-        : "Попросил перезвонить 14 декабря после 11:00.",
-    });
-  return { items, deals };
 }

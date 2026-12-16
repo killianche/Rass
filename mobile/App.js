@@ -32,8 +32,20 @@ import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { SourceSerif4_500Medium } from "@expo-google-fonts/source-serif-4/500Medium";
 import { Deals, Deal } from "./src/Deals";
 import { Catalog, Item, Editor } from "./src/Catalog";
-import { Calculator, Checkout } from "./src/Calculator";
-import { More, Reports, Section } from "./src/More";
+import { Checkout, Review } from "./src/Checkout";
+import { Clients, ClientForm, ClientCard } from "./src/Clients";
+import { Payment, Schedule } from "./src/Payments";
+import { Calculator } from "./src/Calculator";
+import {
+  Reports,
+  Ledger,
+  Balances,
+  Calendar,
+  Tasks,
+  TaskDetail,
+  Conversation,
+} from "./src/WorkdayScreens";
+import { More, Section } from "./src/More";
 import { Profile } from "./src/Profile";
 import {
   Store,
@@ -48,7 +60,8 @@ import {
   gold,
   dim,
 } from "./src/ui";
-import { initial } from "./src/store.mjs";
+import { withClients } from "./src/store.mjs";
+import { workdayDemo as initial } from "./src/workday.mjs";
 
 const ios = Platform.OS === "ios",
   Tab = ios ? createNativeBottomTabNavigator() : createBottomTabNavigator();
@@ -57,10 +70,18 @@ const preview =
     ? Settings.get("RassPreview")
     : null;
 const demos = {
+  ledger: ["Ledger", { period: 1 }],
+  sales: ["Ledger", { sales: true, period: 1 }],
+  debt: ["Balances", {}],
+  overdue: ["Balances", { late: true }],
+  calendar: ["Calendar", {}],
+  tasks: ["Tasks", { back: "Ещё" }],
+  reminder: ["TaskDetail", { id: 124 }],
+  conversation: ["Conversation", { id: 124, fromTask: true }],
   deal: ["Deal", { id: 124 }],
-  schedule: ["Deal", { id: 124, schedule: true }],
+  schedule: ["Schedule", { id: 124 }],
   item: ["Item", { id: 1, variant: 1, qty: 80 }],
-  checkout: ["Checkout", { item: 1, variant: 1, qty: 80 }],
+  checkout: ["Checkout", { clientId: 1, item: 1, variant: 1, qty: 80 }],
   profile: ["Profile", { client: "Амир Алиев" }],
   catalog: ["Catalog", {}],
 };
@@ -71,7 +92,27 @@ const tabs = [
   ["Ещё", "More", More, "ellipsis", Ellipsis],
 ];
 const Stack = createNativeStackNavigator();
-const screens = { Deal, Profile, Catalog, Editor, Item, Checkout, Section };
+const screens = {
+  Ledger,
+  Balances,
+  Calendar,
+  Tasks,
+  TaskDetail,
+  Conversation,
+  Clients,
+  ClientForm,
+  ClientCard,
+  Review,
+  Payment,
+  Schedule,
+  Deal,
+  Profile,
+  Catalog,
+  Editor,
+  Item,
+  Checkout,
+  Section,
+};
 function group(first, Component) {
   return function Group() {
     const sample = first === "List" && demos[preview];
@@ -99,7 +140,7 @@ function group(first, Component) {
             component={screen}
             initialParams={sample?.[0] === name ? sample[1] : undefined}
             options={
-              name === "Profile"
+              ["Profile", "ClientCard"].includes(name)
                 ? { contentStyle: { backgroundColor: night } }
                 : {}
             }
@@ -137,7 +178,7 @@ function Demo() {
     AsyncStorage.getItem(storageKey)
       .then((raw) => {
         if (!alive) return;
-        const data = raw ? JSON.parse(raw) : initial();
+        const data = raw ? withClients(JSON.parse(raw)) : initial();
         if (!Array.isArray(data.items) || !Array.isArray(data.deals))
           throw Error();
         current.current = data;
@@ -220,16 +261,22 @@ function Demo() {
         onStateChange={(state) => {
           while (state?.routes[state.index]?.state)
             state = state.routes[state.index].state;
-          theme(state?.routes[state.index]?.name === "Profile");
+          theme(
+            ["Profile", "ClientCard"].includes(
+              state?.routes[state.index]?.name,
+            ),
+          );
         }}
       >
         <Tab.Navigator
           initialRouteName={
-            preview === "calc" || preview === "motion"
-              ? "Калькулятор"
-              : preview === "more"
-                ? "Ещё"
-                : "Рассрочки"
+            preview === "reports"
+              ? "Отчёты"
+              : preview === "calc" || preview === "motion"
+                ? "Калькулятор"
+                : preview === "more"
+                  ? "Ещё"
+                  : "Рассрочки"
           }
           screenOptions={{
             headerShown: false,
@@ -262,9 +309,25 @@ function Demo() {
               name={title}
               component={groups[i]}
               options={({ route }) => ({
-                ...(["Item", "Checkout", "Editor"].includes(
-                  getFocusedRouteNameFromRoute(route),
-                )
+                ...([
+                  "Ledger",
+                  "Balances",
+                  "Calendar",
+                  "Tasks",
+                  "TaskDetail",
+                  "Conversation",
+                  "Clients",
+                  "ClientForm",
+                  "ClientCard",
+                  "Deal",
+                  "Schedule",
+                  "Review",
+                  "Payment",
+                  "Catalog",
+                  "Item",
+                  "Checkout",
+                  "Editor",
+                ].includes(getFocusedRouteNameFromRoute(route))
                   ? { tabBarStyle: { display: "none" } }
                   : {}),
                 tabBarIcon: ios

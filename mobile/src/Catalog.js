@@ -19,7 +19,6 @@ import {
   Thumb,
   Tap,
   Tabs,
-  Options,
   useStore,
   styles,
   flex,
@@ -29,6 +28,7 @@ import {
   sub,
   soft,
 } from "./ui";
+import { Step } from "./SaleUI";
 import { saveItem, money, key } from "./store.mjs";
 export function ProductRow({ item, qty, variant = 0, choose, picker }) {
   const [label, value] = item.variants[variant],
@@ -74,36 +74,66 @@ export function Catalog({ navigation, route }) {
   const { db } = useStore(),
     [filter, choose] = useState(0),
     [q, search] = useState("");
+  const clientId = route.params?.clientId;
   const items = db.items.filter(
     (x) =>
       (!filter || x.service === (filter === 2)) &&
-      x.name.toLowerCase().includes(q.trim().toLowerCase()),
+      [x.name, ...x.variants.map((v) => v[0])]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.trim().toLowerCase()),
   );
   return (
     <Page>
-      <Bar back={route.params?.newDeal ? "Рассрочки" : "Ещё"}>
-        <Link
-          onPress={() => navigation.navigate("Рассрочки", { screen: "List" })}
-        >
-          Рассрочки
-        </Link>
-      </Bar>
-      <Row>
-        <Heading>Каталог</Heading>
-        <Add onPress={() => navigation.push("Editor")} label="Новая позиция" />
-      </Row>
-      <SearchBox text={q} set={search} placeholder="Найти товар или услугу" />
-      <Tabs
-        labels={["Все", "Товары", "Услуги"]}
-        index={filter}
-        set={choose}
-        counts={[]}
-      />
+      {clientId ? (
+        <>
+          <Step n={2} />
+          <Heading>Товар или услуга</Heading>
+          <SearchBox text={q} set={search} placeholder="Названия и варианты" />
+          <Link
+            style={{ alignSelf: "flex-start" }}
+            icon={Plus}
+            onPress={() => navigation.push("Editor", { clientId })}
+          >
+            Добавить в каталог
+          </Link>
+        </>
+      ) : (
+        <>
+          <Bar back={route.params?.newDeal ? "Рассрочки" : "Ещё"}>
+            <Link
+              onPress={() =>
+                navigation.navigate("Рассрочки", { screen: "List" })
+              }
+            >
+              Рассрочки
+            </Link>
+          </Bar>
+          <Row>
+            <Heading>Каталог</Heading>
+            <Add
+              onPress={() => navigation.push("Editor")}
+              label="Новая позиция"
+            />
+          </Row>
+          <SearchBox
+            text={q}
+            set={search}
+            placeholder="Найти товар или услугу"
+          />
+          <Tabs
+            labels={["Все", "Товары", "Услуги"]}
+            index={filter}
+            set={choose}
+            counts={[]}
+          />
+        </>
+      )}
       {items.map((x) => (
         <ProductRow
           key={x.id}
           item={x}
-          choose={() => navigation.push("Item", { id: x.id })}
+          choose={() => navigation.push("Item", { id: x.id, clientId })}
         />
       ))}
       <Small style={{ marginTop: 16 }}>
@@ -127,20 +157,19 @@ export function Editor({ route, navigation }) {
         variants: [["", ""]],
       },
   );
-  const [units, pick] = useState(false),
-    [error, msg] = useState(""),
+  const [error, msg] = useState(""),
     [busy, wait] = useState(false);
   const update = (patch) => {
     set((old) => ({ ...old, ...patch }));
     msg("");
   };
-  const unitsList = ["услуга", "м²", "час", "м", "шт."];
+  const unitsList = ["услуга", "м²", "м", "час", "точку"];
   const unitNames = [
-    "За услугу",
-    "За квадратный метр",
-    "За час",
+    "Фиксированная цена",
+    "За м²",
     "За метр",
-    "За штуку",
+    "За час",
+    "За точку",
   ];
   function change(i, k, str) {
     update({
@@ -183,6 +212,7 @@ export function Editor({ route, navigation }) {
       else
         navigation.replace("Item", {
           id: stored.id,
+          clientId: route.params?.clientId,
           fromCalc: route.params?.fromCalc,
         });
     } catch (e) {
@@ -280,41 +310,63 @@ export function Editor({ route, navigation }) {
       />
       {item.service && (
         <>
-          <Small>Как считать</Small>
-          <Tap
-            style={[styles.field, { marginTop: 7 }]}
-            onPress={() => pick(true)}
+          <Small>Как считать стоимость</Small>
+          <Row
+            style={{
+              flexWrap: "wrap",
+              justifyContent: "flex-start",
+              marginTop: 8,
+            }}
           >
-            <Row>
-              <T>{unitNames[unitsList.indexOf(item.unit)]}</T>
-              <T>⌄</T>
-            </Row>
-          </Tap>
+            {unitsList.map((unit, i) => (
+              <Tap
+                key={unit}
+                accessibilityState={{ selected: item.unit === unit }}
+                style={{
+                  paddingHorizontal: 12,
+                  borderRadius: 24,
+                  backgroundColor: item.unit === unit ? ink : soft,
+                }}
+                onPress={() => update({ unit })}
+              >
+                <T b size={15} color={item.unit === unit ? paper : ink}>
+                  {unitNames[i]}
+                </T>
+              </Tap>
+            ))}
+          </Row>
         </>
       )}
       <Hr space={20} />
       <Row>
         <T size={18} b>
-          Варианты
+          {item.variants.length === 1 ? "Цена" : "Варианты"}
         </T>
         <Small>₽ за {item.unit === "услуга" ? "услугу" : item.unit}</Small>
       </Row>
       <Small style={{ marginTop: 6, marginBottom: 14 }}>
-        У каждого варианта своя цена.
+        {item.variants.length === 1
+          ? "Если цена одна, достаточно указать сумму."
+          : "У каждого варианта своя цена."}
       </Small>
       {item.variants.map(([label, v], i) => (
         <Row key={i} style={{ marginBottom: 10, gap: 6 }}>
-          <Field
-            label={"Вариант " + (i + 1)}
-            placeholder="Вариант"
-            style={flex}
-            value={label}
-            set={(s) => change(i, 0, s)}
-          />
+          {(item.variants.length > 1 || !!label) && (
+            <Field
+              label={"Вариант " + (i + 1)}
+              placeholder="Вариант"
+              style={flex}
+              value={label}
+              set={(s) => change(i, 0, s)}
+            />
+          )}
           <Field
             label={"Цена " + (i + 1)}
             numeric
-            style={{ width: "36%", textAlign: "right" }}
+            style={{
+              width: item.variants.length === 1 && !label ? "100%" : "36%",
+              textAlign: "right",
+            }}
             placeholder="Цена"
             value={String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ")}
             set={(s) => change(i, 1, s.replace(/\s/g, ""))}
@@ -340,14 +392,6 @@ export function Editor({ route, navigation }) {
       >
         Добавить вариант
       </Link>
-      <Options
-        show={units}
-        close={() => pick(false)}
-        labels={unitNames}
-        title="Как считать"
-        index={unitsList.indexOf(item.unit)}
-        choose={(i) => update({ unit: unitsList[i] })}
-      />
     </Page>
   );
 }
@@ -465,10 +509,20 @@ export function Item({ navigation, route }) {
         style={{ marginVertical: 20 }}
         icon={ArrowRight}
         onPress={() =>
-          navigation.push("Checkout", { item: item.id, qty: n, variant: v })
+          route.params.clientId
+            ? navigation.push("Checkout", {
+                item: item.id,
+                qty: n,
+                variant: v,
+                clientId: route.params.clientId,
+              })
+            : navigation.push("Clients", {
+                pick: true,
+                product: { item: item.id, qty: n, variant: v },
+              })
         }
       >
-        Рассчитать рассрочку
+        {route.params.clientId ? "Выбрать условия" : "Рассчитать рассрочку"}
       </Button>
       <Small>
         Количество и вариант выбираются отдельно для каждого клиента.

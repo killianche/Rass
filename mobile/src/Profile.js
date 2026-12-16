@@ -26,14 +26,16 @@ import { date, money, profile } from "./store.mjs";
 import { initials } from "./Deals";
 export function Profile({ navigation, route }) {
   const { db } = useStore(),
-    { client } = route.params,
-    p = profile(db, client);
+    { clientId } = route.params,
+    contact = db.clients.find((c) => c.id === clientId),
+    client = contact?.name || route.params.client,
+    p = profile(db, client, clientId);
   const [local, limit] = useState(false),
     [tab, select] = useState(0),
     [open, show] = useState(false);
   const list = local ? p.own : p.all;
   const notes = db.deals
-    .filter((d) => d.client === client)
+    .filter((d) => (clientId ? d.clientId === clientId : d.client === client))
     .flatMap((d) =>
       d.events.filter((x) => x.note).map((x) => ({ ...x, name: d.name })),
     )
@@ -62,11 +64,7 @@ export function Profile({ navigation, route }) {
           <T title size={27} color={white}>
             {client}
           </T>
-          <Small color={dim}>
-            {client === "Амир Алиев"
-              ? "+7 (•••) •••-••-24 · с июня 2025"
-              : "Демопрофиль"}
-          </Small>
+          <Small color={dim}>{contact?.phone || "Демопрофиль"}</Small>
         </View>
       </Row>
       <View
