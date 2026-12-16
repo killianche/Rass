@@ -1,6 +1,6 @@
 import { weekday } from "./store.mjs";
 import React, { useState } from "react";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { Input } from "./Controls";
 import { Plus } from "lucide-react-native";
 import {
@@ -19,7 +19,9 @@ import {
   Pair,
   useStore,
   rust,
-  soft,
+  ink,
+  white,
+  Tabs,
 } from "./ui";
 import { day, date, money, quote, dayAfterMonths } from "./store.mjs";
 import { ProductRow } from "./Catalog";
@@ -76,6 +78,7 @@ function Estimate({ navigation, route, primary }) {
   const q = result(p, a, term, pct);
   function open(m, val = "") {
     show(m);
+    if (m === "catalog") filter(0);
     set(String(val));
     issue("");
     change(String(percent));
@@ -121,10 +124,22 @@ function Estimate({ navigation, route, primary }) {
     setCustom({ months: n, pct: r });
     close();
   }
+  const [kind, filter] = useState(0);
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 355;
+  const search = input.trim().toLowerCase();
+  const matchVariant = (x) =>
+    Math.max(
+      0,
+      x.variants.findIndex(([label]) => label.toLowerCase().includes(search)),
+    );
   const options = db.items.filter(
     (x) =>
       !x.archivedAt &&
-      x.name.toLowerCase().includes(input.trim().toLowerCase()),
+      (!kind || kind === (x.service ? 2 : 1)) &&
+      [x.name, ...x.variants.map(([title]) => title)].some((text) =>
+        text.toLowerCase().includes(search),
+      ),
   );
   return (
     <Page>
@@ -142,6 +157,38 @@ function Estimate({ navigation, route, primary }) {
         selected={custom ? null : plan}
         choose={choosePlan}
       />
+      {q.error ? (
+        <T color={rust}>{q.error}</T>
+      ) : (
+        <View
+          style={{
+            padding: 16,
+            gap: 8,
+            borderRadius: 12,
+            backgroundColor: ink,
+            marginVertical: 12,
+          }}
+        >
+          <Small color={white}>Платёж в месяц</Small>
+          <T color={white} b size={36}>
+            {money(q.parts[0])}
+          </T>
+          {[
+            ...(q.parts.at(-1) !== q.parts[0]
+              ? [["Последний платёж", q.parts.at(-1)]]
+              : []),
+            ["Наценка", q.extra],
+            ["Итого к оплате", q.total],
+          ].map(([label, value]) => (
+            <Row adapt key={label}>
+              <Small color={white}>{label}</Small>
+              <T b color={white}>
+                {money(value)}
+              </T>
+            </Row>
+          ))}
+        </View>
+      )}
       {item && (
         <Link onPress={() => open("catalog")}>{item.name} · Сменить товар</Link>
       )}
@@ -150,60 +197,68 @@ function Estimate({ navigation, route, primary }) {
           {item.variants[actualV][0]} ⌄
         </Link>
       )}
-      <Input
-        numeric
-        selectTextOnFocus
-        label="Стоимость, ₽"
-        value={cost}
-        set={(v) => {
-          setPrice(v.replace(/\s/g, ""));
-          choose(null);
+      <View
+        style={{
+          flexDirection: compact ? "column" : "row",
+          gap: 12,
+          alignItems: "stretch",
         }}
-      />
-      {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}
-      <Input
-        numeric
-        selectTextOnFocus
-        label="Первый взнос, ₽"
-        value={advance}
-        set={(v) => setA(v.replace(/\s/g, ""))}
-      />
-      <Input
-        numeric
-        selectTextOnFocus
-        label="Платежей"
-        value={months}
-        set={(v) => setCustom({ months: v, pct: percent })}
-      />
-      <Input
-        keyboardType="decimal-pad"
-        selectTextOnFocus
-        label="Наценка за весь срок, %"
-        value={percent}
-        set={(v) => setCustom({ months, pct: v })}
-      />
-      <Link onPress={() => open("own", months)}>Свои условия</Link>
-      {q.error ? (
-        <T color={rust}>{q.error}</T>
-      ) : (
-        <View
-          style={{
-            padding: 16,
-            gap: 8,
-            borderRadius: 16,
-            backgroundColor: soft,
-          }}
-        >
-          <Small>Платёж в месяц</Small>
-          <T size={36} b>
-            {money(q.parts[0])}
-          </T>
-          <Pair small label="Последний платёж" value={money(q.parts.at(-1))} />
-          <Pair small label="Наценка на остаток" value={money(q.extra)} />
-          <Pair small label="Цена по договору" value={money(q.total)} />
-          <Link onPress={() => open("schedule")}>График платежей</Link>
+      >
+        <View style={!compact && { flex: 1 }}>
+          <Input
+            numeric
+            selectTextOnFocus
+            label="Стоимость, ₽"
+            value={cost}
+            set={(v) => {
+              setPrice(v.replace(/\s/g, ""));
+              choose(null);
+            }}
+          />
         </View>
-      )}
+        <View style={!compact && { flex: 1 }}>
+          <Input
+            numeric
+            selectTextOnFocus
+            label="Первый взнос, ₽"
+            value={advance}
+            set={(v) => setA(v.replace(/\s/g, ""))}
+          />
+        </View>
+      </View>
+      <View
+        style={{
+          flexDirection: compact ? "column" : "row",
+          gap: 12,
+          alignItems: "stretch",
+        }}
+      >
+        <View style={!compact && { flex: 1 }}>
+          <Input
+            numeric
+            selectTextOnFocus
+            label="Платежей"
+            value={months}
+            set={(v) => setCustom({ months: v, pct: percent })}
+          />
+        </View>
+        <View style={!compact && { flex: 1 }}>
+          <Input
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            label="Наценка за срок, %"
+            value={percent}
+            set={(v) => setCustom({ months, pct: v })}
+          />
+        </View>
+      </View>
+      {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}
+      <Row adapt>
+        {!q.error && (
+          <Link onPress={() => open("schedule")}>График платежей</Link>
+        )}
+        <Link onPress={() => open("own", months)}>Свои условия</Link>
+      </Row>
       <Button
         disabled={!!q.error}
         style={{ marginVertical: 12 }}
@@ -222,17 +277,21 @@ function Estimate({ navigation, route, primary }) {
                   custom: custom != null,
                 },
               })
-            : navigation.push("Clients", { pick: true })
+            : open("catalog")
         }
       >
-        {item ? "Оформить рассрочку" : "Новая рассрочка"}
+        {item ? "Оформить рассрочку" : "Выбрать товар или услугу"}
       </Button>
       <Small center>
         {item
           ? "Нажмите на название, чтобы сменить товар"
-          : "Быстрый расчёт. Новая продажа начнётся с выбора клиента и товара по цене каталога."}
+          : "Для оформления нужна позиция из каталога. Расчёт обновится по её цене."}
       </Small>
-      {!item && <Link onPress={() => open("catalog")}>Выбрать товар</Link>}
+      {!item && (
+        <Link onPress={() => navigation.push("Clients", { pick: true })}>
+          Новая рассрочка
+        </Link>
+      )}
       <Options
         title="Вариант"
         show={modal === "variant"}
@@ -242,15 +301,17 @@ function Estimate({ navigation, route, primary }) {
         choose={variant}
       />
       <Sheet show={modal === "catalog"} close={close} title="Выбрать товар">
-        <SearchBox text={input} set={set} />
+        <SearchBox text={input} set={set} placeholder="Название или вариант" />
+        <Tabs labels={["Все", "Товары", "Услуги"]} index={kind} set={filter} />
         {options.map((x) => (
           <ProductRow
             key={x.id}
             picker
+            variant={matchVariant(x)}
             item={x}
             choose={() => {
               choose(x.id);
-              variant(0);
+              variant(matchVariant(x));
               close();
             }}
           />

@@ -96,6 +96,9 @@ export function savePlan(db, t, primary) {
     !Number.isInteger(t.months) ||
     t.months < 1 ||
     t.months > 120 ||
+    ![t.deposit, t.pct].every(
+      (v) => Number.isFinite(v) && Math.round(v * 100) / 100 === v,
+    ) ||
     !(t.deposit >= 0 && t.deposit < 100 && t.pct >= 0 && t.pct <= 100)
   )
     throw Error("Проверьте срок, взнос и наценку.");

@@ -605,3 +605,56 @@ test("Архив • долг, история, запрет продажи и д
   });
   assert.equal(ready.db.deals.length, 2);
 });
+test("04 • черновик владельца сохраняется на сервере и только один раз становится продажей", async (t) => {
+  const { call, restart } = await setup(t),
+    { token } = await call("register", user);
+  const login = "draft.test",
+    password = randomUUID();
+  await call("commands", cmd(0, "client", client), token);
+  await call("commands", cmd(1, "item", item), token);
+  await call(
+    "commands",
+    cmd(2, "staff", {
+      name: "Тест",
+      login,
+      password,
+      rights: ["sales", "catalog"],
+    }),
+    token,
+  );
+  const data = {
+    ...deal,
+    rows: Array.from({ length: 6 }, (_, i) => ({
+      date: "2027-0" + (i + 1) + "-15",
+      value: 4200,
+    })),
+  };
+  const write = cmd(3, "draft", data);
+  await call("commands", write, token);
+  await restart();
+  const state = await call("commands", write, token);
+  assert.equal(state.db.drafts.length, 1);
+  assert.equal(state.db.deals.length, 0);
+  const worker = await call("employee", { login, password });
+  assert.equal(worker.db.drafts, undefined);
+  const sale = { ...data, draftKey: data.key };
+  for (const [type, args] of [
+    ["draft", data],
+    ["dropDraft", { key: data.key }],
+    ["deal", sale],
+  ])
+    await call("commands", cmd(4, type, args), worker.token, 403);
+  await call("commands", cmd(4, "deal", { ...sale, qty: 2 }), token, 422);
+  await call(
+    "commands",
+    cmd(4, "draft", { ...data, deposit: 2500 }),
+    token,
+    422,
+  );
+  const complete = cmd(4, "deal", sale);
+  await call("commands", complete, token);
+  const final = await call("commands", complete, token);
+  assert.equal(final.db.drafts.length, 0);
+  assert.equal(final.db.deals.length, 1);
+  assert.equal(summary(final.db.deals[0]).rest, 25200);
+});

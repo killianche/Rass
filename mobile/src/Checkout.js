@@ -1,3 +1,5 @@
+import { keepDraft } from "./Drafts";
+import { draftAvailable } from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
 import React, { useState, useRef } from "react";
 import { Alert, View } from "react-native";
@@ -167,6 +169,9 @@ function rubles(value) {
 }
 
 export function Checkout({ navigation, route }) {
+  const { commit } = useStore(),
+    draftId = useRef(null);
+  const [problem, showProblem] = useState("");
   const { db } = useStore(),
     a = route.params,
     x = db.items.find((i) => i.id === a.item);
@@ -232,18 +237,26 @@ export function Checkout({ navigation, route }) {
   } catch (e) {
     error = e.message;
   }
-  function review() {
+  function review(save = false) {
     if (!q) return;
     const rows = schedule(
       q,
       draft.first,
       draft.mode === periods[1] ? "week" : "month",
     );
-    navigation.push("Review", {
+    const payload = {
       ...data,
       rows,
       manual: draft.mode === periods[2],
-    });
+    };
+    if (!save) return navigation.push("Review", payload);
+    try {
+      checkRows(q, rows);
+      draftId.current ??= key();
+      keepDraft(commit, navigation, { ...payload, key: draftId.current });
+    } catch (e) {
+      showProblem(e.message);
+    }
   }
   return (
     <Page>
@@ -295,13 +308,30 @@ export function Checkout({ navigation, route }) {
           <Pair label="Цена по договору" value={money(q.total)} b />
         </View>
       )}
-      <Button disabled={!q} onPress={review}>
+      <Button disabled={!q} onPress={() => review()}>
         Проверить график
       </Button>
+      <Problem message={problem} />
+      {!db.member && (
+        <Link onPress={() => review(true)}>Сохранить и выйти</Link>
+      )}
     </Page>
   );
 }
-export function Review({ navigation, route }) {
+export function Review(props) {
+  const { db } = useStore(),
+    a = props.route.params;
+  const draft = db.drafts?.find((d) => d.key === a.draftKey);
+  if (a.draftKey && (!draft || !draftAvailable(db, draft)))
+    return (
+      <Page>
+        <Heading>Черновик недоступен</Heading>
+        <Small>Вернитесь к списку и проверьте данные.</Small>
+      </Page>
+    );
+  return <ReviewTerms {...props} />;
+}
+function ReviewTerms({ navigation, route }) {
   const { db, commit } = useStore(),
     a = route.params,
     x = db.items.find((i) => i.id === a.item),
@@ -313,15 +343,15 @@ export function Review({ navigation, route }) {
     a.pct,
   );
   const [rows, set] = useState(a.rows),
-    [editing, edit] = useState(a.manual),
+    [editing, edit] = useState(a.manual || a.rows[0]?.date <= day),
     [error, msg] = useState("");
-  const token = useRef(null),
+  const token = useRef(a.draftKey || null),
     done = useRef(false);
   function patch(i, changes) {
     msg("");
     set(rows.map((r, j) => (i === j ? { ...r, ...changes } : r)));
   }
-  function post() {
+  function post(save = false) {
     if (done.current) return;
     try {
       const clean = rows.map((r) => ({
@@ -330,6 +360,15 @@ export function Review({ navigation, route }) {
       }));
       checkRows(terms, clean);
       token.current ??= key();
+      if (save) {
+        const { draftKey, ...payload } = a;
+        keepDraft(commit, navigation, {
+          ...payload,
+          key: token.current,
+          rows: clean,
+        });
+        return;
+      }
       submitCommand(
         commit,
         "deal",
@@ -361,7 +400,7 @@ export function Review({ navigation, route }) {
       <Heading>Проверка</Heading>
       <Row>
         <T b>{buyer.name}</T>
-        {!db.member && (
+        {!db.member && !a.draftKey && (
           <Link
             label="Изменить покупателя"
             onPress={() =>
@@ -424,9 +463,17 @@ export function Review({ navigation, route }) {
         ),
       )}
       <Problem message={error} />
-      <Button style={sale.gap} onPress={post}>
+      {rows[0]?.date <= day && (
+        <Small>
+          Обновите даты графика. Первый платёж должен быть после оформления.
+        </Small>
+      )}
+      <Button style={sale.gap} onPress={() => post()}>
         Записать рассрочку
       </Button>
+      {!db.member && (
+        <Link onPress={() => post(true)}>Оставить в черновиках</Link>
+      )}
       <Small center>Запись для учёта. Деньги с клиента не списываются.</Small>
     </Page>
   );

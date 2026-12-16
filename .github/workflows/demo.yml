@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety]
+        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified]
       intel:
         type: boolean
         default: false
@@ -60,6 +60,10 @@ jobs:
             pages="arClients arPerson arPersonConfirm arPeople arCustomer arBlocked arConflict arCheck arCatalog arProduct arConfirm arUndo arList arRestore arService arDone arEmpty"
             signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
           fi
+          if [[ "$TARGET" == unified ]]; then
+            pages="list deal uPlan uHistory uProduct uClient calc catalog reports calendar more team personal safeDetail uCash uDraft"
+            signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
+          fi
           if [[ "$TARGET" == safety ]]; then
             pages="safeHistory safeDetail safeEqual safeVoid safeWait safeHold safeDone safeMiss safeRetry safePlain"
             signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
@@ -112,7 +116,7 @@ jobs:
           fi
           for page in $pages; do
             xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
-            if [[ "$TARGET" == employee || "$TARGET" == archive || "$TARGET" == safety ]]; then
+            if [[ "$TARGET" == employee || "$TARGET" == archive || "$TARGET" == safety || "$TARGET" == unified ]]; then
               for ((i=0; i<100; i++)); do
                 if [[ -f "$signals/ready-$page" ]]; then break; fi
                 sleep 1

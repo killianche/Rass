@@ -384,6 +384,7 @@ export function Connected({ local, Workspace }) {
     lookup = false,
     onIssue,
     quiet = false,
+    payment = false,
   ) {
     if (lock.current || !alive.current) return;
     lock.current = true;
@@ -432,6 +433,23 @@ export function Connected({ local, Workspace }) {
             "Связь не восстановлена",
             "Проверим запись, когда появится связь.",
           );
+      } else if (e.status === 409 && payment && onIssue) {
+        try {
+          const latest = await api.current.read();
+          if (permissionsChanged(latest)) {
+            receiveRights(latest);
+            return;
+          }
+          accept(latest);
+          if (!latest.pending && !latest.reconciled)
+            onIssue(e.message, latest.db);
+        } catch (error) {
+          if (error.status === 401) {
+            accept(null);
+            show(error.message);
+            await api.current.forget();
+          } else Alert.alert("Не удалось сверить остаток", error.message);
+        }
       } else if (state.db.member && [403, 409].includes(e.status)) {
         try {
           const latest = await api.current.read();
@@ -616,7 +634,15 @@ export function Connected({ local, Workspace }) {
     throw Error("Операция недоступна для сервера.");
   }
   commit.remote = (command, done, onIssue) =>
-    run(() => api.current.save(state, command), done, false, false, onIssue);
+    run(
+      () => api.current.save(state, command),
+      done,
+      false,
+      false,
+      onIssue,
+      false,
+      command.type === "payment",
+    );
   commit.verifyStaff = api.current.verifyStaff;
   commit.lookup = (number, done) =>
     run(() => api.current.lookup(number), done, false, true);

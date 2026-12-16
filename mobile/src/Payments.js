@@ -109,6 +109,17 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         : text && (!Number.isSafeInteger(value) || (!old && !value))
           ? "Укажите сумму в целых рублях."
           : "";
+  const similar =
+    !old &&
+    value > 0 &&
+    d.events.find(
+      (e) =>
+        e.value === value &&
+        e.date === when &&
+        (!e.method || e.method === method),
+    );
+  const [separate, confirmSeparate] = useState(false);
+  const [conflict, showConflict] = useState(null);
   const valid =
     !pending &&
     !issues &&
@@ -139,7 +150,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
     }
   }
   function post() {
-    if (posted.current || !valid) return;
+    if (posted.current || !valid || (similar && !separate)) return;
     try {
       token.current ??= key();
       const event = {
@@ -163,23 +174,35 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         }
       }
       if (commit.remote) close();
-      submitCommand(commit, "payment", { id: d.id, event }, () => {
-        posted.current = true;
-        close();
-        if (completed) return completed(value);
-        navigation.popTo(
-          route.params.fromTask ? "TaskDetail" : "Deal",
-          {
-            id: d.id,
-            notice: old
-              ? value
-                ? "Платёж исправлен"
-                : "Запись отменена"
-              : "Платёж записан",
-          },
-          { merge: true },
-        );
-      });
+      submitCommand(
+        commit,
+        "payment",
+        { id: d.id, event },
+        () => {
+          posted.current = true;
+          close();
+          if (completed) return completed(value);
+          navigation.popTo(
+            route.params.fromTask ? "TaskDetail" : "Deal",
+            {
+              id: d.id,
+              notice: old
+                ? value
+                  ? "Платёж исправлен"
+                  : "Запись отменена"
+                : "Платёж записан",
+            },
+            { merge: true },
+          );
+        },
+        (message, latest) => {
+          if (latest) {
+            token.current = null;
+            showConflict({ prior: s.rest, message });
+            open("conflict");
+          } else msg(message);
+        },
+      );
     } catch (e) {
       close();
       msg(e.message);
@@ -237,38 +260,37 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         <T size={24}>₽</T>
       </Row>
       <Row style={{ marginTop: 10 }}>
-        {(staffDeal
-          ? [s.late ? "Просроченный взнос" : "Один взнос", "Весь остаток"]
-          : ["Один взнос", "Весь долг"]
-        ).map((l, i) => (
-          <Tap
-            key={l}
-            style={[
-              flex,
-              styles.center,
-              staffDeal
-                ? {
+        {[s.late ? "Просроченный взнос" : "Один взнос", "Весь остаток"].map(
+          (l, i) => {
+            const amount = i ? s.rest : s.due;
+            const selected = value === amount && (i === 0 || s.rest !== s.due);
+            return (
+              <Tap
+                key={l}
+                accessibilityState={{ selected }}
+                style={[
+                  flex,
+                  styles.center,
+                  {
                     borderWidth: 1,
-                    borderColor: border,
-                    borderRadius: 13,
-                    padding: 8,
-                  }
-                : { backgroundColor: soft, borderRadius: 13 },
-            ]}
-            onPress={() =>
-              set(String(i ? s.rest : staffDeal ? s.due : s.next?.rest || 0))
-            }
-          >
-            <T b size={staffDeal ? 14 : 17} center>
-              {l}
-            </T>
-            {!!staffDeal && (
-              <T b center>
-                {money(i ? s.rest : s.due)}
-              </T>
-            )}
-          </Tap>
-        ))}
+                    borderColor: selected ? rust : border,
+                    borderRadius: 14,
+                    padding: 9,
+                    backgroundColor: selected ? "#faeadc" : "#fffdf9",
+                  },
+                ]}
+                onPress={() => set(String(amount))}
+              >
+                <T b size={14} center color={selected ? rust : undefined}>
+                  {l}
+                </T>
+                <T b center color={selected ? rust : undefined}>
+                  {money(amount)}
+                </T>
+              </Tap>
+            );
+          },
+        )}
       </Row>
       <Problem message={issues || error} />
       {!issues && Number.isSafeInteger(value) && (
@@ -352,7 +374,13 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         </>
       )}
       <PendingRow navigation={navigation} />
-      <Button disabled={!valid} onPress={() => open("confirm")}>
+      <Button
+        disabled={!valid}
+        onPress={() => {
+          confirmSeparate(false);
+          open("confirm");
+        }}
+      >
         Проверить запись
       </Button>
       <Small center style={sale.gap}>
@@ -360,13 +388,33 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
       </Small>
       <Sheet
         show={!!dialog}
-        title={dialog === "memo" ? "Заметка" : "Всё верно?"}
+        title={
+          dialog === "conflict"
+            ? "Остаток изменился"
+            : dialog === "memo"
+              ? "Заметка"
+              : similar
+                ? "Похожий платёж"
+                : "Всё верно?"
+        }
         close={close}
       >
         <T b>
           {d.client} · {d.name}
         </T>
-        {dialog === "memo" ? (
+        {dialog === "conflict" && conflict ? (
+          <>
+            <Problem message={conflict.message} />
+            <Pair label="Было" value={money(conflict.prior)} />
+            <Pair label="Новый остаток" value={money(s.rest)} />
+            <Pair label="Вы ввели" value={money(value)} />
+            <Small style={sale.gap}>
+              Взнос не учтён. Проверьте текущий остаток и сумму перед записью.
+            </Small>
+            <Button onPress={close}>Перепроверить сумму</Button>
+            <Link onPress={() => navigation.goBack()}>Не записывать</Link>
+          </>
+        ) : dialog === "memo" ? (
           <>
             <Field
               multiline
@@ -406,14 +454,54 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
             <Pair label="Новый остаток" value={money(s.rest - value)} />
             {old && <T>{reason}</T>}
             <Small style={sale.gap}>Только запись в журнале магазина</Small>
-            <Button disabled={!valid} onPress={post}>
-              {old
-                ? value
-                  ? "Сохранить исправление"
-                  : "Отменить запись"
-                : "Записать платёж"}
+            {!!similar && (
+              <>
+                <Problem
+                  message={
+                    "Уже записано " +
+                    money(value) +
+                    " · " +
+                    date(when, true) +
+                    (similar.actor ? " · " + similar.actor : "") +
+                    ". Проверьте, что деньги поступили ещё раз."
+                  }
+                />
+                <Tap
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: separate }}
+                  onPress={() => confirmSeparate(!separate)}
+                >
+                  <Row style={{ justifyContent: "flex-start" }}>
+                    <View
+                      style={{
+                        height: 22,
+                        width: 22,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: rust,
+                        backgroundColor: separate ? rust : "transparent",
+                      }}
+                    />
+                    <T b>Это отдельный взнос</T>
+                  </Row>
+                </Tap>
+              </>
+            )}
+            <Button
+              disabled={!valid || (!!similar && !separate)}
+              onPress={post}
+            >
+              {similar
+                ? "Записать ещё " + money(value)
+                : old
+                  ? value
+                    ? "Сохранить исправление"
+                    : "Отменить запись"
+                  : "Записать платёж"}
             </Button>
-            <Link onPress={close}>Отмена</Link>
+            <Link onPress={close}>
+              {similar ? "Это тот же взнос" : "Отмена"}
+            </Link>
           </>
         )}
       </Sheet>
@@ -421,81 +509,83 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
   );
 }
 export function History({ d, navigation }) {
-  const [image, view] = useState(null);
-  const { imageSource } = useStore();
   return (
     <>
-      <Small style={sale.gap}>ИСТОРИЯ · НАШ МАГАЗИН</Small>
       {d.returned && (
-        <View style={sale.block}>
-          <T b>
-            {d.returned.title || "Полный возврат"}
-            {d.returned.kind !== "void" ? " · " + money(d.returned.paid) : ""}
-          </T>
-          <Small>
-            {date(d.returned.date, true)} · {d.returned.reason}
-          </Small>
-        </View>
+        <Small style={sale.gap}>
+          {d.returned.title || "Возврат"} · {date(d.returned.date, true)} ·{" "}
+          {d.returned.reason}
+        </Small>
       )}
       {[...d.events]
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .map((e) => (
-          <View key={e.key} style={sale.line}>
-            <Row adapt>
-              <T b>{date(e.date, true)}</T>
-              <T b>
-                {e.note
-                  ? "Разговор"
-                  : e.value
-                    ? money(e.value)
-                    : e.related
-                      ? "В договор № " + e.related
-                      : "Запись отменена"}
-              </T>
-            </Row>
-            {e.note ? (
+        .sort(
+          (a, b) =>
+            b.date.localeCompare(a.date) ||
+            (b.loggedAt || 0) - (a.loggedAt || 0),
+        )
+        .map((e) =>
+          e.note ? (
+            <View style={sale.line} key={e.key}>
+              <Small>{date(e.date, true)} · Разговор</Small>
               <T>{e.note}</T>
-            ) : (
-              <>
-                <Row adapt>
-                  <Small>
-                    {e.method || "Наличные"} · {e.actor || "Владелец"}
-                  </Small>
-                  {!d.returned && !!e.value && (
-                    <Link
-                      onPress={() =>
-                        navigation.push("Correction", { id: d.id, edit: e.key })
-                      }
-                    >
-                      Исправить
-                    </Link>
-                  )}
-                </Row>
-                {e.previous && (
-                  <Small>
-                    Было {money(e.previous.value)} · {e.reason}
-                  </Small>
-                )}
-                {!!e.memo && <T>{e.memo}</T>}
-                {!!e.photo && <Link onPress={() => view(e.photo)}>Фото</Link>}
-              </>
-            )}
-          </View>
-        ))}
+            </View>
+          ) : (
+            <Tap
+              key={e.key}
+              style={[
+                sale.block,
+                {
+                  backgroundColor: e.value ? "#fffdf9" : soft,
+                  marginVertical: 6,
+                },
+              ]}
+              onPress={() =>
+                navigation.push("ReceiptDetail", { id: d.id, edit: e.key })
+              }
+            >
+              <Row adapt>
+                <T b>
+                  {e.value
+                    ? "Зачтено"
+                    : e.related
+                      ? "Перенесено"
+                      : "Запись отменена"}
+                </T>
+                <T
+                  b
+                  color={e.value ? undefined : sub}
+                  style={!e.value && { textDecorationLine: "line-through" }}
+                >
+                  {money(e.value || e.previous?.value || 0)}
+                </T>
+              </Row>
+              <Small>
+                {[date(e.date, true), e.method || "Наличные", e.actor]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Small>
+              {!!e.previous && (
+                <Small>
+                  {e.value
+                    ? "Было " + money(e.previous.value)
+                    : "Не входит в расчёт"}{" "}
+                  · {e.reason}
+                </Small>
+              )}
+              <T b color={rust} size={15}>
+                {e.previous ? "История изменений" : "Детали взноса"}
+              </T>
+            </Tap>
+          ),
+        )}
       <Pair label="Первый взнос" value={money(d.deposit)} line />
       <Pair label="По договору" value={money(d.total)} />
-      {!d.returned && (
-        <Link onPress={() => navigation.push("Closure", { id: d.id })}>
-          Возврат товара
-        </Link>
-      )}
-      <Sheet show={!!image} close={() => view(null)} title="Фото записи">
-        <Image
-          source={imageSource ? imageSource(image) : { uri: image }}
-          style={{ width: "100%", height: 360 }}
-          resizeMode="contain"
-        />
-      </Sheet>
+      <Link onPress={() => navigation.push("Journal", { id: d.id })}>
+        Журнал рассрочки
+      </Link>
+      <Link onPress={() => navigation.push("ReceiptHistory", { id: d.id })}>
+        История взносов
+      </Link>
     </>
   );
 }

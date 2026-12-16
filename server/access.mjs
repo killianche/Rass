@@ -10,6 +10,7 @@ export function allowed(db, member, { type, data: x }) {
     case "payment":
       return has("payments") && !x?.event?.replaces;
     case "deal": {
+      if (x?.draftKey) return false;
       if (!has("sales")) return false;
       const price = db.items.find((i) => i.id === x?.item)?.variants[
         x?.variant

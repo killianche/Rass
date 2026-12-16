@@ -1,4 +1,17 @@
-import { ReceiptDetail, ReceiptHistory, PaymentCheck } from "./src/Safety";
+import {
+  saveDraft,
+  dayAfterMonths,
+  day as businessDate,
+  quote,
+  schedule,
+} from "./src/store.mjs";
+import { Drafts } from "./src/Drafts";
+import {
+  CashCheck,
+  ReceiptDetail,
+  ReceiptHistory,
+  PaymentCheck,
+} from "./src/Safety";
 import { safetyScreens, safetySample } from "./src/safetySamples";
 import { archiveScreens, archiveSample } from "./src/archiveSamples";
 import { ArchiveList, ArchiveConfirm, ArchiveCard } from "./src/Archive";
@@ -146,6 +159,12 @@ function ClosedPreview() {
 }
 const demos = {
   ...archiveScreens,
+  uPlan: ["Deal", { id: 124, tab: 1 }],
+  uHistory: ["Deal", { id: 124, tab: 2 }],
+  uProduct: ["Deal", { id: 124, tab: 3 }],
+  uClient: ["ClientCard", { id: 1, fromDeal: true }],
+  uCash: ["CashCheck", { id: 124 }],
+  uDraft: ["Drafts", { saved: "sample" }],
   ...safetyScreens,
   locked: ["ClosedPreview", {}],
   signin: ["LoginCheck", {}],
@@ -199,6 +218,8 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  Drafts,
+  CashCheck,
   ReceiptDetail,
   ReceiptHistory,
   PaymentCheck,
@@ -325,6 +346,29 @@ function Demo({ back }) {
         if (!alive) return;
         const data = loadStores(raw ? JSON.parse(raw) : null);
         if (preview) data.active = 0;
+        if (preview === "uCash")
+          data.shops[0] = safetySample(data.shops[0], "safePlain").db;
+        if (preview === "uDraft") {
+          const draft = {
+            key: "sample",
+            clientId: 1,
+            item: 3,
+            variant: 0,
+            qty: 1,
+            price: 78000,
+            deposit: 18000,
+            months: 6,
+            pct: 0,
+          };
+          data.shops[0] = saveDraft(data.shops[0], {
+            ...draft,
+            rows: schedule(
+              quote(78000, 18000, 6, 0),
+              dayAfterMonths(businessDate, 1),
+              "month",
+            ),
+          });
+        }
         if (archiveScreens[preview])
           data.shops[0] = archiveSample(data.shops[0], preview);
         if (["first", "firstitem", "newclient"].includes(preview)) {
@@ -608,7 +652,9 @@ function StaffStack({ value }) {
 }
 function Workspace({ value }) {
   const insets = useSafeAreaInsets();
-  const [dark, theme] = useState(preview === "profile");
+  const [dark, theme] = useState(
+    preview === "profile" || preview === "uClient",
+  );
   if (value.db.member) return <StaffStack value={value} />;
   const base = dark ? DarkTheme : DefaultTheme;
   return (

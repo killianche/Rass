@@ -393,9 +393,16 @@ export function Bar({ back, children, dark, onBack, storeName }) {
           </T>
         </Row>
       ) : (
-        <T title size={24}>
-          Rass
-        </T>
+        <Row style={{ flexShrink: 1, gap: 5 }}>
+          <Image
+            source={require("../assets/mark.png")}
+            style={{ width: 24, height: 24 }}
+            resizeMode="contain"
+          />
+          <T title size={21}>
+            Rass Business
+          </T>
+        </Row>
       )}
       {children}
     </Row>

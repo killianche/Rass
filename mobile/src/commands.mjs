@@ -1,6 +1,8 @@
 import { editStaff } from "./team.mjs";
 import {
   archiveEntry,
+  saveDraft,
+  dropDraft,
   create,
   record,
   saveClient,
@@ -22,6 +24,10 @@ export function applyCommand(db, { type, data: x }) {
       return saveClient(db, x);
     case "item":
       return saveItem(db, x);
+    case "draft":
+      return saveDraft(db, x);
+    case "dropDraft":
+      return dropDraft(db, x.key);
     case "deal":
       return create(db, x);
     case "payment":

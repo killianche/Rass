@@ -1,15 +1,11 @@
+import { DraftsLink } from "./Drafts";
 import { PendingRow, PaymentSummary } from "./Safety";
 import { Stamp } from "./Welcome";
 import { shift } from "./workday.mjs";
 import { shopInfo } from "./shops.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
-import {
-  SlidersHorizontal,
-  Search,
-  Ellipsis,
-  UsersRound,
-} from "lucide-react-native";
+import { SlidersHorizontal, UsersRound } from "lucide-react-native";
 import {
   T,
   Small,
@@ -39,7 +35,7 @@ import {
   good,
 } from "./ui";
 import { History } from "./Payments";
-import { sale } from "./SaleUI";
+import { sale, Avatar } from "./SaleUI";
 import { day, date, money, summary, findDeals } from "./store.mjs";
 const when = (d) =>
   d === day
@@ -78,7 +74,6 @@ const orderLabels = orders.map(({ label }) => label);
 export function Deals({ navigation }) {
   const { db, remote } = useStore();
   const [index, tab] = useState(0),
-    [search, show] = useState(false),
     [query, set] = useState(""),
     [sort, order] = useState(0),
     [modal, pick] = useState(false);
@@ -89,6 +84,7 @@ export function Deals({ navigation }) {
           <Link onPress={() => navigation.push("Clients")}>Клиенты</Link>
         </Bar>
         <Heading>Рассрочки</Heading>
+        <DraftsLink navigation={navigation} />
         <View
           style={{
             flexGrow: 1,
@@ -125,7 +121,7 @@ export function Deals({ navigation }) {
   const { compare, showCreated } = orders[sort];
   if (compare) list.sort(compare);
   return (
-    <Page refresh bg="#f8f5ee">
+    <Page refresh>
       <Bar storeName={shopInfo(db).name}>
         <Row style={{ flexShrink: 1, gap: 5 }}>
           <Link icon={UsersRound} onPress={() => navigation.push("Clients")}>
@@ -139,20 +135,10 @@ export function Deals({ navigation }) {
           >
             <SlidersHorizontal size={20} color={sort ? rust : ink} />
           </Tap>
-          <Tap
-            label="Поиск"
-            hitSlop={8}
-            onPress={() => {
-              show(!search);
-              set("");
-            }}
-          >
-            <Search size={22} color={ink} />
-          </Tap>
         </Row>
       </Bar>
       <Row style={{ marginTop: 5, marginBottom: 6 }}>
-        <Heading size={42} style={{ marginVertical: 0, marginBottom: 0 }}>
+        <Heading size={36} style={{ marginVertical: 0, marginBottom: 0 }}>
           Рассрочки
         </Heading>
         <Add
@@ -161,16 +147,17 @@ export function Deals({ navigation }) {
         />
       </Row>
       <PendingRow navigation={navigation} />
-      {search && (
-        <SearchBox
-          text={query}
-          set={set}
-          placeholder="Клиент, товар или № договора"
-        />
-      )}
+      <DraftsLink navigation={navigation} />
+      <SearchBox
+        text={query}
+        set={set}
+        placeholder="Клиент, телефон или товар"
+      />
       <Tabs
         labels={["Открытые", "Просрочка", "Архив"]}
-        counts={[findDeals(db, "open").length, findDeals(db, "late").length]}
+        counts={["open", "late", "closed"].map(
+          (name) => findDeals(db, name).length,
+        )}
         index={index}
         set={tab}
       />
@@ -248,7 +235,7 @@ export function Deals({ navigation }) {
 export function Deal({ route, navigation }) {
   const { db, pending, verified } = useStore(),
     d = db.deals.find((x) => x.id === route.params.id);
-  const [tab, select] = useState(0),
+  const [tab, select] = useState(route.params.tab ?? 0),
     [modal, show] = useState(""),
     [photo, pick] = useState(0);
   const { width, fontScale } = useWindowDimensions();
@@ -279,11 +266,7 @@ export function Deal({ route, navigation }) {
               ? "Клиент"
               : "Рассрочки"
         }
-      >
-        <Link onPress={() => navigation.push("Schedule", { id: d.id })}>
-          График
-        </Link>
-      </Bar>
+      ></Bar>
       {!!route.params.notice && !d.returned && (
         <T
           style={[sale.block, { backgroundColor: "#e5ede1", color: good }]}
@@ -292,118 +275,141 @@ export function Deal({ route, navigation }) {
           {route.params.notice}
         </T>
       )}
-      <Row>
-        <Heading size={titleSize} style={flex}>
-          {d.name}
-        </Heading>
-        <Tap
-          label="Данные договора"
-          style={[styles.circle, { backgroundColor: soft }]}
-          onPress={() => show("details")}
-        >
-          <Ellipsis size={22} color={ink} />
-        </Tap>
-      </Row>
-      <Tap
-        label={"Профиль · " + d.client}
-        onPress={() =>
-          navigation.push("Profile", { client: d.client, clientId: d.clientId })
-        }
-      >
-        <Row adapt>
-          <T b>{d.client}</T>
-          <Small>{d.spec}</Small>
+      <Tap label="Данные договора" onPress={() => show("details")}>
+        <Row style={{ justifyContent: "flex-start", marginBottom: 12 }}>
+          {tab === 0 && <Thumb item={d} size={70} />}
+          <View style={flex}>
+            <Heading
+              size={tab === 0 ? titleSize : 28}
+              style={{ marginVertical: 2, marginBottom: 5 }}
+            >
+              {d.name}
+            </Heading>
+            <Small>
+              {tab === 0
+                ? [d.spec, date(d.start, true)].filter(Boolean).join(" · ")
+                : d.client}
+            </Small>
+          </View>
         </Row>
       </Tap>
-      <Small>Продажа от {date(d.start, true)}</Small>
-      <View style={sale.block}>
-        {s.next ? (
-          <>
-            <T color={s.late ? rust : ink}>
-              {s.late ? "Просрочено с " : "Следующий платёж · "}
-              {date(s.next.date, true)}
-            </T>
-            <T size={37} b color={s.late ? rust : ink}>
-              {money(s.due)}
-            </T>
-          </>
-        ) : (
-          <T title size={29}>
-            {d.returned
-              ? d.returned.title || "Товар возвращён"
-              : "Долг погашен"}
-          </T>
-        )}
-        <View
-          style={{
-            height: 6,
-            borderRadius: 4,
-            backgroundColor: border,
-            marginVertical: 10,
-          }}
-        >
-          <View
-            style={{
-              height: 6,
-              width: progress * 100 + "%",
-              backgroundColor: rust,
-              borderRadius: 4,
-            }}
-          />
-        </View>
-        <Pair
-          small
-          label={
-            d.returned?.kind === "void"
-              ? "Исключено из итогов"
-              : d.returned
-                ? "Возвращено"
-                : "Получено"
+      {tab === 0 && (
+        <Tap
+          label={"Профиль · " + d.client}
+          onPress={() =>
+            navigation.push("ClientCard", { id: d.clientId, fromDeal: true })
           }
-          value={money(
-            d.returned?.kind === "void"
-              ? d.returned.received
-              : (d.returned?.paid ?? s.paid),
-          )}
-        />
-        <Pair small label="Остаток" value={money(s.rest)} />
-      </View>
-      {pending?.dealId === d.id ? (
-        <PendingRow navigation={navigation} />
-      ) : s.rest > 0 ? (
-        <Button
-          style={sale.gap}
-          onPress={() => navigation.push("Payment", { id: d.id })}
         >
-          Записать платёж
-        </Button>
-      ) : (
-        <Small style={sale.gap}>Рассрочка закрыта и доступна в архиве.</Small>
+          <Row adapt style={{ marginBottom: 10 }}>
+            <Avatar client={{ id: d.clientId || 1, name: d.client }} />
+            <T b style={flex}>
+              {d.client}
+            </T>
+            <T b color={rust} size={15}>
+              Профиль
+            </T>
+          </Row>
+        </Tap>
       )}
-      <Row adapt style={{ marginBottom: 12 }}>
-        {!d.returned && (
-          <Link
-            style={{ flexGrow: 1, backgroundColor: soft, borderRadius: 16 }}
-            color={ink}
-            onPress={() => navigation.push("Actions", { id: d.id })}
-          >
-            Действия
-          </Link>
-        )}
-        <Link
-          style={{ flexGrow: 1, backgroundColor: soft, borderRadius: 16 }}
-          color={ink}
-          onPress={() => navigation.push("Journal", { id: d.id })}
-        >
-          Журнал
-        </Link>
-      </Row>
-      <Link onPress={() => navigation.push("ReceiptHistory", { id: d.id })}>
-        История взносов
-      </Link>
-      <Tabs labels={["Обзор", "История", "Товар"]} index={tab} set={select} />
+      <Tabs
+        labels={["Обзор", "График", "История", "Товар"]}
+        index={tab}
+        set={select}
+      />
       {tab === 0 && (
         <>
+          <View style={sale.block}>
+            {s.next ? (
+              <>
+                <T color={s.late ? rust : ink}>
+                  {s.late ? "Просрочено с " : "Следующий платёж · "}
+                  {date(s.next.date, true)}
+                </T>
+                <T size={37} b color={s.late ? rust : ink}>
+                  {money(s.due)}
+                </T>
+              </>
+            ) : (
+              <T title size={29}>
+                {d.returned
+                  ? d.returned.title || "Товар возвращён"
+                  : "Долг погашен"}
+              </T>
+            )}
+            <View
+              style={{
+                height: 6,
+                borderRadius: 4,
+                backgroundColor: border,
+                marginVertical: 10,
+              }}
+            >
+              <View
+                style={{
+                  height: 6,
+                  width: progress * 100 + "%",
+                  backgroundColor: rust,
+                  borderRadius: 4,
+                }}
+              />
+            </View>
+            <Pair
+              small
+              label={
+                d.returned?.kind === "void"
+                  ? "Исключено из итогов"
+                  : d.returned
+                    ? "Возвращено"
+                    : "Получено"
+              }
+              value={money(
+                d.returned?.kind === "void"
+                  ? d.returned.received
+                  : (d.returned?.paid ?? s.paid),
+              )}
+            />
+            <Pair small label="Остаток" value={money(s.rest)} />
+          </View>
+          {pending?.dealId === d.id ? (
+            <PendingRow navigation={navigation} />
+          ) : s.rest > 0 ? (
+            <Button
+              style={sale.gap}
+              onPress={() => navigation.push("Payment", { id: d.id })}
+            >
+              Записать платёж
+            </Button>
+          ) : (
+            <Small style={sale.gap}>
+              Рассрочка закрыта и доступна в архиве.
+            </Small>
+          )}
+          <Row adapt style={{ marginBottom: 12 }}>
+            {!d.returned && (
+              <Link
+                style={{ flexGrow: 1, backgroundColor: soft, borderRadius: 16 }}
+                color={ink}
+                onPress={() => navigation.push("Actions", { id: d.id })}
+              >
+                Действия
+              </Link>
+            )}
+            <Link
+              style={{ flexGrow: 1, backgroundColor: soft, borderRadius: 16 }}
+              color={ink}
+              onPress={() => navigation.push("Journal", { id: d.id })}
+            >
+              Журнал
+            </Link>
+          </Row>
+          <Link onPress={() => navigation.push("ReceiptHistory", { id: d.id })}>
+            История взносов
+          </Link>
+          {!d.returned && (
+            <Link onPress={() => navigation.push("Closure", { id: d.id })}>
+              Возврат товара
+            </Link>
+          )}
           <Row adapt>
             <T b>Последний разговор</T>
             {note && <Small>{date(note.date)}</Small>}
@@ -419,8 +425,32 @@ export function Deal({ route, navigation }) {
           )}
         </>
       )}
-      {tab !== 2 && <History d={d} navigation={navigation} />}
-      {tab === 2 && (
+      {tab === 1 && (
+        <>
+          <Pair label="Первый взнос" value={money(d.deposit)} line />
+          {s.rows.map((r) => (
+            <View key={r.date} style={sale.line}>
+              <Row adapt>
+                <T b color={r.rest && r.date < day ? rust : ink}>
+                  {date(r.date, true)}
+                </T>
+                <T b>{money(r.value)}</T>
+              </Row>
+              <Row adapt>
+                <Small>Получено {money(r.value - r.rest)}</Small>
+                <Small color={!r.rest ? good : r.date < day ? rust : sub}>
+                  {r.rest ? "Осталось " + money(r.rest) : "Закрыто"}
+                </Small>
+              </Row>
+            </View>
+          ))}
+          <Link onPress={() => navigation.push("Schedule", { id: d.id })}>
+            Версия для печати
+          </Link>
+        </>
+      )}
+      {tab === 2 && <History d={d} navigation={navigation} />}
+      {tab === 3 && (
         <View style={{ gap: 9, marginTop: 16 }}>
           <Row>
             <T b size={18}>
@@ -466,14 +496,13 @@ export function Deal({ route, navigation }) {
             small
             label="Платежи"
             value={
-              d.parts.length +
-              " × " +
-              money(d.parts[0]) +
-              (d.parts.at(-1) !== d.parts[0] ? "*" : "")
+              d.parts.every((v) => v === d.parts[0])
+                ? d.parts.length + " × " + money(d.parts[0])
+                : d.parts.length + " по графику"
             }
           />
-          {d.parts.at(-1) !== d.parts[0] && (
-            <Small>* Точные суммы по датам указаны в графике.</Small>
+          {d.parts.some((v) => v !== d.parts[0]) && (
+            <Small>Суммы по датам доступны во вкладке «График».</Small>
           )}
           {d.code && (
             <>

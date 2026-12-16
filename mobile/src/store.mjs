@@ -47,8 +47,11 @@ export function quote(price, deposit, months, pct) {
     "Укажите от 1 до 120 платежей. Каждый платёж — минимум 1 ₽.",
   );
   requireValue(
-    Number.isFinite(pct) && pct >= 0 && pct <= 100,
-    "Наценка от 0 до 100%.",
+    Number.isFinite(pct) &&
+      pct >= 0 &&
+      pct <= 100 &&
+      Math.round(pct * 100) / 100 === pct,
+    "Наценка от 0 до 100%. Допускается до двух знаков после запятой.",
   );
   const extra = Math.round(((price - deposit) * Math.round(pct * 100)) / 10000);
   const total = price + extra,
@@ -358,6 +361,16 @@ export function record(db, id, event) {
 export const methods = ["Наличные", "Перевод", "Карта", "Другое"];
 export function findDeals(db, filter = "open", q = "") {
   const text = q.trim().toLowerCase().replace(/^№\s*/, "");
+  const digits = /^[+() 0-9-]+$/.test(text) ? phoneKey(text) : "";
+  const matched = digits
+    ? new Set(
+        (db.clients || [])
+          .filter((c) =>
+            [c.phone, c.other].some((x) => phoneKey(x).includes(digits)),
+          )
+          .map((c) => c.id),
+      )
+    : null;
   return db.deals.filter((d) => {
     const s = summary(d);
     return (
@@ -366,10 +379,11 @@ export function findDeals(db, filter = "open", q = "") {
         : filter === "late"
           ? s.late > 0
           : s.rest > 0) &&
-      [d.client, d.name, d.title, String(d.id)]
-        .join(" ")
-        .toLowerCase()
-        .includes(text)
+      (matched?.has(d.clientId) ||
+        [d.client, d.name, d.title, String(d.id)]
+          .join(" ")
+          .toLowerCase()
+          .includes(text))
     );
   });
 }
@@ -412,6 +426,68 @@ export function quantityLabel(qty, unit) {
   if (!teen && last >= 2 && last <= 4) return qty + " услуги";
   return qty + " услуг";
 }
+// A saved draft has no monetary effect. It can only become the original buyer's sale.
+export function saveDraft(db, a) {
+  const drafts = db.drafts || [];
+  requireValue(
+    !a.draftKey &&
+      a.key &&
+      Array.isArray(a.rows) &&
+      !db.deals.some((d) => d.key === a.key),
+    "Проверьте черновик.",
+  );
+  const existing = drafts.find((d) => d.key === a.key);
+  requireValue(
+    !existing ||
+      (existing.clientId === a.clientId &&
+        existing.item === a.item &&
+        existing.variant === a.variant &&
+        existing.qty === a.qty),
+    "Черновик относится к другой продаже.",
+  );
+  const buyer = db.clients.find((c) => c.id === a.clientId),
+    item = db.items.find((i) => i.id === a.item),
+    variant = item?.variants[a.variant];
+  requireValue(
+    buyer &&
+      !buyer.archivedAt &&
+      item &&
+      !item.archivedAt &&
+      variant &&
+      positive(a.qty, 100000),
+    "Выберите доступного клиента и товар.",
+  );
+  checkRows(quote(a.price, a.deposit, a.months, a.pct), a.rows);
+  const saved = {
+    ...a,
+    buyer: buyer.name,
+    product: item.name,
+    option: variant[0],
+    catalogPrice: variant[1],
+    savedOn: day,
+  };
+  return { ...db, drafts: [saved, ...drafts.filter((d) => d.key !== a.key)] };
+}
+export function dropDraft(db, key) {
+  requireValue(
+    db.drafts?.some((d) => d.key === key),
+    "Черновик уже закрыт.",
+  );
+  return { ...db, drafts: db.drafts.filter((d) => d.key !== key) };
+}
+export function draftAvailable(db, draft) {
+  const item = db.items.find((x) => x.id === draft.item),
+    variant = item?.variants[draft.variant];
+  return !!(
+    db.clients.some((c) => c.id === draft.clientId && !c.archivedAt) &&
+    item &&
+    !item.archivedAt &&
+    variant &&
+    item.name === draft.product &&
+    variant[0] === draft.option &&
+    variant[1] === draft.catalogPrice
+  );
+}
 export function create(db, a) {
   const buyer = a.clientId
     ? db.clients.find((c) => c.id === a.clientId)
@@ -421,6 +497,19 @@ export function create(db, a) {
   if (previous) {
     requireValue(previous.signature === JSON.stringify(a), "Расчёт изменился.");
     return db;
+  }
+  const draft = db.drafts?.find((x) => x.key === a.key);
+  if (a.draftKey || draft) {
+    requireValue(
+      draft &&
+        a.draftKey === a.key &&
+        draft.clientId === a.clientId &&
+        draft.item === a.item &&
+        draft.variant === a.variant &&
+        draft.qty === a.qty &&
+        draftAvailable(db, draft),
+      "Черновик изменился. Проверьте клиента и товар.",
+    );
   }
   const item = db.items.find((x) => x.id === a.item),
     variant = item?.variants[a.variant];
@@ -463,7 +552,10 @@ export function create(db, a) {
       .filter(Boolean)
       .join(" · "),
   };
-  return { ...db, deals: [d, ...db.deals] };
+  return {
+    ...(draft ? dropDraft(db, draft.key) : db),
+    deals: [d, ...db.deals],
+  };
 }
 export function profile(
   db,

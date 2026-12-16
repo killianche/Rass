@@ -65,7 +65,9 @@ export function ProductRow({ item, qty, variant = 0, choose, picker, price }) {
           {money(
             qty
               ? (price ?? value * qty)
-              : Math.min(...item.variants.map((x) => x[1])),
+              : picker
+                ? value
+                : Math.min(...item.variants.map((x) => x[1])),
           )}
         </T>
         {!qty && !picker && (

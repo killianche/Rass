@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View, Image } from "react-native";
 import {
   Page,
+  Field,
   Heading,
   Bar,
   T,
@@ -212,14 +213,7 @@ export function ReceiptHistory({ navigation, route }) {
       )}
       <Link
         style={{ alignSelf: "center" }}
-        onPress={() =>
-          navigation.push("Ledger", {
-            period: 0,
-            iso: day,
-            methods: ["Наличные"],
-            back: "История",
-          })
-        }
+        onPress={() => navigation.push("CashCheck", { id: d.id })}
       >
         Сверить наличные
       </Link>
@@ -505,6 +499,67 @@ export function PaymentSummary({ navigation, d }) {
       >
         Все данные договора
       </Link>
+    </Page>
+  );
+}
+
+export function CashCheck({ route, navigation }) {
+  const { db } = useStore();
+  const d = db.deals.find((x) => x.id === route.params.id);
+  const [input, set] = useState("");
+  if (!d)
+    return (
+      <Page>
+        <Bar back="История" />
+        <Small>Договор недоступен</Small>
+      </Page>
+    );
+  const total = d.events
+    .filter(
+      (e) =>
+        e.value > 0 &&
+        e.date === day &&
+        (e.method || "Наличные") === "Наличные" &&
+        d.returned?.kind !== "void",
+    )
+    .reduce((n, e) => n + e.value, 0);
+  const actual = /^\d+$/.test(input) ? Number(input) : NaN;
+  const delta = actual - total;
+  return (
+    <Page>
+      <Bar back="История" />
+      <Heading>Сверка наличных</Heading>
+      <Header d={d} />
+      <Small>Только эта рассрочка · {date(day, true)}</Small>
+      <Amount title="В журнале за день" value={total} />
+      <Small style={sale.label}>Получено наличными по этой рассрочке</Small>
+      <Field
+        label="Получено наличными"
+        numeric
+        value={input}
+        maxLength={14}
+        set={(v) => set(v.replace(/\s/g, ""))}
+        placeholder="0"
+        style={{ fontSize: 30, fontFamily: "Bold" }}
+      />
+      {!!input && (
+        <Info success={delta === 0}>
+          {!Number.isSafeInteger(actual)
+            ? "Укажите целую сумму в рублях."
+            : delta === 0
+              ? "Суммы совпадают"
+              : "Наличными " +
+                (delta < 0 ? "меньше" : "больше") +
+                " на " +
+                money(Math.abs(delta)) +
+                ". Сверьте записи. Итоги не изменены."}
+        </Info>
+      )}
+      <Small style={sale.gap}>
+        Учитываются только подтверждённые наличные взносы. Первый взнос и
+        возвраты сверяются отдельно.
+      </Small>
+      <Button onPress={() => navigation.goBack()}>Проверить записи</Button>
     </Page>
   );
 }

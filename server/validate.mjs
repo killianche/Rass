@@ -101,10 +101,15 @@ export function execute(db, cmd, media) {
       );
       image(x, media);
       break;
+    case "dropDraft":
+      fields(x, "key");
+      check(x.key);
+      break;
+    case "draft":
     case "deal":
       fields(
         x,
-        "key item variant qty clientId price deposit months pct rows manual",
+        "key item variant qty clientId price deposit months pct rows manual draftKey",
       );
       check(
         x.key &&

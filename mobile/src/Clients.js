@@ -14,6 +14,7 @@ import {
   Link,
   Field,
   Tap,
+  Tabs,
   SearchBox,
   Thumb,
   useStore,
@@ -282,8 +283,14 @@ export function ClientCard({ navigation, route }) {
   const { db } = useStore(),
     p = route.params,
     c = db.clients.find((x) => x.id === p.id);
+  const [tab, select] = useState(0);
   const list = db.deals.filter((x) => x.clientId === p.id),
     { rest, late } = balance(list);
+  const notes = list
+    .flatMap((d) =>
+      d.events.filter((e) => e.note).map((e) => ({ ...e, name: d.name })),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
   if (c?.archivedAt)
     return (
       <ArchiveCard
@@ -300,7 +307,10 @@ export function ClientCard({ navigation, route }) {
     );
   return (
     <Page dark bg={night}>
-      <Bar dark back={p.search ? "Поиск" : "Клиенты"}>
+      <Bar
+        dark
+        back={p.fromDeal ? "Рассрочка" : p.search ? "Поиск" : "Клиенты"}
+      >
         <Link color={gold} onPress={() => navigation.push("ClientForm", p)}>
           Изменить
         </Link>
@@ -375,48 +385,72 @@ export function ClientCard({ navigation, route }) {
           {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
         </T>
       </Tap>
-      <Small color={dim} style={sale.gap}>
-        ИСТОРИЯ В МАГАЗИНЕ · {list.length}
-      </Small>
-      {!list.length && <T color={dim}>Рассрочек пока нет</T>}
-      {list.map((d) => {
-        const s = summary(d);
-        return (
-          <Tap
-            key={d.id}
-            style={[sale.line, { borderColor: "#ffffff33" }]}
-            onPress={() =>
-              navigation.push("Deal", { id: d.id, fromClient: true })
-            }
-          >
-            <Row adapt>
-              <Row style={{ flexShrink: 1 }}>
-                <Thumb item={d} size={48} />
-                <View style={{ flexShrink: 1 }}>
-                  <T b color={white}>
-                    {d.name}
-                  </T>
-                  <Small color={dim}>{date(d.start, true)}</Small>
-                </View>
-              </Row>
-              <View style={{ alignItems: "flex-end" }}>
-                <T b color={white}>
-                  {money(s.rest ? s.due : d.total)}
-                </T>
-                <Small color={s.late ? gold : dim}>
-                  {d.returned
-                    ? d.returned.title || "Возврат"
-                    : s.late
-                      ? "Просрочено"
-                      : s.rest
-                        ? "Открыта"
-                        : "Закрыта"}
-                </Small>
-              </View>
-            </Row>
-          </Tap>
-        );
-      })}
+      <Tabs
+        dark
+        labels={["Рассрочки", "Разговоры"]}
+        counts={[list.length]}
+        index={tab}
+        set={select}
+      />
+      {tab === 1 ? (
+        <>
+          {!notes.length && (
+            <Small color={dim} style={sale.gap}>
+              Разговоров пока нет
+            </Small>
+          )}
+          {notes.map((e) => (
+            <View key={e.key} style={sale.line}>
+              <Small color={dim}>
+                {date(e.date, true)} · {e.name}
+              </Small>
+              <T color={white}>{e.note}</T>
+            </View>
+          ))}
+        </>
+      ) : (
+        <>
+          {!list.length && <T color={dim}>Рассрочек пока нет</T>}
+          {list.map((d) => {
+            const s = summary(d);
+            return (
+              <Tap
+                key={d.id}
+                style={[sale.line, { borderColor: "#ffffff33" }]}
+                onPress={() =>
+                  navigation.push("Deal", { id: d.id, fromClient: true })
+                }
+              >
+                <Row adapt>
+                  <Row style={{ flexShrink: 1 }}>
+                    <Thumb item={d} size={48} />
+                    <View style={{ flexShrink: 1 }}>
+                      <T b color={white}>
+                        {d.name}
+                      </T>
+                      <Small color={dim}>{date(d.start, true)}</Small>
+                    </View>
+                  </Row>
+                  <View style={{ alignItems: "flex-end" }}>
+                    <T b color={white}>
+                      {money(s.rest ? s.due : d.total)}
+                    </T>
+                    <Small color={s.late ? gold : dim}>
+                      {d.returned
+                        ? d.returned.title || "Возврат"
+                        : s.late
+                          ? "Просрочено"
+                          : s.rest
+                            ? "Открыта"
+                            : "Закрыта"}
+                    </Small>
+                  </View>
+                </Row>
+              </Tap>
+            );
+          })}
+        </>
+      )}
       {!p.pick && !p.search && (
         <ArchiveLink kind="client" id={c.id} navigation={navigation} />
       )}

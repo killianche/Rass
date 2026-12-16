@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -199,10 +199,10 @@ for (let os of ["ios", "android"])
       screen(...action);
       tap("Профиль · Амир Алиев");
       screen(...action);
-      tap("Наши");
+      assert.equal(action[0], "ClientCard");
       tap("Разговоры");
-      tap("Как считается балл");
-      tap("Закрыть");
+      assert(txt(tree.root).includes("Проверка"));
+      assert(!txt(tree.root).includes("Как считается балл"));
       screen("Catalog");
       tap("Услуги");
       tap("Монтаж отопления");
@@ -284,17 +284,16 @@ for (const os of ["ios", "android"])
       const archived = ["Apple Watch SE", "AirPods Pro"];
       assert.deepEqual(visible(...archived), archived);
       tap("Открытые");
-      tap("Поиск");
-      type("Клиент, товар или № договора", "Адам Диев");
+      type("Клиент, телефон или товар", "Адам Диев");
       const sameDay = ["MacBook Air", "Холодильник LG"];
       assert.deepEqual(visible(...sameDay, ...clients), sameDay);
       select("Сначала новые");
       assert.deepEqual(visible(...sameDay, ...clients), [...sameDay].reverse());
       tap("Холодильник LG");
       assert.deepEqual(action, ["Deal", { id: 122 }]);
-      type("Клиент, товар или № договора", "№ 9999");
+      type("Клиент, телефон или товар", "№ 9999");
       assert.equal(visible("Здесь пока нет рассрочек").length, 1);
-      tap("Поиск");
+      type("Клиент, телефон или товар", "");
       select("По имени");
       assert.deepEqual(visible("Зарина Озова", "Амир Алиев", "Ирина Белова"), [
         "Амир Алиев",
@@ -336,7 +335,7 @@ test("Калькулятор • размер текста, подписи и п
   assert.equal(textSize("Первый взнос, ₽"), 15);
   assert.equal(textSize("Платёж в месяц"), 15);
   assert.equal(textSize("Свои условия"), 16);
-  assert.equal(textSize("Новая рассрочка"), 17);
+  assert.equal(textSize("Выбрать товар или услугу"), 17);
   tap("Свои условия");
   assert.equal(textSize("Срок в месяцах"), 15);
   assert.equal(font(tree.root.findAllByType("TextInput")[0]), 17);
@@ -550,6 +549,7 @@ for (const os of ["ios", "android"])
     assert.equal(action[1].rows[1].date, "2027-01-22");
     screen("Deal", { id: 124 });
     tap("График");
+    tap("Версия для печати");
     assert.deepEqual(action, ["Schedule", { id: 124 }]);
     let html;
     mocks["expo-print"].printAsync = async (opts) => {
@@ -1008,7 +1008,7 @@ test("Калькулятор • ручной расчёт, возврат к ш
   type("Стоимость, ₽", "30000");
   type("Первый взнос, ₽", "6000");
   type("Платежей", "6");
-  type("Наценка за весь срок, %", "5");
+  type("Наценка за срок, %", "5");
   assert(txt(tree.root).includes(o.money(4200)));
   assert(txt(tree.root).includes(o.money(31200)));
   type("Платежей", "0");
@@ -1847,4 +1847,184 @@ test("Safety • десять состояний, сверка одним наж
       }
       assert.equal(i, 10);
     }
+});
+
+test("04 • поиск телефона, график внутри договора, история и модель товара", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  const d = db.deals.find((x) => x.id === 124),
+    c = db.clients.find((x) => x.id === d.clientId);
+  assert(
+    o
+      .findDeals(db, "open", c.phone.replace(/\D/g, ""))
+      .some((x) => x.id === d.id),
+  );
+  screen("Deals");
+  type("Клиент, телефон или товар", c.phone);
+  tap(d.client);
+  screen("Deal", { id: 124 });
+  tap("График");
+  assert(txt(tree.root).includes("Версия для печати"));
+  tap("История");
+  tap("Детали взноса");
+  assert.equal(action[0], "ReceiptDetail");
+  tap("Товар");
+  assert(txt(tree.root).includes("Цена товара"));
+  tap("Обзор");
+  assert(txt(tree.root).includes("Записать платёж"));
+});
+test("04 • похожий платёж требует отдельного подтверждения", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.record(o.workdayDemo(), 124, {
+    key: "first",
+    date: o.day,
+    value: 2000,
+    method: "Наличные",
+  });
+  screen("Payment", { id: 124 });
+  type("Сумма в рублях", "2000");
+  tap("Проверить запись");
+  assert(txt(tree.root).includes("Похожий платёж"));
+  assert(
+    tree.root
+      .findAllByType("Pressable")
+      .some((x) => x.props.disabled && txt(x).includes("Записать ещё")),
+  );
+  tap("Это тот же взнос");
+  assert.equal(o.summary(db.deals.find((x) => x.id === 124)).rest, 13000);
+  tap("Проверить запись");
+  tap("Это отдельный взнос");
+  tap("Записать ещё");
+  assert.equal(o.summary(db.deals.find((x) => x.id === 124)).rest, 11000);
+});
+test("04 • сверка наличных учитывает только фактические взносы одной рассрочки", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.safetySample(o.workdayDemo(), "safeHistory").db;
+  db = o.record(db, 124, {
+    key: "bank",
+    date: o.day,
+    value: 1700,
+    method: "Карта",
+  });
+  screen("ReceiptHistory", { id: 124 });
+  tap("Сверить наличные");
+  assert.equal(action[0], "CashCheck");
+  screen(...action);
+  type("Получено наличными", "2000");
+  assert(txt(tree.root).includes("меньше на 1 000"));
+  type("Получено наличными", "3000");
+  assert(txt(tree.root).includes("Суммы совпадают"));
+  assert.equal(o.summary(db.deals[0]).rest, 10300);
+});
+test("04 • черновик сохраняется, открывается, удаляется с подтверждением и превращается в один договор", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  const count = db.deals.length;
+  for (const remove of [true, false]) {
+    screen("Checkout", { clientId: 1, item: 2, qty: 1, variant: 0 });
+    tap("Сохранить и выйти");
+    assert.equal(db.drafts.length, 1);
+    assert.equal(db.deals.length, count);
+    screen("Deals");
+    tap("Черновики");
+    assert.equal(action[0], "Drafts");
+    screen("Drafts", { saved: true });
+    if (remove) {
+      tap("Удалить черновик");
+      tap("Оставить черновик");
+      assert.equal(db.drafts.length, 1);
+      tap("Удалить черновик");
+      tap("Удалить");
+      assert.equal(db.drafts.length, 0);
+    } else {
+      tap("Продолжить");
+      assert.equal(action[0], "Review");
+      screen(...action);
+      tap("Оставить в черновиках");
+      assert.equal(db.drafts.length, 1);
+      screen("Drafts");
+      tap("Продолжить");
+      screen(...action);
+      tap("Записать рассрочку");
+      assert.equal(db.deals.length, count + 1);
+      assert.equal(db.drafts.length, 0);
+    }
+  }
+});
+test("04 • выбор позиции по варианту и типу в калькуляторе", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  screen("Calculator");
+  const body = txt(tree.root);
+  assert(body.indexOf("Платёж в месяц") < body.indexOf("Стоимость, ₽"));
+  assert(body.includes("Итого к оплате"));
+  tap("Выбрать товар или услугу");
+  type("Название или вариант", "256");
+  assert(txt(tree.root).includes("iPhone 16"));
+  tap("Услуги");
+  assert(txt(tree.root).includes("Ничего не найдено"));
+  tap("Товары");
+  tap("iPhone 16");
+  tap("Оформить рассрочку");
+  assert.equal(action[0], "Clients");
+  assert.equal(action[1].product.variant, 1);
+});
+test("04 • при смене остатка нет автоматического повтора платежа", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    accountTest = undefined;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  let calls = 0;
+  accountTest = {
+    commit: {
+      remote: (data, done, issue) => {
+        calls++;
+        issue(
+          "Другой сотрудник уже записал платёж",
+          o.record(db, 124, {
+            key: "other",
+            value: 10000,
+            date: o.day,
+            method: "Карта",
+          }),
+        );
+      },
+    },
+  };
+  screen("Payment", { id: 124 });
+  type("Сумма в рублях", "7000");
+  tap("Проверить запись");
+  tap("Записать платёж");
+  assert(txt(tree.root).includes("Новый остаток"));
+  tap("Перепроверить сумму");
+  assert.equal(calls, 1);
 });

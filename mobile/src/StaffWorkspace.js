@@ -657,7 +657,7 @@ export function StaffCalculator({ navigation }) {
           </T>
           {[
             ["Наценка", terms.extra],
-            ["Цена по договору", terms.total],
+            ["Итого к оплате", terms.total],
           ].map(([k, v]) => (
             <Row key={k} adapt>
               <Small color={gold}>{k}</Small>
