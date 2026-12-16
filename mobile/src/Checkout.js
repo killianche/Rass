@@ -1,3 +1,5 @@
+import { priceAllowed, methods, quantityPrice } from "./store.mjs";
+import { usePricing } from "./Pricing";
 import { keepDraft } from "./Drafts";
 import { draftAvailable } from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
@@ -22,7 +24,7 @@ import {
   rust,
 } from "./ui";
 import { sale, Problem, Step, Choices, PickDate } from "./SaleUI";
-import { defaultPlan, templates } from "./shops.mjs";
+import { defaultPlan, salePlans } from "./shops.mjs";
 import { ProductRow } from "./Catalog";
 import {
   day,
@@ -70,7 +72,14 @@ export function PlanChoices({ plans, selected, choose }) {
     </Row>
   );
 }
-function FlexibleTerms({ draft, update, price, deposit, catalogPrice }) {
+function FlexibleTerms({
+  draft,
+  update,
+  price,
+  deposit,
+  catalogPrice,
+  manual,
+}) {
   const { db } = useStore();
   const canPrice = !db.member || db.member.rights.includes("catalog");
   const { mode, first } = draft;
@@ -125,16 +134,18 @@ function FlexibleTerms({ draft, update, price, deposit, catalogPrice }) {
             set={(v) => update({ term: v })}
           />
         </View>
-        <View style={{ flexGrow: 1, flexShrink: 1 }}>
-          <Small style={sale.label}>Наценка, %</Small>
-          <Field
-            label="Наценка, %"
-            keyboardType="decimal-pad"
-            selectTextOnFocus
-            value={draft.percent}
-            set={(v) => update({ percent: v })}
-          />
-        </View>
+        {!manual && (
+          <View style={{ flexGrow: 1, flexShrink: 1 }}>
+            <Small style={sale.label}>Наценка, %</Small>
+            <Field
+              label="Наценка, %"
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              value={draft.percent}
+              set={(v) => update({ percent: v })}
+            />
+          </View>
+        )}
       </Row>
       <Choices
         labels={periods}
@@ -175,8 +186,8 @@ export function Checkout({ navigation, route }) {
   const { db } = useStore(),
     a = route.params,
     x = db.items.find((i) => i.id === a.item);
-  const catalogPrice = x.variants[a.variant][1] * a.qty;
-  const plans = templates(db);
+  const catalogPrice = quantityPrice(x.variants[a.variant][1], a.qty);
+  const plans = salePlans(db);
   const fromCalc = a.months != null;
   const inherited = plans.find((x) => x.id === a.plan);
   const custom =
@@ -198,6 +209,7 @@ export function Checkout({ navigation, route }) {
     custom ? "calc" : (inherited?.id ?? defaultPlan(db).id),
   );
   const active = options.find((x) => x.id === selected) ?? defaultPlan(db);
+  const pricing = usePricing(db, a.pricing ?? active.pricing, a.fixed);
   const template = {
     price: String(catalogPrice),
     deposit: String(
@@ -216,6 +228,7 @@ export function Checkout({ navigation, route }) {
   const update = (patch) => setEdits((prev) => ({ ...prev, ...patch }));
   function choose(n) {
     if (n === selected) return;
+    pricing.select(options.find((x) => x.id === n)?.pricing);
     select(n);
     setEdits(({ term, percent, ...rest }) => rest);
   }
@@ -225,15 +238,26 @@ export function Checkout({ navigation, route }) {
     qty: a.qty,
     variant: a.variant,
     price: rubles(draft.price),
+    expectedPrice: x.variants[a.variant][1],
     deposit: rubles(draft.deposit),
     months: /^\d+$/.test(draft.term) ? Number(draft.term) : NaN,
-    pct: /^\d+([,.]\d{1,2})?$/.test(draft.percent)
-      ? Number(draft.percent.replace(",", "."))
-      : NaN,
+    ...pricing.params,
+    pct: pricing.manual
+      ? 0
+      : /^\d+([,.]\d{1,2})?$/.test(draft.percent)
+        ? Number(draft.percent.replace(",", "."))
+        : NaN,
   };
   let q, error;
   try {
-    q = quote(data.price, data.deposit, data.months, data.pct);
+    q = quote(
+      data.price,
+      data.deposit,
+      data.months,
+      data.pct,
+      pricing.mode,
+      pricing.fixed,
+    );
   } catch (e) {
     error = e.message;
   }
@@ -271,10 +295,15 @@ export function Checkout({ navigation, route }) {
       <View style={{ marginTop: 16 }}>
         <Choices labels={modes} value={mode} set={setMode} />
       </View>
+      {pricing.chooser}
       {flexible ? (
         <FlexibleTerms
           draft={draft}
-          update={update}
+          manual={pricing.manual}
+          update={(patch) => {
+            if ("price" in patch) pricing.clear();
+            update(patch);
+          }}
           price={data.price}
           deposit={data.deposit}
           catalogPrice={catalogPrice}
@@ -284,12 +313,15 @@ export function Checkout({ navigation, route }) {
           <PlanChoices plans={options} selected={selected} choose={choose} />
           <View>
             <Pair label="Срок" value={active.months + " мес."} />
-            <Pair label="Наценка за весь срок" value={active.pct + "%"} />
+            {!pricing.manual && (
+              <Pair label="Наценка за весь срок" value={active.pct + "%"} />
+            )}
             <Pair label="Первый взнос" value={money(data.deposit)} />
             <Pair label="Дата платежа" value={date(draft.first, true)} />
           </View>
         </>
       )}
+      {pricing.field}
       <Problem message={error} />
       {q && (
         <View style={sale.block}>
@@ -304,8 +336,24 @@ export function Checkout({ navigation, route }) {
             value={money(q.parts[0])}
             b
           />
-          <Pair label="Наценка на остаток" value={money(q.extra)} small />
+          <Pair
+            label={
+              pricing.manual
+                ? q.extra < 0
+                  ? "Ниже цены товара на"
+                  : "Разница с ценой товара"
+                : pricing.mode === "base"
+                  ? "Наценка от полной цены"
+                  : "Наценка на остаток"
+            }
+            value={money(Math.abs(q.extra))}
+            small
+          />
           <Pair label="Цена по договору" value={money(q.total)} b />
+          <Pair
+            label="После первого взноса"
+            value={money(q.total - q.deposit)}
+          />
         </View>
       )}
       <Button disabled={!q} onPress={() => review()}>
@@ -329,6 +377,29 @@ export function Review(props) {
         <Small>Вернитесь к списку и проверьте данные.</Small>
       </Page>
     );
+  const item = db.items.find((i) => i.id === a.item && !i.archivedAt),
+    price = item?.variants[a.variant]?.[1];
+  if (
+    !price ||
+    !priceAllowed(db, a.pricing) ||
+    !db.clients.some((c) => c.id === a.clientId && !c.archivedAt) ||
+    (a.expectedPrice !== undefined && price !== a.expectedPrice)
+  )
+    return (
+      <Page>
+        <Heading>Проверьте условия</Heading>
+        {!!price && !!a.expectedPrice && price !== a.expectedPrice && (
+          <Pair
+            label="Цена за единицу"
+            value={money(a.expectedPrice) + " → " + money(price)}
+          />
+        )}
+        <Small>
+          Данные изменились. Вернитесь к выбору и подтвердите расчёт заново.
+        </Small>
+        <Button onPress={() => props.navigation.goBack()}>К условиям</Button>
+      </Page>
+    );
   return <ReviewTerms {...props} />;
 }
 function ReviewTerms({ navigation, route }) {
@@ -337,12 +408,15 @@ function ReviewTerms({ navigation, route }) {
     x = db.items.find((i) => i.id === a.item),
     buyer = db.clients.find((c) => c.id === a.clientId);
   const terms = quote(
-    a.price ?? x.variants[a.variant][1] * a.qty,
+    a.price ?? quantityPrice(x.variants[a.variant][1], a.qty),
     a.deposit,
     a.months,
     a.pct,
+    a.pricing,
+    a.fixed,
   );
-  const [rows, set] = useState(a.rows),
+  const [depositMethod, pickMethod] = useState(a.depositMethod || methods[0]),
+    [rows, set] = useState(a.rows),
     [editing, edit] = useState(a.manual || a.rows[0]?.date <= day),
     [error, msg] = useState("");
   const token = useRef(a.draftKey || null),
@@ -372,7 +446,12 @@ function ReviewTerms({ navigation, route }) {
       submitCommand(
         commit,
         "deal",
-        { ...a, rows: clean, key: token.current },
+        {
+          ...a,
+          ...(terms.deposit ? { depositMethod } : {}),
+          rows: clean,
+          key: token.current,
+        },
         (next) => {
           if (next.member) {
             done.current = true;
@@ -417,9 +496,23 @@ function ReviewTerms({ navigation, route }) {
         qty={a.qty}
         price={terms.price}
       />
-      <Pair label={"Наценка · " + a.pct + "%"} value={money(terms.extra)} />
+      <Pair
+        label={
+          a.pricing === "fixed"
+            ? terms.extra < 0
+              ? "Своя цена · ниже каталога на"
+              : "Своя цена · разница"
+            : (a.pricing === "base" ? "От цены · " : "От остатка · ") +
+              a.pct +
+              "%"
+        }
+        value={money(Math.abs(terms.extra))}
+      />
       <Pair label="Цена по договору" value={money(terms.total)} />
       <Pair label="Получено сразу" value={money(terms.deposit)} />
+      {!!terms.deposit && (
+        <Choices labels={methods} value={depositMethod} set={pickMethod} />
+      )}
       <View style={sale.block}>
         <Small>Осталось получить</Small>
         <T title size={29}>

@@ -789,3 +789,164 @@ test("05 • перенос откатывается после сбоя баз�
     sql.close();
   }
 });
+test("05.03 • сервер заново рассчитывает цену, проверяет магазин и отключение способа", async (t) => {
+  const { call } = await setup(t);
+  const { token } = await call("register", user);
+  const run = (v, type, x, status) =>
+    call("commands", cmd(v, type, x), token, status);
+  await run(0, "client", client);
+  await run(1, "item", item);
+  await run(2, "pricing", { enabled: [] }, 422);
+  await run(2, "pricing", { enabled: ["base", "fixed"] });
+  await run(3, "deal", deal, 422);
+  await run(3, "deal", { ...deal, pricing: "fixed", fixed: 36000 }, 422);
+  const accepted = await run(3, "deal", { ...deal, pricing: "base" });
+  assert.equal(accepted.db.deals[0].total, 31500);
+  const newState = await run(4, "pricing", { enabled: ["balance"] });
+  assert.equal(newState.db.deals[0].total, 31500);
+  await run(5, "deal", { ...deal, key: randomUUID(), pricing: "base" }, 422);
+});
+test("05.03 • отдельное право на свой взнос, изоляция, отзыв, повтор, сохранение заметки", async (t) => {
+  const { call } = await setup(t);
+  const { token } = await call("register", user);
+  let v = 0;
+  const post = async (type, x, as = token, code = 200) => {
+    const r = await call("commands", cmd(v, type, x), as, code);
+    if (code === 200) v++;
+    return r;
+  };
+  await post("client", client);
+  await post("item", item);
+  await post("deal", deal);
+  const access = ["payments", "correctOwn"];
+  const login = {
+    name: "Одинаковое имя",
+    login: "teller.one",
+    password: randomUUID(),
+    rights: access,
+  };
+  await post("staff", { ...login, rights: ["correctOwn"] }, token, 422);
+  await post("staff", login);
+  await post("staff", { ...login, login: "teller.two" });
+  const a = await call("employee", { ...login, liveRights: true }),
+    b = await call("employee", {
+      ...login,
+      login: "teller.two",
+      liveRights: true,
+    });
+  const e = {
+    key: randomUUID(),
+    value: 5000,
+    date: "2026-12-16",
+    method: "Наличные",
+    memo: "Не удалять",
+  };
+  const saved = await post("payment", { id: 125, event: e }, a.token);
+  assert.equal(saved.db.queue[0].events[0].key, e.key);
+  assert(saved.db.queue[0].events[0].editableUntil > Date.now());
+  assert.equal(saved.db.queue[0].events[0].dayTotal, undefined);
+  const other = await call("state", null, b.token);
+  assert(!JSON.stringify(other).includes(e.key));
+  const fix = {
+    id: 125,
+    event: {
+      key: randomUUID(),
+      value: 3000,
+      date: e.date,
+      method: "Карта",
+      reason: "Квитанция",
+      replaces: e.key,
+    },
+  };
+  await post("payment", fix, b.token, 403);
+  for (const change of [
+    { value: 0 },
+    { date: "2026-12-15" },
+    { memo: "Новое" },
+    { reason: "" },
+    { replaces: "deposit" },
+  ]) {
+    await post(
+      "payment",
+      { id: 125, event: { ...fix.event, ...change } },
+      a.token,
+      403,
+    );
+  }
+  const command = cmd(v, "payment", fix);
+  await call("commands", command, a.token);
+  v++;
+  await call("commands", command, a.token);
+  const state = await call("state", null, token);
+  const result = state.db.deals[0].events[0];
+  assert.equal(result.memo, e.memo);
+  assert.equal(result.previous.value, 5000);
+  assert.equal(result.method, "Карта");
+  assert.equal(summary(state.db.deals[0]).rest, 22200);
+  await post("staff", { id: 1, rights: ["payments"] });
+  await post(
+    "payment",
+    {
+      id: 125,
+      event: { ...fix.event, key: randomUUID(), replaces: result.key },
+    },
+    a.token,
+    403,
+  );
+  assert.equal((await call("state", null, token)).version, v);
+});
+test("04 • запрет подмены цены, отложенная выдача и повтор закрытия после перезапуска", async (t) => {
+  const { call, restart } = await setup(t),
+    { token } = await call("register", { ...user, timeZone: "Asia/Omsk" });
+  let v = 0;
+  const post = async (type, data, status = 200, as = token) => {
+    const state = await call("commands", cmd(v, type, data), as, status);
+    if (status === 200) v++;
+    return state;
+  };
+  await post("client", client);
+  await post("item", item);
+  await post("pricing", { enabled: ["fixed"] });
+  const payload = {
+    ...deal,
+    pricing: "fixed",
+    pct: 0,
+    fixed: 26000,
+    depositMethod: "Наличные",
+  };
+  await post("deal", { ...payload, expectedPrice: 12000 }, 422);
+  const sale = await post("deal", { ...payload, expectedPrice: 30000 });
+  assert.equal(sale.db.shop.timeZone, "Asia/Omsk");
+  assert.equal(sale.db.deals[0].total, 26000);
+  const login = {
+    login: "seller.04",
+    password: randomUUID(),
+    name: "Тест",
+    rights: ["payments"],
+  };
+  await post("staff", login);
+  const employee = await call("employee", { ...login, liveRights: true });
+  const close = {
+    id: 125,
+    value: 6000,
+    reason: "По соглашению",
+    confirmed: true,
+  };
+  await post("settle", close, 403, employee.token);
+  await post("refundRequest", {
+    id: 125,
+    input: { kind: "return", value: 6000, method: "Наличные", reason: "Отказ" },
+  });
+  await post("settle", close, 422);
+  await post("cancelRefund", { id: 125, input: {} });
+  await post("settle", { ...close, value: 5999 }, 422);
+  const c = cmd(v, "settle", close);
+  await call("commands", c, token);
+  await restart();
+  const result = await call("commands", c, token);
+  assert.equal(result.version, v + 1);
+  assert.equal(summary(result.db.deals[0]).rest, 0);
+  assert.equal(result.db.deals[0].events.length, 0);
+  assert.equal(report(result.db).gross, 6000);
+  assert.equal(report(result.db).adjustment, -20000);
+});

@@ -1,3 +1,4 @@
+import { methods, divideTotal } from "./store.mjs";
 import {
   day,
   dayAfterMonths,
@@ -7,12 +8,12 @@ import {
   key,
   money,
 } from "./store.mjs";
-import { shift } from "./workday.mjs";
+import { shift, report } from "./workday.mjs";
 const requireValue = (ok, message) => {
   if (!ok) throw Error(message);
 };
 export const changeTitles = {
-  move: "Перенос взноса",
+  move: "Перенос срока",
   delay: "Отсрочка",
   count: "Новый график",
   amount: "Новый график",
@@ -79,12 +80,12 @@ export function propose(d, { mode, index, date, value }) {
       );
       const count = mode === "count" ? value : Math.ceil(before.rest / value);
       requireValue(count <= 36, "Допускается до 36 новых взносов.");
+      const equal = divideTotal(before.rest, count);
       for (let i = 0; i < count; i++)
         put(
           dayAfterMonths(date, i),
           mode === "count"
-            ? Math.floor(before.rest / count) +
-                (i < before.rest % count ? 1 : 0)
+            ? equal[i]
             : Math.min(value, before.rest - i * value),
         );
     }
@@ -126,6 +127,83 @@ function log(db, entries) {
       ...(db.operations ?? []),
     ],
   };
+}
+// Price adjustments close only a verified, positive balance. Receipts stay intact.
+export function settle(db, { id, reason, value, confirmed }) {
+  const d = onlyOpen(db, id),
+    before = summary(d);
+  agreement({ reason, confirmed });
+  requireValue(
+    !d.refundRequest && before.rest > 0 && before.paid > 0,
+    "Закрытие недоступно. Проверьте оплату и возвраты.",
+  );
+  requireValue(
+    value === before.paid && Number.isSafeInteger(value),
+    value < before.paid
+      ? "Цена ниже оплаты. Сначала сверьте переплату."
+      : "Остаётся долг. Сверьте подтверждённую сумму.",
+  );
+  const paidRows = before.rows.filter((r) => r.value > r.rest);
+  const delta = value - d.total;
+  const change = {
+    original: d.originalTotal ?? d.total,
+    prior: d.total,
+    total: value,
+    delta,
+    reason: reason.trim(),
+    date: day,
+    loggedAt: Date.now(),
+    actor: db.shop?.owner || "Алина",
+  };
+  const next = {
+    ...d,
+    originalTotal: change.original,
+    total: value,
+    priceChange: change,
+    parts: paidRows.map((r) => r.value - r.rest),
+    dates: paidRows.map((r) => r.date),
+  };
+  const after = summary(next);
+  requireValue(!after.rest && !after.late, "Обновите данные договора.");
+  return log({ ...db, deals: db.deals.map((x) => (x === d ? next : x)) }, [
+    {
+      id,
+      title: "Изменение цены",
+      type: "Условия",
+      before,
+      after,
+      value: delta,
+      prior: d.total,
+      total: value,
+      reason: change.reason,
+    },
+  ]);
+}
+export function cashCheck(db, { date, value }) {
+  requireValue(
+    validDate(date) && date <= day && Number.isSafeInteger(value) && value >= 0,
+    "Укажите дату и фактическую сумму наличных.",
+  );
+  const expected = report(db)
+    .movements.filter((m) => m.date === date && m.method === "Наличные")
+    .reduce((v, m) => v + m.value, 0);
+  return log(db, [
+    {
+      type: "Платежи",
+      title: "Сверка кассы",
+      actual: date,
+      expected,
+      value,
+      difference: value - expected,
+      reason:
+        "По журналу " +
+        money(expected) +
+        " · Фактически " +
+        money(value) +
+        " · Разница " +
+        money(value - expected),
+    },
+  ]);
 }
 export function revise(db, id, a) {
   const d = onlyOpen(db, id);
@@ -193,6 +271,57 @@ export function moveReceipt(db, id, a) {
     { ...fields, id: x.id, related: id, title: "Зачёт из договора № " + id },
   ]);
 }
+function validatePayout(s, a, paid) {
+  requireValue(
+    !a.method || methods.includes(a.method),
+    "Проверьте способ возврата.",
+  );
+  if (a.kind === "end" && a.retained !== undefined)
+    requireValue(
+      a.retained === s.paid - paid,
+      "Согласованная стоимость не совпадает с оплатой. Сначала завершите расчёты.",
+    );
+}
+export function requestRefund(db, id, a, cancel) {
+  const d = onlyOpen(db, id),
+    s = summary(d);
+  requireValue(
+    cancel ? !!d.refundRequest : !d.refundRequest,
+    "Проверьте состояние возврата.",
+  );
+  if (!cancel) {
+    requireValue(
+      ["return", "end"].includes(a.kind) &&
+        a.reason?.trim() &&
+        Number.isSafeInteger(a.value) &&
+        a.value > 0 &&
+        a.value <= s.paid &&
+        (a.kind !== "return" || a.value === s.paid),
+      "Проверьте сумму и причину возврата.",
+    );
+    validatePayout(s, a, a.value);
+  }
+  const request = cancel ? d.refundRequest : a;
+  return log(
+    {
+      ...db,
+      deals: db.deals.map((x) =>
+        x === d
+          ? { ...d, refundRequest: cancel ? null : { ...a, date: day } }
+          : x,
+      ),
+    },
+    [
+      {
+        id,
+        title: cancel ? "Запрос возврата отменён" : "Ожидается выдача",
+        type: "Исправления",
+        reason: request.reason,
+        value: request.value,
+      },
+    ],
+  );
+}
 export function closeDeal(db, id, a) {
   const d = onlyOpen(db, id),
     s = summary(d);
@@ -203,7 +332,19 @@ export function closeDeal(db, id, a) {
     Number.isSafeInteger(paid) && paid >= 0 && paid <= s.paid,
     "Укажите сумму в пределах полученного.",
   );
+  validatePayout(s, a, paid);
+  const req = d.refundRequest;
+  requireValue(
+    !req ||
+      (req.kind === a.kind &&
+        req.value === paid &&
+        req.method === a.method &&
+        req.retained === a.retained),
+    "Сумма или условия изменились. Отмените исходный запрос.",
+  );
   const returned = {
+    method: a.method,
+    retained: a.retained,
     date: day,
     reason: a.reason.trim(),
     kind: a.kind,
@@ -212,7 +353,12 @@ export function closeDeal(db, id, a) {
     title: closing[a.kind],
   };
   return log(
-    { ...db, deals: db.deals.map((x) => (x === d ? { ...d, returned } : x)) },
+    {
+      ...db,
+      deals: db.deals.map((x) =>
+        x === d ? { ...d, refundRequest: null, returned } : x,
+      ),
+    },
     [
       {
         id,
@@ -275,7 +421,7 @@ export function journal(db, id) {
       loggedAt: d.loggedAt,
       type: "Продажи",
       title: "Продажа в рассрочку",
-      value: d.total,
+      value: d.originalTotal ?? d.total,
       actor: d.actor,
     });
   }

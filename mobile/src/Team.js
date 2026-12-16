@@ -44,8 +44,12 @@ import {
 } from "./team.mjs";
 
 export const labels = [
-  ["Оформлять рассрочки", "Выбор товара и клиента, новая продажа"],
+  ["Оформлять рассрочки", "Включая первый взнос при продаже"],
   ["Записывать платежи", "Только уже полученные суммы"],
+  [
+    "Исправлять свои платежи",
+    "В течение 24 часов после записи. Только сумма и способ оплаты. Причина обязательна.",
+  ],
   ["Добавлять клиентов", "Имя и контактные данные"],
   ["Менять каталог", "Товары, услуги и цены"],
   ["Смотреть отчёты", "Выручка, остатки и просрочки магазина"],
@@ -140,7 +144,7 @@ export function Team({ navigation, route }) {
               >
                 <Identity member={m}>
                   <Small b color={closed ? rust : sub}>
-                    {closed ? "Закрыт" : m.rights.length + " из 5"}
+                    {closed ? "Закрыт" : m.rights.length + " из 6"}
                   </Small>
                   <ChevronRight size={16} color={sub} />
                 </Identity>
@@ -488,7 +492,8 @@ export function TeamForm({ navigation, route }) {
           setLogin={setLogin}
         />
         <Small>
-          Старый пароль перестанет действовать. Логин и магазин сохранятся.
+          Старый пароль перестанет действовать. Сотруднику потребуется войти
+          заново на всех устройствах. Логин и магазин сохранятся.
         </Small>
         <Problem message={error} />
         <Button style={sale.gap} onPress={save}>
@@ -535,16 +540,30 @@ export function TeamForm({ navigation, route }) {
       <Problem message={error} />
       <Row style={sale.label}>
         <Small b>РАЗРЕШЕНИЯ</Small>
-        <Small>{rights.length} из 5</Small>
+        <Small>{rights.length} из 6</Small>
       </Row>
       {rightsList.map((k, i) => {
         const enabled = rights.includes(k),
-          toggle = () =>
-            setRights(enabled ? rights.filter((r) => r !== k) : [...rights, k]);
+          disabled = k === "correctOwn" && !rights.includes("payments"),
+          toggle = () => {
+            if (disabled) return;
+            setRights(
+              enabled
+                ? rights.filter(
+                    (r) => r !== k && !(k === "payments" && r === "correctOwn"),
+                  )
+                : [...rights, k],
+            );
+          };
         const [title, detail] = labels[i];
         return (
           <Row key={k} style={sale.line}>
-            <Tap style={flex} accessible={false} onPress={toggle}>
+            <Tap
+              disabled={disabled}
+              style={flex}
+              accessible={false}
+              onPress={toggle}
+            >
               <T b>{title}</T>
               <Small style={{ marginTop: 4 }}>{detail}</Small>
             </Tap>
@@ -552,6 +571,7 @@ export function TeamForm({ navigation, route }) {
               accessibilityLabel={title}
               accessibilityHint={detail}
               value={enabled}
+              disabled={disabled}
               onValueChange={toggle}
               hitSlop={9}
               trackColor={{ true: rust, false: dim }}
@@ -564,8 +584,8 @@ export function TeamForm({ navigation, route }) {
         <Problem message="Выберите хотя бы одно разрешение." />
       )}
       <Small style={sale.gap}>
-        Сотрудник видит данные для разрешённых действий. Исправлять платежи и
-        управлять доступом может только администратор.
+        Если отключить запись платежей, исправления тоже отключатся. Только
+        владелец может отменить, перенести платёж или исправить чужую запись.
       </Small>
       {m && !m.closed && (
         <>

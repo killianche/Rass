@@ -24,9 +24,27 @@ export function makeClient({
     pendingKey() +
     ".payment." +
     Array.from(url, (c) => c.charCodeAt(0).toString(16)).join("-");
-  async function pendingPayment() {
+  // One durable list per shop, account and server. Legacy stores hold a single attempt.
+  async function attempts() {
     const raw = await vault.getItemAsync(paymentKey());
-    return raw ? JSON.parse(raw) : null;
+    const data = raw ? JSON.parse(raw) : [];
+    return Array.isArray(data) ? data : [data];
+  }
+  async function pendingPayment() {
+    return (await attempts())[0];
+  }
+  async function saveAttempts(queue) {
+    if (queue.length)
+      await vault.setItemAsync(paymentKey(), JSON.stringify(queue));
+    else await vault.deleteItemAsync(paymentKey());
+  }
+  async function remaining(state, finished) {
+    const queue = (await attempts()).filter((x) => x.id !== finished);
+    await saveAttempts(queue);
+    if (attachment?.id === finished) attachment = undefined;
+    if (!queue.length) return state;
+    queue[0].others = queue.slice(1).map((x) => x.data.id);
+    return pendingState(state, queue[0], "waiting");
   }
   function pendingState(state, attempt, status) {
     const { id, data, photo, version, day } = attempt;
@@ -45,7 +63,14 @@ export function makeClient({
         state.version === version &&
         (!photo || !!event.photo),
     };
-    return { ...state, reconciled: false, receipt: undefined, pending };
+    return {
+      ...state,
+      independent: false,
+      reconciled: false,
+      receipt: undefined,
+      pending,
+      pendingDeals: (attempt.others || []).concat(data.id),
+    };
   }
   async function call(route, body, authenticated = true) {
     const abort = new AbortController();
@@ -93,8 +118,17 @@ export function makeClient({
     await vault.deleteItemAsync(sessionKey);
   }
   async function read() {
-    const attempt = await pendingPayment();
+    const queue = await attempts(),
+      attempt = queue[0];
+    const raw = await vault.getItemAsync(pendingKey()),
+      p = raw && JSON.parse(raw);
+    if (p && p.url === url && p.shopId === shopId) {
+      const result = validate(await call("status/" + p.id));
+      await vault.deleteItemAsync(pendingKey());
+      if (!attempt) return { ...result, reconciled: true };
+    }
     if (attempt) {
+      attempt.others = queue.slice(1).map((a) => a.data.id);
       const result = validate(
         await call("status/" + attempt.id, { type: "payment" }),
       );
@@ -103,8 +137,14 @@ export function makeClient({
       const revoked =
         result.db.member && !result.db.member.rights.includes("payments");
       if (result.applied || revoked) {
-        await vault.deleteItemAsync(paymentKey());
-        attachment = undefined;
+        if (revoked) {
+          await saveAttempts([]);
+          attachment = undefined;
+        } else if (queue.length > 1) return remaining(result, attempt.id);
+        else {
+          await saveAttempts([]);
+          attachment = undefined;
+        }
         return {
           ...result,
           reconciled: true,
@@ -120,17 +160,13 @@ export function makeClient({
       }
       return pendingState(result, attempt, "missing");
     }
-    const raw = await vault.getItemAsync(pendingKey());
-    const p = raw && JSON.parse(raw);
-    if (p && p.url === url && p.shopId === shopId) {
-      const result = validate(await call("status/" + p.id));
-      await vault.deleteItemAsync(pendingKey());
-      return { ...result, reconciled: true };
-    }
+
     return validate(await call("state"));
   }
   async function sendPayment(state, data) {
-    const previous = state.pending ? await pendingPayment() : null;
+    const queue = await attempts();
+    const previous = queue.find((a) => a.data.id === data.id);
+    const rest = queue.filter((a) => a !== previous);
     const lastAttachment = attachment;
     const id = uuid(),
       { version, day } = state;
@@ -142,23 +178,18 @@ export function makeClient({
       attempt.data = { ...data, event };
       attempt.photo = true;
     }
-    await vault.setItemAsync(paymentKey(), JSON.stringify(attempt));
+    attempt.others = rest.map((a) => a.data.id);
+    await saveAttempts([attempt, ...rest]);
     try {
       const result = validate(
         await call("commands", { type: "payment", data, id, version, day }),
       );
-      await vault.deleteItemAsync(paymentKey());
-      attachment = undefined;
-      return result;
+      const updated = await remaining(result, id);
+      return updated.pending ? { ...updated, independent: true } : updated;
     } catch (e) {
       if (e.status >= 400 && e.status < 500 && e.status !== 408) {
-        if (previous) {
-          await vault.setItemAsync(paymentKey(), JSON.stringify(previous));
-          attachment = lastAttachment;
-        } else {
-          await vault.deleteItemAsync(paymentKey());
-          attachment = undefined;
-        }
+        await saveAttempts(queue);
+        attachment = lastAttachment;
         throw e;
       }
       try {
@@ -185,10 +216,8 @@ export function makeClient({
           ...(current.pending.confirmed ? { confirmed: true } : {}),
         });
       }
-      await vault.deleteItemAsync(paymentKey());
-      attachment = undefined;
-      const { pending, ...rest } = current;
-      return rest;
+      const { pending, pendingDeals, ...rest } = current;
+      return remaining(rest, id);
     } finally {
       writing = false;
     }
@@ -258,7 +287,29 @@ export function makeClient({
         )
           throw Error("Войдите заново.");
         const last = await vault.getItemAsync(pendingKey());
-        if ((await pendingPayment()) || (last && JSON.parse(last).url === url))
+        const queue = await attempts();
+        const independent =
+          [
+            "payment",
+            "settle",
+            "close",
+            "revise",
+            "conversation",
+            "finish",
+            "refundRequest",
+            "cancelRefund",
+            "transfer",
+          ].includes(command.type) &&
+          command.data?.id &&
+          queue.every(
+            (a) =>
+              a.data.id !== command.data.id &&
+              a.data.id !== command.data.input?.target,
+          );
+        if (
+          (queue.length && !independent) ||
+          (last && JSON.parse(last).url === url)
+        )
           throw Error("Сначала проверьте предыдущую запись.");
         if (command.type === "payment")
           return await sendPayment(state, command.data);
@@ -277,18 +328,31 @@ export function makeClient({
             }),
           );
           await vault.deleteItemAsync(pendingKey());
-          return result;
+          return queue.length
+            ? {
+                ...pendingState(result, queue[0], "waiting"),
+                independent: true,
+              }
+            : result;
         } catch (e) {
           if (e.status >= 400 && e.status < 500) {
             await vault.deleteItemAsync(pendingKey());
             throw e;
           }
-          const checked = await read();
+          const checked = queue.length
+            ? validate(await call("status/" + id))
+            : await read();
+          if (queue.length) await vault.deleteItemAsync(pendingKey());
           if (!checked.applied)
             throw Error(
               "Сервер пока не подтвердил запись. Обновите данные перед повтором.",
             );
-          return checked;
+          return queue.length
+            ? {
+                ...pendingState(checked, queue[0], "waiting"),
+                independent: true,
+              }
+            : checked;
         }
       } finally {
         writing = false;

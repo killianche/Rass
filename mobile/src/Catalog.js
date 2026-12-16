@@ -1,3 +1,9 @@
+import {
+  quantityPrice,
+  quantityInput,
+  validQuantity,
+  measured,
+} from "./store.mjs";
 import { ArchiveLink, ArchiveNotice, ArchiveCard } from "./Archive";
 import { MenuRow } from "./Controls";
 import { submitCommand } from "./commands.mjs";
@@ -64,7 +70,7 @@ export function ProductRow({ item, qty, variant = 0, choose, picker, price }) {
           {multiple && !qty && !picker ? "от " : ""}
           {money(
             qty
-              ? (price ?? value * qty)
+              ? (price ?? quantityPrice(value, qty))
               : picker
                 ? value
                 : Math.min(...item.variants.map((x) => x[1])),
@@ -469,9 +475,9 @@ export function Item({ navigation, route }) {
     );
   const v = choice < item.variants.length ? choice : 0;
   const rate = item.variants[v][1],
-    n = Number(qty),
-    total = rate * n;
-  const ok = /^\d+$/.test(qty) && n >= 1 && n <= 100000 && total <= 1e9;
+    n = quantityInput(qty),
+    total = quantityPrice(rate, n);
+  const ok = validQuantity(n, item.unit) && total >= 1 && total <= 1e9;
   return (
     <Page>
       <Bar
@@ -539,35 +545,45 @@ export function Item({ navigation, route }) {
           </Row>
         </Tap>
       ))}
-      <Row adapt style={{ marginVertical: 21 }}>
-        <T b size={17}>
-          {item.unit === "м²" ? "Площадь, м²" : "Количество, " + item.unit}
-        </T>
-        <Row style={{ backgroundColor: soft, borderRadius: 13, gap: 0 }}>
-          <Tap
-            label="Уменьшить"
-            style={styles.circle}
-            onPress={() => amount(String(Math.max(1, (n || 1) - 1)))}
-          >
-            <Minus size={18} color={ink} />
-          </Tap>
-          <Field
-            numeric
-            selectTextOnFocus
-            label="Количество"
-            value={qty}
-            set={amount}
-            style={{ width: 80, textAlign: "center", paddingHorizontal: 0 }}
-          />
-          <Tap
-            label="Увеличить"
-            style={styles.circle}
-            onPress={() => amount(String((n || 0) + 1))}
-          >
-            <Plus size={18} color={ink} />
-          </Tap>
+      {item.unit === "услуга" ? (
+        <T style={{ marginVertical: 16 }}>1 услуга</T>
+      ) : (
+        <Row adapt style={{ marginVertical: 21 }}>
+          <T b size={17}>
+            {item.unit === "м²" ? "Площадь, м²" : "Количество, " + item.unit}
+          </T>
+          <Row style={{ backgroundColor: soft, borderRadius: 13, gap: 0 }}>
+            <Tap
+              label="Уменьшить"
+              style={styles.circle}
+              onPress={() =>
+                amount(
+                  String(Math.max(1, Math.round((n || 1) * 100 - 100) / 100)),
+                )
+              }
+            >
+              <Minus size={18} color={ink} />
+            </Tap>
+            <Field
+              keyboardType={measured(item.unit) ? "decimal-pad" : "number-pad"}
+              selectTextOnFocus
+              label="Количество"
+              value={qty}
+              set={amount}
+              style={{ width: 80, textAlign: "center", paddingHorizontal: 0 }}
+            />
+            <Tap
+              label="Увеличить"
+              style={styles.circle}
+              onPress={() =>
+                amount(String(Math.round((n || 0) * 100 + 100) / 100))
+              }
+            >
+              <Plus size={18} color={ink} />
+            </Tap>
+          </Row>
         </Row>
-      </Row>
+      )}
       <Hr />
       <Row style={{ marginTop: 16 }}>
         <T size={17}>Стоимость</T>

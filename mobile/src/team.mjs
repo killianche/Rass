@@ -1,5 +1,12 @@
 export const defaultRights = ["sales", "payments", "clients"];
-export const rightsList = [...defaultRights, "catalog", "reports"];
+export const rightsList = [
+  "sales",
+  "payments",
+  "correctOwn",
+  "clients",
+  "catalog",
+  "reports",
+];
 const example = [
   { id: 1, name: "Адам Диев", login: "adam.sever", rights: defaultRights },
   { id: 2, name: "Мария Громова", login: "maria.sever", rights: ["payments"] },
@@ -57,7 +64,8 @@ export function editStaff(db, x) {
   if (
     !Array.isArray(rights) ||
     !rights.length ||
-    rights.length > 5 ||
+    rights.length > rightsList.length ||
+    (rights.includes("correctOwn") && !rights.includes("payments")) ||
     new Set(rights).size !== rights.length ||
     !rights.every((r) => rightsList.includes(r))
   )

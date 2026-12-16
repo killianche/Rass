@@ -80,6 +80,7 @@ import { Calculator } from "./src/Calculator";
 import {
   Reports,
   Ledger,
+  StoreCash,
   Balances,
   Calendar,
   Tasks,
@@ -108,6 +109,7 @@ import {
   Shop,
   Account,
   PhoneChange,
+  Pricing,
   Plans,
   PlanForm,
   Examples,
@@ -123,6 +125,8 @@ import {
   Journal,
   Operation,
   Closure,
+  Settlement,
+  Settled,
 } from "./src/Lifecycle";
 import { workdayDemo as initial } from "./src/workday.mjs";
 
@@ -234,6 +238,7 @@ const extraScreens = {
   Shop,
   Account,
   PhoneChange,
+  Pricing,
   Plans,
   PlanForm,
   Examples,
@@ -247,10 +252,13 @@ const extraScreens = {
   Journal,
   Operation,
   Closure,
+  Settlement,
+  Settled,
 };
 const screens = {
   ...extraScreens,
   Ledger,
+  StoreCash,
   Balances,
   Calendar,
   Tasks,

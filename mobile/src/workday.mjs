@@ -57,7 +57,7 @@ export function report(db, period = 1) {
         deal: d,
         date: d.start,
         value: d.deposit,
-        method: "Первый взнос",
+        method: d.depositMethod || "Первый взнос",
       });
     for (const e of d.events)
       if (e.value)
@@ -72,7 +72,8 @@ export function report(db, period = 1) {
         deal: d,
         date: d.returned.date,
         value: -d.returned.paid,
-        method: d.returned.title || "Возврат",
+        knownMethod: !!d.returned.method,
+        method: d.returned.method || d.returned.title || "Возврат",
       });
   }
   balances.sort((a, b) => b.rest - a.rest);
@@ -84,7 +85,13 @@ export function report(db, period = 1) {
     .sort((a, b) => b.total - a.total);
   movements.sort((a, b) => b.date.localeCompare(a.date));
   const income = movements.filter((x) => matches(x.date));
+  const adjustments = (db.operations || []).filter(
+    (e) => e.title === "Изменение цены" && matches(e.date),
+  );
   return {
+    adjustments,
+    adjustment: sum(adjustments, (e) => e.value),
+    gross: sum(income, (m) => Math.max(0, m.value)),
     start,
     due,
     movements,
@@ -95,7 +102,7 @@ export function report(db, period = 1) {
     today: onDay({ due, movements }, day),
     debt: sum(balances, (x) => x.rest),
     late: sum(overdue, (x) => x.late),
-    sold: sum(sales, (d) => d.total),
+    sold: sum(sales, (d) => d.originalTotal ?? d.total),
     deposits: sum(sales, (d) => d.deposit),
     markup: sum(sales, (d) => d.extra),
     received: sum(income, (x) => x.value),

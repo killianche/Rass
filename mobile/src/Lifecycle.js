@@ -31,7 +31,14 @@ import {
 } from "./ui";
 import { sale, Choices, Problem, PickDate, Avatar } from "./SaleUI";
 import { Toggle, Input, MenuRow } from "./Controls";
-import { day, date, money, dayAfterMonths, summary } from "./store.mjs";
+import {
+  methods,
+  day,
+  date,
+  money,
+  dayAfterMonths,
+  summary,
+} from "./store.mjs";
 import { shift } from "./workday.mjs";
 import { lookup, shopInfo } from "./shops.mjs";
 import {
@@ -76,7 +83,7 @@ function Duo({ d }) {
   );
 }
 export function Actions({ navigation, route }) {
-  const { db } = useStore(),
+  const { db, pending, pendingDeals } = useStore(),
     id = route.params.id,
     d = db.deals.find((x) => x.id === id);
   const go = (name, mode) => navigation.push(name, { id, mode });
@@ -88,11 +95,32 @@ export function Actions({ navigation, route }) {
       <Heading>Действия</Heading>
       <Buyer d={d} />
       <Duo d={d} />
-      {!d.returned && summary(d).rest > 0 && (
+      {d.refundRequest && (
+        <Button onPress={() => go("Closure")}>
+          Ожидается выдача · {money(d.refundRequest.value)}
+        </Button>
+      )}
+      {!d.refundRequest && !d.returned && summary(d).rest > 0 && (
         <>
           <Small style={sale.label}>УСЛОВИЯ</Small>
+          {pending?.dealId === id || pendingDeals?.includes(id) ? (
+            <Link
+              onPress={() =>
+                navigation.push("PaymentCheck", { id: pending.dealId })
+              }
+            >
+              Проверить ожидающий платёж
+            </Link>
+          ) : (
+            <MenuRow
+              title="Изменить цену"
+              detail="Закрыть по фактически полученной сумме"
+              icon={PenLine}
+              onPress={() => go("Settlement")}
+            />
+          )}
           <MenuRow
-            title="Перенести взнос"
+            title="Перенести срок"
             detail="Изменить одну дату"
             icon={CalendarDays}
             onPress={() => go("Revision", "move")}
@@ -111,7 +139,7 @@ export function Actions({ navigation, route }) {
           />
         </>
       )}
-      {!d.returned && (
+      {!d.returned && !d.refundRequest && (
         <>
           <Small style={sale.label}>УЧЁТ</Small>
           <MenuRow
@@ -154,6 +182,7 @@ const dealVersion = (d) =>
     d.clientId,
     d.total,
     d.returned,
+    d.refundRequest,
     d.parts,
     d.dates,
     d.events.map((e) => e.key),
@@ -191,6 +220,29 @@ export function Revision({ navigation, route }) {
     <Page>
       <Bar back="Действия" />
       <Heading>{changeTitles[mode]}</Heading>
+      {rows
+        .filter((r) => r.rest && r.value > r.rest)
+        .map((r) => (
+          <Small key={r.date}>
+            Оплаченные {money(r.value - r.rest)} останутся на {date(r.date)}.
+            Переносится только остаток {money(r.rest)}.
+          </Small>
+        ))}
+      {defer && error && (
+        <>
+          <Small>
+            При совпадении дат в коротком месяце сроки не объединяются.
+          </Small>
+          <Link
+            onPress={() => {
+              select("move");
+              pick(bounds.min);
+            }}
+          >
+            Выбрать дату вручную
+          </Link>
+        </>
+      )}
       <Buyer d={d} />
       {move ? (
         <>
@@ -570,9 +622,12 @@ export function Closure({ navigation, route }) {
     { id, review } = route.params,
     d = db.deals.find((x) => x.id === id),
     s = summary(d);
-  const [kind, select] = useState("return"),
-    [text, amount] = useState(""),
-    [reason, set] = useState(""),
+  const req = d.refundRequest;
+  const [kind, select] = useState(req?.kind || "return"),
+    [method, chooseMethod] = useState(req?.method || methods[0]),
+    [cost, editCost] = useState(String(req?.retained ?? "")),
+    [text, amount] = useState(String(req?.value ?? "")),
+    [reason, set] = useState(req?.reason ?? ""),
     [confirmed, check] = useState(false);
   const { apply, error } = useCommit(navigation, d);
   const value =
@@ -583,7 +638,19 @@ export function Closure({ navigation, route }) {
       : kind === "return"
         ? s.paid
         : 0;
-  const valid = Number.isSafeInteger(value) && value >= 0 && value <= s.paid;
+  const retained = cost === "" ? s.paid - value : Number(cost);
+  const valid =
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= s.paid &&
+    (kind !== "end" || retained === s.paid - value);
+  const details = {
+    kind,
+    reason,
+    value,
+    ...(kind !== "void" ? { method } : {}),
+    ...(kind === "end" ? { retained } : {}),
+  };
   if (review && route.params.version !== dealVersion(d))
     return (
       <Page>
@@ -614,23 +681,66 @@ export function Closure({ navigation, route }) {
         </>
       ) : (
         <>
-          <Choices
-            labels={Object.values(closing)}
-            value={closing[kind]}
-            set={(v) => {
-              select(Object.keys(closing).find((k) => closing[k] === v));
-              check(false);
-            }}
-          />
+          {req ? (
+            <>
+              <T b>Ожидается выдача · {money(req.value)}</T>
+              <Small>
+                Долг не изменён. До выдачи новые платежи заблокированы.
+              </Small>
+              <Link
+                onPress={() =>
+                  apply("cancelRefund", {}, "Запрос возврата отменён")
+                }
+              >
+                Отменить запрос
+              </Link>
+            </>
+          ) : (
+            <Choices
+              labels={Object.values(closing)}
+              value={closing[kind]}
+              set={(v) => {
+                select(Object.keys(closing).find((k) => closing[k] === v));
+                check(false);
+              }}
+            />
+          )}
           <Pair label="Получено" value={money(s.paid)} />
           <Pair label="Открытый долг" value={money(s.rest)} />
           {kind === "end" && (
             <Input
-              label="Уже вернули клиенту, ₽"
+              label="К возврату клиенту, ₽"
               value={text}
               numeric
+              editable={!req}
               set={(v) => amount(v.replace(/\s/g, ""))}
             />
+          )}
+          {kind === "end" && (
+            <>
+              <Input
+                label="Стоимость выполненной части, ₽"
+                numeric
+                value={cost}
+                placeholder={Number.isFinite(retained) ? String(retained) : ""}
+                set={(v) => editCost(v.replace(/\s/g, ""))}
+              />
+              {!valid && (
+                <Problem message="Сначала завершите расчёты. Стоимость выполненной части и выдача должны совпадать с полученной суммой." />
+              )}
+            </>
+          )}
+          {!voiding && value > 0 && (
+            <>
+              <Small>Способ выдачи</Small>
+              <Choices
+                labels={methods}
+                value={method}
+                set={(v) => {
+                  if (!req) chooseMethod(v);
+                }}
+              />
+            </>
           )}
           {voiding ? (
             <Problem message="Договор и все его платежи исключаются из итогов. История действий сохранится." />
@@ -644,6 +754,17 @@ export function Closure({ navigation, route }) {
             <Problem message="Введите сумму от 0 до полученной суммы." />
           )}
           <Input label="Основание" value={reason} set={set} />
+          <Problem message={error} />
+          {!req && !confirmed && valid && value > 0 && (
+            <Link
+              disabled={!reason.trim()}
+              onPress={() =>
+                apply("refundRequest", details, "Ожидается выдача")
+              }
+            >
+              Ожидать выдачи
+            </Link>
+          )}
           <Toggle
             label={
               voiding ? "Продажи и поступлений не было" : "Расчёты завершены"
@@ -659,7 +780,7 @@ export function Closure({ navigation, route }) {
               navigation.push("Closure", {
                 id,
                 version: dealVersion(d),
-                review: { kind, reason, value, confirmed },
+                review: { ...details, confirmed },
               })
             }
           >
@@ -684,7 +805,9 @@ export function Journal({ navigation, route }) {
     period === "Сегодня" ? day : period === "7 дней" ? shift(day, -6) : "";
   const entries = journal(db, id).filter(
     (x) =>
-      byId.has(x.id) && x.date >= from && (type === "Все" || x.type === type),
+      (byId.has(x.id) || (!id && !q && x.title === "Сверка кассы")) &&
+      x.date >= from &&
+      (type === "Все" || x.type === type),
   );
   return (
     <Page>
@@ -726,7 +849,11 @@ export function Journal({ navigation, route }) {
             )}
             <MenuRow
               title={x.title}
-              detail={deal.client + " · № " + x.id}
+              detail={
+                deal
+                  ? deal.client + " · № " + x.id
+                  : "Магазин · " + date(x.actual, true)
+              }
               amount={x.value != null ? money(x.value) : null}
               onPress={() => navigation.push("Operation", { entry: x })}
             />
@@ -749,13 +876,23 @@ export function Operation({ route, navigation }) {
     <Page>
       <Bar back="Журнал" />
       <Heading>{x.title}</Heading>
-      <Buyer d={d} />
+      {d && <Buyer d={d} />}
+      {!!x.loggedAt && <Small>Время магазина · {stamp(x.loggedAt, db)}</Small>}
+      {!!x.prior && (
+        <>
+          <Pair label="Цена до изменения" value={money(x.prior)} />
+          <Pair label="Новая цена" value={money(x.total)} />
+        </>
+      )}
       <Pair label="Дата записи" value={date(x.date, true)} />
       {!!x.actual && (
-        <Pair label="Дата получения" value={date(x.actual, true)} />
+        <Pair
+          label={d ? "Дата получения" : "День сверки"}
+          value={date(x.actual, true)}
+        />
       )}
       <Pair label="Сотрудник" value={x.actor || shopInfo(db).owner} />
-      <Pair label="Договор" value={"№ " + x.id} />
+      {d && <Pair label="Договор" value={"№ " + x.id} />}
       {x.value != null && <Pair label="Сумма" value={money(x.value)} />}
       {!!x.method && <Pair label="Способ" value={x.method} />}
       {!!x.reason && <T style={sale.block}>{x.reason}</T>}
@@ -772,12 +909,144 @@ export function Operation({ route, navigation }) {
           Связанный договор № {x.related}
         </Link>
       )}
-      <Button
-        style={sale.gap}
-        onPress={() => navigation.push("Deal", { id: x.id })}
-      >
-        Открыть договор
+      {d && (
+        <Button
+          style={sale.gap}
+          onPress={() => navigation.push("Deal", { id: x.id })}
+        >
+          Открыть договор
+        </Button>
+      )}
+    </Page>
+  );
+}
+
+export function Settlement({ route, navigation }) {
+  const { db, commit, pending, pendingDeals } = useStore(),
+    { id } = route.params,
+    d = db.deals.find((x) => x.id === id);
+  const s = summary(d);
+  const [text, change] = useState(String(s.paid)),
+    [reason, why] = useState(""),
+    [error, msg] = useState("");
+  const version = useRef(dealVersion(d)),
+    saved = useRef(false);
+  const value = /^\d+$/.test(text) ? Number(text) : NaN;
+  const issue =
+    pending?.dealId === id || pendingDeals?.includes(id)
+      ? "Сначала проверьте ожидающий платёж."
+      : version.current !== dealVersion(d)
+        ? "Договор изменился. Откройте его заново."
+        : !s.rest || !s.paid || d.refundRequest
+          ? "Проверьте подтверждённую оплату и возвраты."
+          : !Number.isSafeInteger(value)
+            ? "Введите целые рубли."
+            : value < s.paid
+              ? "Цена ниже полученной суммы. Сначала сверьте переплату."
+              : value > s.paid
+                ? "Остаётся долг. Закрытие доступно по сумме оплаты."
+                : "";
+  function save() {
+    if (issue || !reason.trim() || saved.current) return;
+    try {
+      submitCommand(
+        commit,
+        "settle",
+        { id, value, reason: reason.trim(), confirmed: true },
+        () => {
+          saved.current = true;
+          navigation.replace("Settled", { id });
+        },
+        msg,
+      );
+    } catch (e) {
+      msg(e.message);
+    }
+  }
+  return (
+    <Page>
+      <Bar back="Действия" />
+      <Heading>Изменить цену</Heading>
+      <Buyer d={d} />
+      <View style={sale.block}>
+        <Pair label="Цена рассрочки" value={money(d.total)} />
+        <Pair label="Уже внесено" value={money(s.paid)} />
+        <Pair label="Осталось" value={money(s.rest)} />
+      </View>
+      <Input
+        label="Новая итоговая цена"
+        numeric
+        value={text}
+        set={(v) => change(v.replace(/\s/g, ""))}
+      />
+      <Input label="Причина изменения" value={reason} set={why} />
+      {Number.isSafeInteger(value) && (
+        <View style={sale.block}>
+          <Small>{value < s.paid ? "Переплата" : "Останется к оплате"}</Small>
+          <T size={34} b>
+            {money(Math.abs(value - s.paid))}
+          </T>
+          <Pair label="Изменение цены" value={money(value - d.total)} />
+        </View>
+      )}
+      <Small>
+        Получено {money(s.paid)}. Закрытие не добавит платёж или возврат.
+        Будущие требования и задачи закроются.
+      </Small>
+      <Problem message={issue || error} />
+      <Button disabled={!!issue || !reason.trim()} onPress={save}>
+        Изменить цену и закрыть
       </Button>
     </Page>
   );
 }
+export function Settled({ route, navigation }) {
+  const { db } = useStore(),
+    d = db.deals.find((x) => x.id === route.params.id),
+    change = d?.priceChange;
+  if (!change || summary(d).rest || d.returned)
+    return (
+      <Page>
+        <Bar back="Назад" />
+        <Small>Состояние договора изменилось</Small>
+      </Page>
+    );
+  return (
+    <Page>
+      <Bar back="Рассрочки" />
+      <Heading>Рассрочка погашена</Heading>
+      <Buyer d={d} />
+      <T b style={sale.block}>
+        Полностью оплачено · {date(change.date, true)}
+      </T>
+      <Small>Осталось к оплате</Small>
+      <T b size={38}>
+        {money(0)}
+      </T>
+      <Pair label="Получено за весь срок" value={money(summary(d).paid)} />
+      <Small style={sale.label}>ИТОГОВАЯ ЦЕНА</Small>
+      <View style={sale.block}>
+        <Pair label="При оформлении" value={money(change.original)} />
+        <Pair label="После изменения" value={money(change.total)} />
+      </View>
+      <Small style={sale.label}>ИСТОРИЯ ИЗМЕНЕНИЙ</Small>
+      <Pair
+        label={change.actor + " · " + stamp(change.loggedAt, db)}
+        value={money(change.delta)}
+      />
+      <T>{change.reason}</T>
+      <Link onPress={() => navigation.push("Journal", { id: d.id })}>
+        Все изменения
+      </Link>
+      <Button onPress={() => navigation.popToTop()}>К списку рассрочек</Button>
+    </Page>
+  );
+}
+const stamp = (time, db) =>
+  new Date(time).toLocaleString("ru-RU", {
+    timeZone: db.shop?.timeZone || "Europe/Moscow",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });

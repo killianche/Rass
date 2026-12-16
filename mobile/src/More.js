@@ -222,6 +222,12 @@ export function More({ navigation }) {
             ))}
           </Row>
           <MenuRow
+            title="Цена рассрочки"
+            detail="Способы расчёта для новых продаж"
+            icon={SlidersHorizontal}
+            onPress={() => navigation.push("Pricing")}
+          />
+          <MenuRow
             title="Условия рассрочки"
             detail={defaultPlan(db).name + " · по умолчанию"}
             icon={SlidersHorizontal}

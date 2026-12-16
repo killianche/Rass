@@ -654,11 +654,12 @@ for (const os of ["ios", "android"]) {
     () => {
       mocks["react-native"].Platform.OS = os;
       db = o.initial();
+      db.items.find((x) => x.id === 4).unit = "м²";
       screen("Checkout", { clientId: 1, item: 4, variant: 0, qty: 2 });
       const fields = () => tree.root.findAllByType("TextInput");
       assert.equal(fields().length, 0);
       assert(!txt(tree.root).includes("По неделям"));
-      assert(txt(tree.root).includes("2 услуги"));
+      assert(txt(tree.root).includes("2 м²"));
       tap("Короткая");
       tap("Проверить график");
       assert.deepEqual(
@@ -924,7 +925,7 @@ for (const os of ["ios", "android"]) {
       go("Действия");
       go("Завершить договор");
       tap("Расторжение");
-      type("Уже вернули клиенту, ₽", "19000");
+      type("К возврату клиенту, ₽", "19000");
       type("Основание", "Расторжение");
       tap("Расчёты завершены");
       go("Проверить");
@@ -1207,7 +1208,7 @@ for (const os of ["ios", "android"])
       assert(txt(tree.root).includes("Администратор"));
       tap("Новый сотрудник");
       screen(...action);
-      assert(txt(tree.root).includes("3 из 5"));
+      assert(txt(tree.root).includes("3 из 6"));
       type("Имя", "Зарина");
       type("Логин", "Adam.SEVER");
       type("Пароль", require("node:crypto").randomUUID());
@@ -1217,7 +1218,7 @@ for (const os of ["ios", "android"])
       assert(txt(tree.root).includes("Логин занят"));
       type("Логин", "zarina.sever");
       tap("Менять каталог");
-      assert(txt(tree.root).includes("4 из 5"));
+      assert(txt(tree.root).includes("4 из 6"));
       tap("Добавить");
       assert(txt(tree.root).includes("Данные для входа"));
       assert(!JSON.stringify(db.staff).includes("password"));
@@ -1448,10 +1449,12 @@ for (const [os, width] of [
       await code("1234");
       assert.match(txt(tree.root), /Создайте магазин/);
       type("Название магазина", " Север ");
+      type("Часовой пояс", "Asia/Omsk");
       await click("Создать магазин");
       assert.deepEqual(created, {
         phone: "+70000000024",
         name: "Север",
+        timeZone: "Asia/Omsk",
         registration: "verified",
       });
     },
@@ -1548,7 +1551,7 @@ test("Сотрудник • сумма остаётся при изменени
       {
         value: {
           db: { ...base, member: { ...base.member, rights } },
-          rightsUpdated: rights.length !== 5,
+          rightsUpdated: rights.length !== base.member.rights.length,
           commit: () => {
             writes++;
           },
@@ -1998,6 +2001,8 @@ test("04 • выбор позиции по варианту и типу в ка
   assert(txt(tree.root).includes("Ничего не найдено"));
   tap("Товары");
   tap("iPhone 16");
+  assert.match(txt(tree.root), /Цена изменилась/);
+  tap("Подтвердить цену каталога");
   tap("Оформить рассрочку");
   assert.equal(action[0], "Clients");
   assert.equal(action[1].product.variant, 1);
@@ -2036,3 +2041,714 @@ test("04 • при смене остатка нет автоматическо�
   tap("Перепроверить сумму");
   assert.equal(calls, 1);
 });
+
+test("05.03 • новая оплата из серверной очереди не редактирует предыдущую запись без ключа", async (t) => {
+  const { project } = await import("../../server/access.mjs");
+  const base = o.workdayDemo();
+  db = project(
+    { db: { ...base, shop: { name: "Север" } }, day: o.day },
+    { id: "seller", rights: ["payments"] },
+  ).db;
+  const d = db.queue.find((d) => d.id === 124);
+  assert(d.events.length && !d.events[0].key);
+  screen("StaffPayment", { id: 124 });
+  assert(!txt(tree.root).includes("Было записано"));
+  type("Сумма в рублях", "2000");
+  tap("Проверить запись");
+  assert.match(txt(tree.root), /Как распределится взнос/);
+  assert(txt(tree.root).includes(o.money(13000)));
+  assert(!txt(tree.root).includes("Сохранить исправление"));
+  act(() => tree.unmount());
+  tree = null;
+});
+test("05.03 • исправление показывает изменение долга и поступлений на дату факта", () => {
+  db = o.record(o.workdayDemo(), 124, {
+    key: "old05",
+    date: "2026-12-15",
+    value: 5000,
+  });
+  const before = o.onDay(o.report(db), "2026-12-15").received;
+  screen("Payment", { id: 124, edit: "old05" });
+  type("Сумма в рублях", "3000");
+  type("Причина исправления", "По квитанции");
+  tap("Проверить запись");
+  const text = txt(tree.root);
+  for (const expected of [
+    "Было",
+    "Станет",
+    "Поступления",
+    o.money(12000),
+    o.money(before - 2000),
+  ])
+    assert(text.includes(expected), expected);
+  assert.equal(o.summary(db.deals[0]).rest, 10000);
+  act(() => tree.unmount());
+  tree = null;
+});
+test("05.03 • владелец выбирает способы, калькулятор пересчитывает первый взнос и очищает ручную цену", () => {
+  db = o.workdayDemo();
+  screen("Pricing");
+  assert(txt(tree.root).includes("Что увидит продавец"));
+  const toggles = () => tree.root.findAllByType("Switch");
+  assert.equal(toggles().length, 3);
+  assert(toggles()[1].props.disabled);
+  act(() => toggles()[0].props.onValueChange(true));
+  act(() => toggles()[2].props.onValueChange(true));
+  tap("Сохранить");
+  assert.deepEqual(db.pricing, ["base", "balance", "fixed"]);
+  screen("Calculator");
+  type("Стоимость, ₽", "100000");
+  type("Первый взнос, ₽", "20000");
+  type("Платежей", "10");
+  type("Наценка за срок, %", "30");
+  assert(txt(tree.root).includes(o.money(10400)));
+  tap("От цены");
+  assert(txt(tree.root).includes(o.money(11000)));
+  tap("Своя цена");
+  type("Итоговая цена с первым взносом", "125000");
+  assert(txt(tree.root).includes(o.money(10500)));
+  type("Стоимость, ₽", "110000");
+  assert(!txt(tree.root).includes(o.money(10500)));
+  act(() => tree.unmount());
+  tree = null;
+});
+test("05.03 • фиксированная цена от выбора товара до записи договора", () => {
+  db = { ...o.workdayDemo(), pricing: ["fixed"] };
+  const x = db.items[0];
+  screen("Checkout", {
+    item: x.id,
+    variant: 0,
+    qty: 1,
+    clientId: db.clients[0].id,
+  });
+  assert(!txt(tree.root).includes("Наценка за весь срок"));
+  type("Итоговая цена с первым взносом", "125000");
+  tap("Проверить график");
+  assert.equal(action[1].fixed, 125000);
+  assert.equal(action[1].pct, 0);
+  assert.equal(action[1].pricing, "fixed");
+  screen(...action);
+  assert(txt(tree.root).includes(o.money(125000)));
+  assert.equal(
+    o.create(db, { ...action[1], key: "sale03" }).deals[0].total,
+    125000,
+  );
+  act(() => tree.unmount());
+  tree = null;
+});
+test("05.03 • выключение права на взносы сбрасывает исправления", () => {
+  db = o.workdayDemo();
+  screen("TeamForm");
+  const sw = () =>
+    tree.root
+      .findAllByType("Switch")
+      .find((x) => x.props.accessibilityLabel === "Исправлять свои платежи");
+  assert(sw() && !sw().props.value);
+  tap("Исправлять свои платежи");
+  assert(sw().props.value);
+  tap("Записывать платежи");
+  assert(sw().props.disabled && !sw().props.value);
+  tap("Записывать платежи");
+  assert(!sw().props.disabled && !sw().props.value);
+  act(() => tree.unmount());
+  tree = null;
+});
+test("05.03 • сотруднику доступны только свои записи без переноса даты и отмены", () => {
+  db = o.employeeSample(o.workdayDemo(), o.employeeSamples.combined);
+  const d = db.queue.find((d) => d.id === 124);
+  d.events = d.events.map(({ value, date, method }, i) => ({
+    value,
+    date,
+    method,
+    ...(!i ? { key: "mine", editableUntil: Date.now() + 3600000 } : {}),
+  }));
+  screen("StaffPayment", { id: 124, edit: "mine" });
+  const text = txt(tree.root);
+  assert(text.includes("Причина исправления"));
+  assert(!text.includes("Для отмены записи") && !text.includes("Заметка"));
+  type("Сумма в рублях", "0");
+  assert(txt(tree.root).includes("Отменить запись может только владелец"));
+  db = { ...db, member: { ...db.member, rights: ["payments"] } };
+  screen("StaffPayment", { id: 124, edit: "mine" });
+  assert(!txt(tree.root).includes("Причина исправления"));
+  act(() => tree.unmount());
+  tree = null;
+});
+test("Редакция 04 • цена, журнал и сверка на двух платформах", (t) => {
+  const rn = mocks["react-native"],
+    dims = rn.useWindowDimensions,
+    os = rn.Platform.OS;
+  t.after(() => {
+    rn.useWindowDimensions = dims;
+    rn.Platform.OS = os;
+    accountTest = undefined;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  for (rn.Platform.OS of ["android", "ios"])
+    for (const width of [320, 375, 402, 470]) {
+      rn.useWindowDimensions = () => ({
+        width,
+        height: 815,
+        fontScale: width === 320 ? 1.4 : 1,
+      });
+      db = o.workdayDemo();
+      accountTest = undefined;
+      const id = 124,
+        d = db.deals.find((x) => x.id === id);
+      screen("Actions", { id });
+      tap("Изменить цену");
+      screen(...action);
+      type("Новая итоговая цена", "29999");
+      assert.match(txt(tree.root), /переплат/);
+      type("Новая итоговая цена", "30000");
+      type("Причина изменения", "Согласовано");
+      tap("Изменить цену и закрыть");
+      screen(...action);
+      assert.match(txt(tree.root), /Рассрочка погашена/);
+      assert.equal(o.summary(db.deals.find((x) => x.id === id)).rest, 0);
+      screen("Ledger", { sales: true });
+      assert.match(txt(tree.root), /Изменение цены/);
+      screen("Reports");
+      tap("Сверить кассу");
+      screen(...action);
+      type("Наличные по факту", "3500");
+      tap("Сохранить сверку");
+      assert.equal(db.operations[0].value, 3500);
+    }
+});
+
+// Optional full regression across the 158 reference states. These checks inspect
+// component trees, labels and actions, not native layout or assistive technology.
+if (process.env.RASS_MATRIX === "1")
+  test("Матрица 04 • 158 состояний", (t) => {
+    const native = mocks["react-native"],
+      original = { os: native.Platform.OS, dims: native.useWindowDimensions };
+    t.after(() => {
+      native.Platform.OS = original.os;
+      native.useWindowDimensions = original.dims;
+      accountTest = undefined;
+    });
+    const markers = [
+      "Я владелец",
+      "Ваш телефон",
+      "Код из СМС",
+      "Создайте магазин",
+      "Первая продажа",
+      "Вход в магазин",
+      "Код не подошёл",
+      "Вход сотрудника",
+      "Открытые",
+      "Просрочка",
+      "Профиль",
+      "Версия для печати",
+      "Детали взноса",
+      "Цена товара",
+      "Амир Алиев",
+      "Новая договорённость",
+      "Фактически получено",
+      "13 000",
+      "0 ₽",
+      "Сумма больше остатка",
+      "Останется",
+      "Платёж записан",
+      "Похожий платёж",
+      "Покупатель",
+      "Новый клиент",
+      "Этот номер уже есть",
+      "Выбрать клиента",
+      "Товар",
+      "Выберите вариант",
+      "Условия",
+      "Проверка",
+      "Готово",
+      "Рассрочка записана",
+      "Печать",
+      "9 200",
+      "Условия",
+      "Условия рассрочки",
+      "Новый шаблон",
+      "Товары",
+      "Каталог",
+      "iPhone",
+      "Монтаж",
+      "iPhone",
+      "Монтаж",
+      "Новая позиция",
+      "Что входит",
+      "Добавить вариант",
+      "Клиенты",
+      "Анкета",
+      "Адрес",
+      "Имя поручителя",
+      "Все рассрочки закрыты",
+      "Перенести в архив",
+      "Отменить",
+      "Архив",
+      "Восстановить клиента",
+      "Рассрочка открыта",
+      "номером в архиве",
+      "Марат Орлов",
+      "256 ГБ",
+      "Радиатор Classic",
+      "72 000",
+      "Восстановить услугу",
+      "Каталог",
+      "Архив пуст",
+      "Отчёты",
+      "Поступления",
+      "Продажи",
+      "Долг клиентов",
+      "Просрочки",
+      "Календарь",
+      "Получено",
+      "На этот день взносов нет",
+      "Задачи",
+      "Амир Алиев",
+      "Обещанная сумма",
+      "Завтра",
+      "Амир Алиев",
+      "Записать платёж",
+      "Платёж записан",
+      "Перенести срок",
+      "Перенос срока",
+      "Отсрочка",
+      "Новый график",
+      "согласованы",
+      "3 000",
+      "3 000",
+      "Новый график",
+      "До изменения",
+      "Платежи",
+      "Исправление",
+      "Куда зачислить",
+      "Перенос платежа",
+      "Возврат",
+      "К возврату",
+      "исключаются",
+      "Журнал",
+      "Платёж записан",
+      "Архив",
+      "Ещё",
+      "Мой магазин",
+      "Мой аккаунт",
+      "Смена номера",
+      "Подтверждение",
+      "Амир Алиев",
+      "iPhone",
+      "124",
+      "Первый покупатель",
+      "Загружаем список",
+      "Нет соединения",
+      "Не удалось",
+      "Сотрудники",
+      "Новый сотрудник",
+      "Менять каталог",
+      "Адам Диев",
+      "Закрыть доступ",
+      "Открыть доступ",
+      "Новый пароль",
+      "Новая рассрочка",
+      "Покупатель",
+      "Товар",
+      "Калькулятор",
+      "Платежи",
+      "13 000",
+      "Записано",
+      "Рассрочки",
+      "Отчёты",
+      "Мой доступ",
+      "Каталог",
+      "Клиенты",
+      "Права обновлены",
+      "Права изменились",
+      "Доступ закрыт",
+      "Вход сотрудника",
+      "Дата получения",
+      "Останется",
+      "Платёж записан",
+      "Это отдельный взнос",
+      "Связь прервалась",
+      "Подтверждённый остаток",
+      "10 000",
+      "Не записано",
+      "Сервер подтвердил",
+      "Остаток изменился",
+      "больше остатка",
+      "Детали взноса",
+      "Сохранить исправление",
+      "Было 5 000",
+      "Сумма изменена",
+      "Зачтено",
+      "Отменить запись",
+      "Не входит в расчёт",
+      "меньше на 1 000",
+      "Сохранить и выйти",
+      "Черновик сохранён",
+      "Оставить черновик",
+      "Оставить в черновиках",
+      "Рассрочка записана",
+    ];
+    let id = 124,
+      clientId = 1,
+      item = 2,
+      order = { clientId, item, variant: 0, qty: 1 },
+      contract = { id };
+    function go(label) {
+      tap(label);
+      screen(...action);
+    }
+    function standalone(name, props) {
+      act(() => {
+        tree?.unmount();
+        tree = create(React.createElement(o[name], props));
+      });
+      check();
+    }
+    function safety(k) {
+      accountTest = o.safetySample(db, k);
+      screen(...o.safetyScreens[k]);
+    }
+    function run(n) {
+      const owner = {
+        2: { step: "phone" },
+        3: { step: "code" },
+        4: { step: "shop", name: "Север" },
+        6: { returning: true },
+        7: { step: "code", error: "Код не подошёл. Попробуйте ещё раз." },
+      };
+      if (n === 1) return screen("Welcome");
+      if (n === 6)
+        return standalone("Welcome", { navigation: nav, returning: true });
+      if (owner[n])
+        return standalone("OwnerStart", {
+          navigation: nav,
+          preview: { phone: "+7 000 000 00 42", ...owner[n] },
+        });
+      if (n === 5) {
+        db = { ...db, clients: [], items: [], deals: [] };
+        return screen("Deals");
+      }
+      if (n === 8 || n === 134) return screen("EmployeeAccess");
+      if ([9, 10, 99].includes(n)) {
+        screen("Deals");
+        if (n === 10) tap("Просрочка");
+        if (n === 99) tap("Архив");
+        return;
+      }
+      if (n <= 14) {
+        screen("Deal", contract);
+        if (n > 11) tap(["График", "История", "Товар"][n - 12]);
+        return;
+      }
+      if (n <= 16) {
+        screen("ClientCard", { id: 1, fromDeal: true });
+        if (n === 16) tap("Разговоры");
+        return;
+      }
+      if (n <= 23 || [135, 136, 137, 138, 144, 145].includes(n)) {
+        if ([23, 138].includes(n))
+          db = o.record(db, id, {
+            key: "previous",
+            date: o.day,
+            method: "Наличные",
+            value: 5000,
+          });
+        if (n === 144)
+          accountTest = {
+            commit: {
+              remote: (data, done, issue) => {
+                accountTest.db = o.record(db, id, {
+                  key: "other",
+                  date: o.day,
+                  method: "Карта",
+                  value: 10000,
+                });
+                issue("Другой сотрудник уже записал платёж", accountTest.db);
+              },
+            },
+          };
+        screen("Payment", contract);
+        const value =
+          { 18: "2000", 19: "15000", 20: "16000", 144: "7000", 145: "16000" }[
+            n
+          ] || "5000";
+        type("Сумма в рублях", value);
+        if ([21, 22, 23, 136, 137, 138, 144].includes(n))
+          tap("Проверить запись");
+        if ([22, 137].includes(n)) go("Записать платёж");
+        if (n === 144) tap("Записать платёж");
+        return;
+      }
+      if (n === 24) return screen("Clients", { pick: true });
+      if (n === 25 || n === 26) {
+        screen("ClientForm");
+        if (n === 26) type("Телефон", db.clients[0].phone);
+        return;
+      }
+      if (n === 27) return screen("ClientCard", { id: 1, pick: true });
+      if (n === 28) return screen("Catalog", { clientId });
+      if (n === 29) {
+        screen("Item", { id: item, clientId });
+        tap("256");
+        return;
+      }
+      if (n <= 34 || n >= 154) {
+        screen("Checkout", order);
+        if (n === 30 || n === 154) return;
+        if (n === 157 || n === 158) {
+          tap("Сохранить и выйти");
+          screen("Drafts", action[1].params);
+          go("Продолжить");
+          if (n === 158) {
+            tap("Записать рассрочку");
+            screen("Deal", action[1].params);
+          }
+          return;
+        }
+        if (n === 155 || n === 156) {
+          tap("Сохранить и выйти");
+          screen("Drafts", action[1].params);
+          if (n === 156) tap("Удалить черновик");
+          return;
+        }
+        go("Проверить график");
+        if (n === 32) tap("Изменить график");
+        if ([33, 34, 158].includes(n)) {
+          tap("Записать рассрочку");
+          screen("Deal", action[1].params);
+          if (n === 34) {
+            tap("График");
+            go("Версия для печати");
+          }
+        }
+        return;
+      }
+      if (n === 35 || n === 39) {
+        screen("Calculator");
+        if (n === 39) tap("Выбрать товар или услугу");
+        return;
+      }
+      if (n === 36) return screen("Plans");
+      if (n <= 38)
+        return screen("PlanForm", n === 37 ? { id: "standard" } : {});
+      if (n <= 42) {
+        screen("Catalog");
+        if (n > 40) tap(n === 41 ? "Товары" : "Услуги");
+        return;
+      }
+      if (n === 43 || n === 44) return screen("Item", { id: n === 43 ? 2 : 1 });
+      if (n <= 47)
+        return screen("Editor", n === 47 ? { id: 2 } : { service: n === 46 });
+      if (n === 48) return screen("Clients");
+      if (n <= 51) {
+        screen("ClientForm", { id: 1 });
+        if (n > 49) tap(n === 50 ? "Данные" : "Поручитель");
+        return;
+      }
+      if (n <= 65) {
+        const key = [
+          "arPerson",
+          "arPersonConfirm",
+          "arPersonConfirm",
+          "arPeople",
+          "arCustomer",
+          "arBlocked",
+          "arConflict",
+          "arCheck",
+          "arConfirm",
+          "arList",
+          "arRestore",
+          "arService",
+          "arDone",
+          "arEmpty",
+        ][n - 52];
+        db = o.archiveSample(db, key);
+        screen(...o.archiveScreens[key]);
+        if (n === 54) go("Перенести в архив");
+        return;
+      }
+      if (n === 66) return screen("Reports");
+      if (n <= 68) return screen("Ledger", { period: 1, sales: n === 68 });
+      if (n <= 70) return screen("Balances", { late: n === 70 });
+      if (n <= 73) {
+        screen("Calendar");
+        if (n === 72) tap("Получено");
+        if (n === 73) tap("17 декабря 2026");
+        return;
+      }
+      if (n <= 80) {
+        screen("Tasks");
+        if (n === 74) return;
+        go("Амир Алиев");
+        if (n === 75) return;
+        go("Записать разговор");
+        tap("Обещал заплатить");
+        type("Обещанная сумма", "5000");
+        type("Итог разговора", "Завтра");
+        if (n === 76) return;
+        tap("Сохранить");
+        if (n === 77) return screen("TaskDetail", contract);
+        screen("Tasks");
+        tap("Позже");
+        if (n === 78) return;
+        go("Амир Алиев");
+        go("Записать платёж");
+        type("Сумма в рублях", "2000");
+        if (n === 80) {
+          tap("Проверить запись");
+          go("Записать платёж");
+        }
+        return;
+      }
+      if (n === 81) return screen("Actions", contract);
+      if (n <= 89) {
+        screen("Revision", {
+          id,
+          mode: n === 82 ? "move" : n === 83 ? "delay" : "count",
+        });
+        if (n <= 84) return;
+        type("Количество месяцев", "5");
+        type("Основание изменения", "Договорились");
+        go("Сверить изменения");
+        if (n === 85) return;
+        tap("Изменения согласованы с клиентом");
+        tap("Сохранить график");
+        screen("Deal", contract);
+        if (n === 87) tap("График");
+        if (n >= 88) go("Журнал");
+        if (n === 89) go("Новый график");
+        return;
+      }
+      if (n <= 93) {
+        screen("Receipts", contract);
+        if (n > 90) go("10 ноября");
+        if (n > 91) go("Другой договор");
+        if (n > 92) go("Ирина Белова");
+        return;
+      }
+      if (n === 97) return screen("Journal");
+      if (n === 98) {
+        screen("Payment", contract);
+        type("Сумма в рублях", "15000");
+        tap("Проверить запись");
+        go("Записать платёж");
+        return;
+      }
+      if (n <= 96) {
+        screen("Closure", contract);
+        if (n === 95) tap("Расторжение");
+        if (n === 96) tap("Ошибка оформления");
+        return;
+      }
+      if (n === 100 || [105, 106, 107].includes(n)) {
+        screen("More");
+        if (n > 100)
+          type("Имя, телефон, товар, №", ["Амир", "iPhone", "124"][n - 105]);
+        return;
+      }
+      if (n === 101) return screen("Shop");
+      if (n === 102) return screen("Account");
+      if (n < 105)
+        return screen(
+          "PhoneChange",
+          n === 104 ? { phone: "+70000000089" } : {},
+        );
+      if (n <= 109)
+        return screen("Examples", { state: n === 108 ? "empty" : "loading" });
+      if (n <= 111)
+        return screen("Shop", { demo: n === 110 ? "offline" : "failed" });
+      if (n === 112) return screen("Team");
+      if (n === 116) return screen("TeamClose", { id: 1 });
+      if (n <= 118) {
+        screen(
+          "TeamForm",
+          n === 117
+            ? { id: 3 }
+            : n === 118
+              ? { id: 1, reset: true }
+              : n === 115
+                ? { id: 1 }
+                : {},
+        );
+        if (n === 114) tap("Менять каталог");
+        return;
+      }
+      if (n <= 132) {
+        const key = Object.keys(o.employeeSamples)[n - 119],
+          sample = o.employeeSamples[key];
+        db = o.employeeSample(db, sample);
+        accountTest = {
+          rightsUpdated: sample.updated,
+          receipt: sample.receipt,
+        };
+        screen(
+          sample.screen ??
+            {
+              calc: "StaffCalculator",
+              reports: "StaffReports",
+              access: "StaffHome",
+            }[sample.tab] ??
+            { inventory: "StaffCatalog", people: "StaffClients" }[key] ??
+            "StaffDeals",
+          sample.params,
+        );
+        return;
+      }
+      if (n === 133) return standalone("StaffNotice", { closed: true });
+      const key = {
+        139: "safeWait",
+        140: "safeHold",
+        141: "safeDone",
+        142: "safeMiss",
+        143: "safeRetry",
+        146: "safePlain",
+        148: "safeHistory",
+        149: "safeDetail",
+        150: "safeEqual",
+        152: "safeVoid",
+      }[n];
+      if (key) return safety(key);
+      db = o.safetySample(db, "safePlain").db;
+      if (n === 153) {
+        screen("CashCheck", contract);
+        type("Получено наличными", "4000");
+        return;
+      }
+      screen("Payment", { id, edit: "original", cancel: n === 151 });
+      if (n === 147) type("Сумма в рублях", "3000");
+      type("Причина исправления", "По квитанции");
+      tap("Проверить запись");
+    }
+
+    const failures = [];
+    const normalize = (s) => s.toLowerCase().replace(/\s+/g, " ");
+    for (const os of ["ios", "android"])
+      for (const width of [320, 375, 402, 470]) {
+        native.Platform.OS = os;
+        native.useWindowDimensions = () => ({
+          width,
+          height: 830,
+          fontScale: 1,
+        });
+        for (let i = 1; i <= markers.length; i++) {
+          accountTest = undefined;
+          action = undefined;
+          db = o.workdayDemo();
+          try {
+            run(i);
+            check();
+            const text = normalize(txt(tree.root));
+            assert(text.includes(normalize(markers[i - 1])), markers[i - 1]);
+          } catch (e) {
+            failures.push([i, os, width, e.message.slice(0, 100)]);
+          } finally {
+            act(() => tree?.unmount());
+            tree = null;
+          }
+        }
+        t.diagnostic(os + " " + width + " " + markers.length + " states");
+      }
+    assert.equal(markers.length, 158);
+    assert.deepEqual(failures, []);
+  });

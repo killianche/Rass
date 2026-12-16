@@ -64,9 +64,21 @@ export function employeeSample(db, sample) {
     ...source,
     member: { id: 1, name, login, rights },
     shop: { name: "Магазин «Север»" },
-    queue: source.deals.filter((d) =>
-      r.balances.some((x) => x.deal.id === d.id),
-    ),
+    queue: source.deals
+      .filter((d) => r.balances.some((x) => x.deal.id === d.id))
+      .map((d) => ({
+        ...d,
+        events: d.events
+          .filter((e) => e.value > 0)
+          .map((e) => ({
+            date: e.date,
+            method: e.method || "Наличные",
+            value: e.value,
+            ...(e.key === "sample" && rights.includes("correctOwn")
+              ? { key: e.key, editableUntil: e.loggedAt + 86400000 }
+              : {}),
+          })),
+      })),
     sales: source.deals.slice(0, 4),
     reports: {
       today: r.received,

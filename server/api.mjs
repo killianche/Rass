@@ -17,8 +17,13 @@ import {
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { execute } from "./validate.mjs";
-import { validPhone, addShop, editShop } from "../mobile/src/shops.mjs";
-import { allowed, project } from "./access.mjs";
+import {
+  validPhone,
+  addShop,
+  editShop,
+  businessDate,
+} from "../mobile/src/shops.mjs";
+import { allowed, project, staffCorrection } from "./access.mjs";
 import { summary, phoneKey, setBusinessDay } from "../mobile/src/store.mjs";
 
 const digest = (x) => createHash("sha256").update(x).digest("hex");
@@ -26,7 +31,7 @@ const secret = () => randomBytes(32).toString("hex");
 const derive = promisify(scrypt);
 const kdf = (password, salt) =>
   derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 ** 2 });
-const moscow = () => new Date(Date.now() + 10800000).toISOString().slice(0, 10);
+
 const invalid = "Проверьте номер и пароль или код восстановления.";
 const expired = "Сессия истекла. Войдите заново.";
 function requireThat(
@@ -77,7 +82,7 @@ async function sendSMS(phone, code) {
   )
     throw Error("SMS");
 }
-export function makeServer({ path, today = moscow, sendCode }) {
+export function makeServer({ path, today = businessDate, sendCode }) {
   const codes = new Map();
   async function challenge(phone, account, input) {
     const now = Date.now(),
@@ -152,11 +157,12 @@ export function makeServer({ path, today = moscow, sendCode }) {
   );
   function snapshot(id) {
     const row = get("SELECT state,version FROM shops WHERE id=?", id);
+    const db = JSON.parse(row.state);
     return {
       shopId: id,
-      db: JSON.parse(row.state),
+      db,
       version: row.version,
-      day: today(),
+      day: today(db.shop?.timeZone),
     };
   }
   function session(hash) {
@@ -232,7 +238,7 @@ export function makeServer({ path, today = moscow, sendCode }) {
         const shop = get("SELECT id FROM shops WHERE phone=?", phone);
         return shop ? issue(shop.id) : null;
       }),
-    create: (phone, name) =>
+    create: (phone, name, timeZone) =>
       transaction(() => {
         requireThat(
           !get("SELECT id FROM shops WHERE phone=?", phone),
@@ -241,7 +247,7 @@ export function makeServer({ path, today = moscow, sendCode }) {
         );
         const db = addShop(
           { shops: [] },
-          { login: phone, name, owner: "Владелец" },
+          { login: phone, name, timeZone, owner: "Владелец" },
         ).shops[0];
         // SMS-only accounts have no usable password or recovery code.
         db.shop.smsOnly = true;
@@ -368,7 +374,12 @@ export function makeServer({ path, today = moscow, sendCode }) {
         );
         const db = addShop(
           { shops: [] },
-          { login: phone, name: data.name, owner: data.owner },
+          {
+            login: phone,
+            timeZone: data.timeZone,
+            name: data.name,
+            owner: data.owner,
+          },
         ).shops[0];
         const recovery = secret();
         const id = run(
@@ -554,6 +565,16 @@ export function makeServer({ path, today = moscow, sendCode }) {
         "Данные магазина изменились. Обновите их и проверьте условия.",
       );
       setBusinessDay(state.day);
+      const correction = member && payment && c.data.event.replaces;
+      const original = correction
+        ? staffCorrection(state.db, member, c.data)
+        : null;
+      if (correction)
+        requireThat(
+          original,
+          403,
+          "Доступно только исправление своего платежа за первые 24 часа. Обратитесь к владельцу.",
+        );
       let next;
       try {
         next = execute({ ...state.db, actingAs: member?.name }, c, {
@@ -582,6 +603,25 @@ export function makeServer({ path, today = moscow, sendCode }) {
         );
       }
       delete next.actingAs;
+      if (member && payment) {
+        const receipt = next.deals
+          .find((d) => d.id === c.data.id)
+          ?.events.find((e) => e.key === intent);
+        requireThat(
+          receipt &&
+            receipt !==
+              state.db.deals
+                .find((d) => d.id === c.data.id)
+                ?.events.find((e) => e.key === intent),
+          409,
+          "Проверьте исходную запись.",
+        );
+        receipt.actorId = member.id;
+        if (original) {
+          if (original.memo) receipt.memo = original.memo;
+          if (original.photo) receipt.photo = original.photo;
+        }
+      }
       if (
         member &&
         c.type === "deal" &&
@@ -750,6 +790,7 @@ export function makeServer({ path, today = moscow, sendCode }) {
             if (view.db.member) {
               const right = {
                 client: "clients",
+                familyReview: "clients",
                 item: "catalog",
                 deal: "sales",
                 payment: "payments",

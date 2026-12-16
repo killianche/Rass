@@ -1,3 +1,6 @@
+export { Pricing } from "./Pricing";
+import { PriceChoice } from "./Pricing";
+import { availablePricing, priceAllowed, pricingLabels } from "./store.mjs";
 import { OwnerStart } from "./Welcome";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
@@ -134,6 +137,7 @@ export function Access({ navigation, route }) {
             addShop(old, {
               login: data.phone,
               name: data.name,
+              timeZone: data.timeZone,
               owner: "Владелец",
             }),
           );
@@ -355,6 +359,7 @@ export function Shop({ navigation, route }) {
     s = shopInfo(db),
     demo = route.params?.demo;
   const { values, bind, submit, error } = useForm({
+    timeZone: "Europe/Moscow",
     ...s,
     ...(demo ? (route.params.saved ?? { address: "ул. Садовая, 14" }) : {}),
   });
@@ -366,6 +371,7 @@ export function Shop({ navigation, route }) {
         "shop",
         {
           name: values.name.trim(),
+          timeZone: values.timeZone.trim(),
           phone: values.phone,
           address: values.address.trim(),
         },
@@ -387,6 +393,11 @@ export function Shop({ navigation, route }) {
       </Bar>
       <Heading>Мой магазин</Heading>
       <Input label="Название" {...bind("name")} />
+      <Input label="Часовой пояс" {...bind("timeZone")} />
+      <Small>
+        Даты и просрочки рассчитываются по времени магазина. При открытых
+        рассрочках смена зоны заблокирована.
+      </Small>
       <Input
         label="Телефон магазина"
         keyboardType="phone-pad"
@@ -526,7 +537,14 @@ export function Plans({ navigation }) {
                 {[
                   ["Срок", t.months + " мес."],
                   ["Взнос", t.deposit + "%"],
-                  ["Наценка", t.pct + "%"],
+                  [
+                    "Расчёт",
+                    t.pricing === "fixed"
+                      ? "Своя цена"
+                      : t.pct +
+                        "% " +
+                        (t.pricing === "base" ? "от цены" : "от остатка"),
+                  ],
                 ].map(([l, v]) => (
                   <View key={l}>
                     <Small color={active ? dim : sub}>{l}</Small>
@@ -537,7 +555,9 @@ export function Plans({ navigation }) {
                 ))}
               </Row>
             </Tap>
-            {active ? (
+            {!priceAllowed(db, t.pricing) ? (
+              <Small>Нужно обновить</Small>
+            ) : active ? (
               <T color={gold}>✓ Основной</T>
             ) : (
               <Link
@@ -568,6 +588,11 @@ export function PlanForm({ navigation, route }) {
     error,
     submit,
   } = useForm(t ?? { name: "", months: "6", deposit: "20", pct: "15" });
+  const [pricing, selectPricing] = useState(
+    priceAllowed(db, t?.pricing)
+      ? (t?.pricing ?? "balance")
+      : availablePricing(db)[0],
+  );
   const primary = t?.id === defaultPlan(db).id;
   const [main, set] = useState(primary);
   const parse = (x) =>
@@ -578,13 +603,21 @@ export function PlanForm({ navigation, route }) {
     ...v,
     months: parse(v.months),
     deposit: parse(v.deposit),
-    pct: parse(v.pct),
+    pricing,
+    pct: pricing === "fixed" ? 0 : parse(v.pct),
   };
   let q, warning;
   try {
     if (!Number.isFinite(plan.deposit) || plan.deposit >= 100)
       throw Error("Взнос должен быть меньше 100%.");
-    q = quote(60000, Math.round(600 * plan.deposit), plan.months, plan.pct);
+    q = quote(
+      60000,
+      Math.round(600 * plan.deposit),
+      plan.months,
+      plan.pct,
+      pricing,
+      pricing === "fixed" ? 60000 : undefined,
+    );
   } catch (e) {
     warning = e.message;
   }
@@ -599,6 +632,11 @@ export function PlanForm({ navigation, route }) {
         </Link>
       </Bar>
       <Heading>{t ? "Условия рассрочки" : "Новый шаблон"}</Heading>
+      <PriceChoice
+        methods={availablePricing(db)}
+        value={pricing}
+        set={selectPricing}
+      />
       <Input label="Название" maxLength={38} {...bind("name")} />
       <Input
         label="Срок в месяцах"
@@ -615,27 +653,33 @@ export function PlanForm({ navigation, route }) {
             {...bind("deposit")}
           />
         </View>
-        <View style={{ flexGrow: 1 }}>
-          <Input
-            label="Наценка, %"
-            keyboardType="decimal-pad"
-            selectTextOnFocus
-            {...bind("pct")}
-          />
-        </View>
+        {pricing !== "fixed" && (
+          <View style={{ flexGrow: 1 }}>
+            <Input
+              label="Наценка, %"
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              {...bind("pct")}
+            />
+          </View>
+        )}
       </Row>
       <Problem message={error || warning} />
-      {q && (
-        <View style={[sale.block, { backgroundColor: ink }]}>
-          <Small color={white}>Пример для товара за 60 000 ₽</Small>
-          <T b size={28} color={white}>
-            {money(q.parts[0])} в месяц
-          </T>
-          <Row adapt>
-            <Small color={white}>Сразу {money(q.deposit)}</Small>
-            <Small color={white}>Итого {money(q.total)}</Small>
-          </Row>
-        </View>
+      {pricing === "fixed" ? (
+        <Small>Продавец укажет итоговую цену при продаже.</Small>
+      ) : (
+        q && (
+          <View style={[sale.block, { backgroundColor: ink }]}>
+            <Small color={white}>Пример для товара за 60 000 ₽</Small>
+            <T b size={28} color={white}>
+              {money(q.parts[0])} в месяц
+            </T>
+            <Row adapt>
+              <Small color={white}>Сразу {money(q.deposit)}</Small>
+              <Small color={white}>Итого {money(q.total)}</Small>
+            </Row>
+          </View>
+        )
       )}
       <Toggle
         label="Для новых продаж по умолчанию"

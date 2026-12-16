@@ -45,7 +45,9 @@ export function ownerAccess({ sendCode, verified, create }) {
         check(
           ++bucket.count <= max,
           429,
-          "Слишком много запросов. Попробуйте позже.",
+          "Слишком много запросов. Повтор через " +
+            Math.ceil((bucket.until - now) / 1000) +
+            " с.",
         );
       }
       const code = String(randomInt(10000)).padStart(4, "0"),
@@ -78,7 +80,9 @@ export function ownerAccess({ sendCode, verified, create }) {
         typeof data.code === "string" &&
           row.hash === digest(row.challenge + data.code),
         401,
-        row.tries >= 5 ? expired : "Код не подошёл. Попробуйте ещё раз.",
+        row.tries >= 5
+          ? "Попытки исчерпаны. Запросите новый код."
+          : "Код не подошёл. Попробуйте ещё раз.",
       );
       pending.delete(phone);
       const known = verified(phone);
@@ -105,7 +109,7 @@ export function ownerAccess({ sendCode, verified, create }) {
       422,
       "Укажите название магазина.",
     );
-    const account = create(phone, data.name.trim());
+    const account = create(phone, data.name.trim(), data.timeZone);
     registrations.delete(phone);
     return account;
   };

@@ -50,7 +50,7 @@ test("Частичное погашение, остаток, история, з�
 });
 test("Калькулятор и копейки не теряются при делении целых рублей", () => {
   assert.deepEqual(quote(60000, 12000, 6, 15).parts, Array(6).fill(9200));
-  assert.deepEqual(quote(100, 0, 3, 0).parts, [34, 33, 33]);
+  assert.deepEqual(quote(100, 0, 3, 0).parts, [33, 33, 34]);
   for (let n = 1; n <= 60; n++) {
     const q = quote(10001, 155, n, 13.5);
     assert.equal(

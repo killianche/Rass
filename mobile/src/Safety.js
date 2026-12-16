@@ -373,6 +373,7 @@ export function PaymentCheck({ navigation, route }) {
   const {
     db,
     pending,
+    pendingDeals,
     checkPayment,
     retryPayment,
     discardPayment,
@@ -381,6 +382,21 @@ export function PaymentCheck({ navigation, route }) {
   } = useStore();
   const id = route.params.id;
   const d = (db.member ? db.queue || [] : db.deals).find((x) => x.id === id);
+  if (pending && id !== pending.dealId && pendingDeals?.includes(id))
+    return (
+      <Page>
+        <Bar back="Назад" />
+        <Heading>Платёж ожидает проверки</Heading>
+        <Small>Сначала проверьте взнос по договору № {pending.dealId}.</Small>
+        <Button
+          onPress={() =>
+            navigation.push("PaymentCheck", { id: pending.dealId })
+          }
+        >
+          Проверить запись
+        </Button>
+      </Page>
+    );
   if (!pending || pending.dealId !== id)
     return (
       <Page>
@@ -428,7 +444,7 @@ export function PaymentCheck({ navigation, route }) {
         <>
           <Small style={sale.gap}>
             {canRetry
-              ? "В журнале этой записи нет. Сверьте дату и сумму перед повтором."
+              ? "Сервер подтвердил, что взнос не записан. Сверьте дату и сумму перед повтором."
               : missingPhoto
                 ? "Запись не найдена. Снова прикрепите фото перед сохранением."
                 : "Запись не найдена. Данные изменились. Сверьте журнал перед новым вводом."}
@@ -444,7 +460,10 @@ export function PaymentCheck({ navigation, route }) {
         </>
       ) : (
         <>
-          <Info>Связь прервалась. Пока неизвестно, сохранилась ли запись.</Info>
+          <Info>
+            Связь прервалась. Пока неизвестно, сохранилась ли запись. Изменение
+            цены и архивирование этой рассрочки заблокированы до проверки.
+          </Info>
           <Button style={sale.gap} disabled={refreshing} onPress={checkPayment}>
             {refreshing ? "Проверяем…" : "Проверить запись"}
           </Button>

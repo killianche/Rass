@@ -1,3 +1,4 @@
+import { pricingLabels } from "./store.mjs";
 import { DraftsLink } from "./Drafts";
 import { PendingRow, PaymentSummary } from "./Safety";
 import { Stamp } from "./Welcome";
@@ -102,6 +103,13 @@ export function Deals({ navigation }) {
           <T color={sub} center style={sale.gap}>
             Добавьте клиента и товар или услугу прямо при оформлении.
           </T>
+          <Small>
+            Проверьте часовой пояс и способ расчёта до первой продажи.
+          </Small>
+          <Link onPress={() => navigation.push("Shop")}>
+            {shopInfo(db).timeZone || "Europe/Moscow"}
+          </Link>
+          <Link onPress={() => navigation.push("Pricing")}>Цена рассрочки</Link>
           <Button
             style={sale.gap}
             onPress={() =>
@@ -370,7 +378,24 @@ export function Deal({ route, navigation }) {
             />
             <Pair small label="Остаток" value={money(s.rest)} />
           </View>
-          {pending?.dealId === d.id ? (
+          {d.priceChange && !d.returned && (
+            <>
+              <Pair label="При оформлении" value={money(d.originalTotal)} />
+              <Pair label="После изменения" value={money(d.total)} />
+              <Link
+                onPress={() =>
+                  navigation.push(s.rest ? "Journal" : "Settled", { id: d.id })
+                }
+              >
+                История изменения цены
+              </Link>
+            </>
+          )}
+          {d.refundRequest ? (
+            <Button onPress={() => navigation.push("Closure", { id: d.id })}>
+              Ожидается выдача · {money(d.refundRequest.value)}
+            </Button>
+          ) : pending?.dealId === d.id ? (
             <PendingRow navigation={navigation} />
           ) : s.rest > 0 ? (
             <Button
@@ -486,7 +511,21 @@ export function Deal({ route, navigation }) {
           <Small>{d.desc}</Small>
           <Hr />
           <Pair small label="Цена товара" value={money(d.price)} />
-          <Pair small label="Наценка" value={money(d.extra)} />
+          {d.pricing && (
+            <Pair
+              small
+              label="Способ расчёта"
+              value={pricingLabels[d.pricing]}
+            />
+          )}
+          <Pair
+            small
+            label={d.pricing === "fixed" ? "Разница с ценой товара" : "Наценка"}
+            value={money(d.extra)}
+          />
+          {d.priceChange && (
+            <Pair label="При оформлении" value={money(d.originalTotal)} />
+          )}
           <Hr />
           <Pair label="Цена по договору" value={money(d.total)} b />
           <Hr />
@@ -496,9 +535,11 @@ export function Deal({ route, navigation }) {
             small
             label="Платежи"
             value={
-              d.parts.every((v) => v === d.parts[0])
-                ? d.parts.length + " × " + money(d.parts[0])
-                : d.parts.length + " по графику"
+              !d.parts.length
+                ? "Все требования закрыты"
+                : d.parts.every((v) => v === d.parts[0])
+                  ? d.parts.length + " × " + money(d.parts[0])
+                  : d.parts.length + " по графику"
             }
           />
           {d.parts.some((v) => v !== d.parts[0]) && (

@@ -1,3 +1,10 @@
+import {
+  quantityPrice,
+  quantityInput,
+  validQuantity,
+  measured,
+} from "./store.mjs";
+import { usePricing } from "./Pricing";
 import { PendingRow, PaymentCheck } from "./Safety";
 import React, { useState } from "react";
 import { View, Image, useWindowDimensions } from "react-native";
@@ -33,14 +40,14 @@ import {
   sub,
   border,
 } from "./ui";
-import { Payment } from "./Payments";
+import { Payment, deadlineText } from "./Payments";
 import { Brand, Stamp } from "./Welcome";
 import { Locked, labels } from "./Team";
 import { MenuRow, Input } from "./Controls";
 import { Problem, sale, Avatar, Step } from "./SaleUI";
 import { money, date, day, quote, summary } from "./store.mjs";
 import { rightsList } from "./team.mjs";
-import { templates, defaultPlan } from "./shops.mjs";
+import { salePlans, defaultPlan } from "./shops.mjs";
 
 export function staffTabs(rights) {
   const has = (k) => rights.includes(k);
@@ -107,6 +114,7 @@ export function StaffHome({ navigation }) {
   } = useStore();
   const has = (k) => member.rights.includes(k);
   const open = (k) => {
+    if (k === "correctOwn") return navigation.navigate("deals");
     if (k === "payments" && navigation.getParent?.())
       return navigation.navigate("deals");
     if (k === "reports") return navigation.navigate("reports");
@@ -164,7 +172,7 @@ export function StaffHome({ navigation }) {
     </Page>
   );
 }
-export function StaffNotice({ closed, done }) {
+export function StaffNotice({ closed, done, correction }) {
   return (
     <Page>
       <View style={{ marginTop: 32, marginBottom: 18 }}>
@@ -175,7 +183,9 @@ export function StaffNotice({ closed, done }) {
       <T style={sale.gap}>
         {closed
           ? "Администратор закрыл доступ к магазину. Чтобы вернуться, свяжитесь с ним."
-          : "Платёж не записан. Администратор отключил запись платежей."}
+          : correction
+            ? "Исправление недоступно. Проверьте разрешение и срок 24 часа у владельца. Исходный платёж сохранён."
+            : "Платёж не записан. Администратор отключил запись платежей."}
       </T>
       <Button onPress={done}>
         {closed ? "Ко входу" : "К доступным разделам"}
@@ -246,7 +256,17 @@ export function StaffDeals({ navigation, route }) {
     all.filter((r) => r.s.rows.some((x) => x.date === day && x.rest)),
   ];
   const { receipt } = useStore();
-  const notice = receipt ? "Записано " + money(receipt) : route.params?.notice;
+  const notice = receipt
+    ? "Записано " + money(receipt.value ?? receipt)
+    : route.params?.notice;
+  const mine =
+    receipt?.key &&
+    can("correctOwn") &&
+    db.queue
+      ?.find((d) => d.id === receipt.dealId)
+      ?.events.find(
+        (e) => e.key === receipt.key && e.editableUntil > Date.now(),
+      );
   return (
     <Page refresh>
       <Header navigation={navigation} />
@@ -257,6 +277,18 @@ export function StaffDeals({ navigation, route }) {
         )}
       </Row>
       {!!notice && <Banner>{notice}</Banner>}
+      {!!mine && (
+        <Link
+          onPress={() =>
+            navigation.push("StaffPayment", {
+              id: receipt.dealId,
+              edit: mine.key,
+            })
+          }
+        >
+          Исправить до {deadlineText(mine.editableUntil, db)}
+        </Link>
+      )}
       {can("payments") && <PendingRow navigation={navigation} />}
       {can("payments") ? (
         <>
@@ -528,15 +560,19 @@ export function StaffVariant({ navigation, route }) {
   const [qty, count] = useState("1"),
     [v, select] = useState(0);
   if (!product) return null;
-  const valid = /^[1-9]\d*$/.test(qty) && Number(qty) <= 100000;
-  const price = Number(qty) * product.variants[v][1];
+  const price = quantityPrice(product.variants[v][1], quantityInput(qty));
+  const valid =
+    validQuantity(quantityInput(qty), product.unit) &&
+    price >= 1 &&
+    price <= 1e9;
   const begin = () => {
-    const params = { clientId, item, qty: Number(qty), variant: v };
+    const params = { clientId, item, qty: quantityInput(qty), variant: v };
     if (estimate)
       Object.assign(params, {
         ...estimate,
         deposit: Math.round((estimate.deposit * price) / estimate.base),
       });
+    if (estimate && estimate.base !== price) delete params.fixed;
     delete params.base;
     navigation.push("Checkout", params);
   };
@@ -559,13 +595,28 @@ export function StaffVariant({ navigation, route }) {
           </Row>
         </Tap>
       ))}
-      <Input label="Количество" value={qty} numeric set={count} />
+      {product.unit === "услуга" ? (
+        <T>1 услуга</T>
+      ) : (
+        <Input
+          label="Количество"
+          value={qty}
+          keyboardType={measured(product.unit) ? "decimal-pad" : "number-pad"}
+          set={count}
+        />
+      )}
       {valid ? (
         <T b style={sale.gap}>
           {money(price)}
         </T>
       ) : (
-        <Problem message="Укажите количество от 1 до 100 000." />
+        <Problem message="Проверьте количество и стоимость." />
+      )}
+      {estimate && valid && estimate.base !== price && (
+        <Small>
+          Цена изменилась · {money(estimate.base)} → {money(price)}. Подтвердите
+          новые условия. Свою цену введите заново.
+        </Small>
       )}
       <Button disabled={!valid} onPress={begin}>
         Выбрать условия
@@ -575,12 +626,13 @@ export function StaffVariant({ navigation, route }) {
 }
 export function StaffCalculator({ navigation }) {
   const { db } = useStore(),
-    plans = templates(db),
+    plans = salePlans(db),
     plan = defaultPlan(db);
+  const pricing = usePricing(db, plan.pricing);
   const [selected, select] = useState(plan.id),
     [values, change] = useState({
       base: "60000",
-      deposit: String(600 * plan.deposit),
+      deposit: String(Math.round(600 * plan.deposit)),
       months: String(plan.months),
       pct: String(plan.pct),
     });
@@ -590,11 +642,19 @@ export function StaffCalculator({ navigation }) {
   const n = (k) => (/^\d+(\.\d{1,2})?$/.test(read(k)) ? Number(read(k)) : NaN);
   let terms, problem;
   try {
-    terms = quote(n("base"), n("deposit"), n("months"), n("pct"));
+    terms = quote(
+      n("base"),
+      n("deposit"),
+      n("months"),
+      pricing.manual ? 0 : n("pct"),
+      pricing.mode,
+      pricing.fixed,
+    );
   } catch (e) {
     problem = e.message;
   }
   const usePlan = (p) => {
+    pricing.select(p.pricing);
     select(p.id);
     change({
       ...values,
@@ -612,6 +672,7 @@ export function StaffCalculator({ navigation }) {
         value={values[k]}
         selectTextOnFocus
         set={(v) => {
+          if (k === "base") pricing.clear();
           select(null);
           change({ ...values, [k]: v });
         }}
@@ -644,6 +705,7 @@ export function StaffCalculator({ navigation }) {
           </Tap>
         ))}
       </Row>
+      {pricing.chooser}
       {terms ? (
         <View
           style={[
@@ -656,7 +718,15 @@ export function StaffCalculator({ navigation }) {
             {money(terms.parts[0])}
           </T>
           {[
-            ["Наценка", terms.extra],
+            [
+              pricing.manual
+                ? terms.extra < 0
+                  ? "Ниже цены товара на"
+                  : "Разница с ценой товара"
+                : "Наценка",
+              Math.abs(terms.extra),
+            ],
+            ["После первого взноса", terms.total - terms.deposit],
             ["Итого к оплате", terms.total],
           ].map(([k, v]) => (
             <Row key={k} adapt>
@@ -676,7 +746,11 @@ export function StaffCalculator({ navigation }) {
       </View>
       <View style={{ flexDirection: col ? "row" : "column", gap: 10 }}>
         {field("months", "Платежей")}
-        {field("pct", "Наценка за срок, %")}
+        {pricing.manual ? (
+          <View style={flex}>{pricing.field}</View>
+        ) : (
+          field("pct", "Наценка за срок, %")
+        )}
       </View>
       <Button
         style={sale.gap}
@@ -687,7 +761,8 @@ export function StaffCalculator({ navigation }) {
               base: n("base"),
               deposit: n("deposit"),
               months: n("months"),
-              pct: n("pct"),
+              pricing: pricing.mode,
+              pct: pricing.manual ? 0 : n("pct"),
               custom: !selected,
               plan: selected,
             },
@@ -710,6 +785,14 @@ export function StaffPayment({ navigation, route }) {
   if (!db.member.rights.includes("payments"))
     return <StaffNotice done={() => navigation.popToTop()} />;
   const deal = db.queue?.find((d) => d.id === route.params.id);
+  const edit = route.params.edit;
+  if (
+    edit &&
+    pending?.dealId !== route.params.id &&
+    (!db.member.rights.includes("correctOwn") ||
+      !deal?.events.some((e) => e.key === edit))
+  )
+    return <StaffNotice correction done={() => navigation.popToTop()} />;
   if (
     !deal &&
     (pending?.dealId === route.params.id ||
@@ -728,21 +811,22 @@ export function StaffPayment({ navigation, route }) {
     );
   return (
     <Payment
-      key={deal.id}
+      key={String(deal.id) + (edit || "")}
       staffDeal={deal}
       navigation={navigation}
       route={{
         ...route,
         params: {
           id: deal.id,
+          edit,
           initialAmount: route.params.initialAmount,
           draft: route.params.draft,
           rightsUpdated:
             !!route.params.updated || rightsUpdated !== initial.current,
         },
       }}
-      completed={(value) => {
-        paid?.(value);
+      completed={(value, key) => {
+        if (!edit) paid?.({ value, key, dealId: deal.id });
         navigation.popToTop();
       }}
     />

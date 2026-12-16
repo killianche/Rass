@@ -46,7 +46,7 @@ function balance(deals) {
   );
 }
 export function Clients({ navigation, route }) {
-  const { db } = useStore(),
+  const { db, commit } = useStore(),
     [query, set] = useState("");
   const p = route.params || {},
     q = query.trim().toLowerCase(),
@@ -74,6 +74,26 @@ export function Clients({ navigation, route }) {
         </Bar>
       )}
       <Heading>{p.pick ? "Покупатель" : "Клиенты"}</Heading>
+      {!db.member &&
+        !p.pick &&
+        db.familyReviews?.map((r) => (
+          <View key={r.id} style={sale.block}>
+            <T b>Сверить общий номер</T>
+            <Small>
+              {db.clients.find((c) => c.id === r.id)?.name} · передал {r.actor}
+            </Small>
+            <Link onPress={() => navigation.push("ClientCard", { id: r.id })}>
+              Посмотреть анкету
+            </Link>
+            <Link
+              onPress={() =>
+                submitCommand(commit, "resolveFamily", { id: r.id }, () => {})
+              }
+            >
+              Завершить сверку
+            </Link>
+          </View>
+        ))}
       <ArchiveNotice
         route={route}
         navigation={navigation}
@@ -246,6 +266,28 @@ export function ClientForm({ navigation, route }) {
                     : "Этот номер уже есть"}
                 </T>
                 <T>{duplicate.name}</T>
+                {db.member && db.member.rights.includes("clients") && (
+                  <Link
+                    onPress={() =>
+                      submitCommand(
+                        commit,
+                        "familyReview",
+                        { id: duplicate.id },
+                        () =>
+                          msg(
+                            "Запрос передан владельцу. Карточки сохранены без изменений.",
+                          ),
+                        msg,
+                      )
+                    }
+                  >
+                    Передать владельцу
+                  </Link>
+                )}
+                <Small>
+                  Если номер общий, передайте сверку владельцу. Для разных людей
+                  используйте отдельные номера. Карточки не объединяются.
+                </Small>
                 {!db.member && (
                   <Link
                     style={{ alignSelf: "flex-start" }}
@@ -286,9 +328,16 @@ export function ClientCard({ navigation, route }) {
   const [tab, select] = useState(0);
   const list = db.deals.filter((x) => x.clientId === p.id),
     { rest, late } = balance(list);
+  const recovery = db.operations?.find(
+    (r) =>
+      r.title === "Клиент восстановлен из архива" &&
+      list.some((d) => d.id === r.id),
+  );
   const notes = list
     .flatMap((d) =>
-      d.events.filter((e) => e.note).map((e) => ({ ...e, name: d.name })),
+      d.events
+        .filter((e) => e.note)
+        .map((e) => ({ ...e, name: d.name, dealId: d.id })),
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   if (c?.archivedAt)
@@ -316,6 +365,11 @@ export function ClientCard({ navigation, route }) {
         </Link>
         {p.pick && <CancelSale color={gold} />}
       </Bar>
+      {recovery && (
+        <Small color={gold}>
+          {recovery.title} · {recovery.reason}
+        </Small>
+      )}
       <Row style={sale.gap}>
         <Avatar client={c} dark />
         <View style={flex}>
@@ -394,6 +448,18 @@ export function ClientCard({ navigation, route }) {
       />
       {tab === 1 ? (
         <>
+          {!db.member &&
+            list
+              .filter((d) => !d.returned && summary(d).rest > 0)
+              .map((d) => (
+                <Link
+                  key={d.id}
+                  color={gold}
+                  onPress={() => navigation.push("Conversation", { id: d.id })}
+                >
+                  Новая договорённость · № {d.id} · {d.name}
+                </Link>
+              ))}
           {!notes.length && (
             <Small color={dim} style={sale.gap}>
               Разговоров пока нет
@@ -402,7 +468,7 @@ export function ClientCard({ navigation, route }) {
           {notes.map((e) => (
             <View key={e.key} style={sale.line}>
               <Small color={dim}>
-                {date(e.date, true)} · {e.name}
+                {date(e.date, true)} · {e.name} · № {e.dealId}
               </Small>
               <T color={white}>{e.note}</T>
             </View>

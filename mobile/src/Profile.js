@@ -34,6 +34,15 @@ export function Profile({ navigation, route }) {
     [tab, select] = useState(0),
     [open, show] = useState(false);
   const list = local ? p.own : p.all;
+  const contracts = db.deals.filter(
+    (d) =>
+      (clientId ? d.clientId === clientId : d.client === client) && !d.returned,
+  );
+  const restored = db.operations?.find(
+    (e) =>
+      e.title === "Клиент восстановлен из архива" &&
+      contracts.some((d) => d.id === e.id),
+  );
   const notes = db.deals
     .filter((d) => (clientId ? d.clientId === clientId : d.client === client))
     .flatMap((d) =>
@@ -157,9 +166,24 @@ export function Profile({ navigation, route }) {
         index={tab}
         set={select}
       />
+      {restored && (
+        <Small color={gold}>
+          {restored.title} · {restored.reason}
+        </Small>
+      )}
       {tab === 1 ? (
         <View style={{ gap: 20, marginTop: 20 }}>
           <Small color={dim}>Только записи нашего магазина</Small>
+          {contracts.map((d) => (
+            <Tap
+              key={d.id}
+              onPress={() => navigation.push("Conversation", { id: d.id })}
+            >
+              <T color={gold}>
+                Новая договорённость · № {d.id} · {d.name}
+              </T>
+            </Tap>
+          ))}
           {!notes.length && <T color={white}>Разговоров пока нет</T>}
           {notes.map((n) => (
             <View key={n.key} style={{ gap: 8 }}>

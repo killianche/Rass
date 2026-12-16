@@ -1,3 +1,4 @@
+import { usePricing } from "./Pricing";
 import { weekday } from "./store.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
@@ -32,7 +33,7 @@ function result(...args) {
     return { error: e.message };
   }
 }
-import { defaultPlan, templates } from "./shops.mjs";
+import { defaultPlan, salePlans } from "./shops.mjs";
 import { PlanChoices } from "./Checkout";
 import { Tools } from "./WorkdayScreens";
 export function Calculator(props) {
@@ -44,14 +45,17 @@ export function Calculator(props) {
 }
 function Estimate({ navigation, route, primary }) {
   const { db } = useStore(),
-    plans = templates(db),
+    plans = salePlans(db),
     [id, choose] = useState(null),
     [price, setPrice] = useState(60000),
+    [prior, compare] = useState(null),
     [deposit, setA] = useState(null),
     [plan, setPlan] = useState(primary.id),
     [custom, setCustom] = useState(null);
   const selected = plans.find((t) => t.id === plan) ?? primary;
+  const pricing = usePricing(db, primary.pricing);
   function choosePlan(id) {
+    pricing.select(plans.find((t) => t.id === id)?.pricing);
     setPlan(id);
     setCustom(null);
     setA(null);
@@ -75,7 +79,14 @@ function Estimate({ navigation, route, primary }) {
     pct = /^\d+([.,]\d{1,2})?$/.test(percent)
       ? Number(String(percent).replace(",", "."))
       : NaN;
-  const q = result(p, a, term, pct);
+  const q = result(
+    p,
+    a,
+    term,
+    pricing.manual ? 0 : pct,
+    pricing.mode,
+    pricing.fixed,
+  );
   function open(m, val = "") {
     show(m);
     if (m === "catalog") filter(0);
@@ -157,6 +168,7 @@ function Estimate({ navigation, route, primary }) {
         selected={custom ? null : plan}
         choose={choosePlan}
       />
+      {pricing.chooser}
       {q.error ? (
         <T color={rust}>{q.error}</T>
       ) : (
@@ -177,7 +189,15 @@ function Estimate({ navigation, route, primary }) {
             ...(q.parts.at(-1) !== q.parts[0]
               ? [["Последний платёж", q.parts.at(-1)]]
               : []),
-            ["Наценка", q.extra],
+            [
+              pricing.manual
+                ? q.extra < 0
+                  ? "Ниже цены товара на"
+                  : "Разница с ценой товара"
+                : "Наценка",
+              Math.abs(q.extra),
+            ],
+            ["После первого взноса", q.total - a],
             ["Итого к оплате", q.total],
           ].map(([label, value]) => (
             <Row adapt key={label}>
@@ -211,6 +231,7 @@ function Estimate({ navigation, route, primary }) {
             label="Стоимость, ₽"
             value={cost}
             set={(v) => {
+              pricing.clear();
               setPrice(v.replace(/\s/g, ""));
               choose(null);
             }}
@@ -243,13 +264,17 @@ function Estimate({ navigation, route, primary }) {
           />
         </View>
         <View style={!compact && { flex: 1 }}>
-          <Input
-            keyboardType="decimal-pad"
-            selectTextOnFocus
-            label="Наценка за срок, %"
-            value={percent}
-            set={(v) => setCustom({ months, pct: v })}
-          />
+          {pricing.manual ? (
+            pricing.field
+          ) : (
+            <Input
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              label="Наценка за срок, %"
+              value={percent}
+              set={(v) => setCustom({ months, pct: v })}
+            />
+          )}
         </View>
       </View>
       {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}
@@ -257,10 +282,21 @@ function Estimate({ navigation, route, primary }) {
         {!q.error && (
           <Link onPress={() => open("schedule")}>График платежей</Link>
         )}
-        <Link onPress={() => open("own", months)}>Свои условия</Link>
+        {!pricing.manual && (
+          <Link onPress={() => open("own", months)}>Свои условия</Link>
+        )}
       </Row>
+      {!!(item && prior && prior !== cost) && (
+        <>
+          <Pair
+            label="Цена изменилась"
+            value={money(prior) + " → " + money(cost)}
+          />
+          <Link onPress={() => compare(null)}>Подтвердить цену каталога</Link>
+        </>
+      )}
       <Button
-        disabled={!!q.error}
+        disabled={!!q.error || !!(item && prior && prior !== cost)}
         style={{ marginVertical: 12 }}
         onPress={() =>
           item
@@ -272,7 +308,8 @@ function Estimate({ navigation, route, primary }) {
                   variant: actualV,
                   deposit: a,
                   months: term,
-                  pct,
+                  pct: pricing.manual ? 0 : pct,
+                  ...pricing.params,
                   plan,
                   custom: custom != null,
                 },
@@ -298,7 +335,11 @@ function Estimate({ navigation, route, primary }) {
         close={close}
         labels={item?.variants.map(([l, v]) => l + " · " + money(v))}
         index={actualV}
-        choose={variant}
+        choose={(n) => {
+          compare(Number(cost));
+          pricing.clear();
+          variant(n);
+        }}
       />
       <Sheet show={modal === "catalog"} close={close} title="Выбрать товар">
         <SearchBox text={input} set={set} placeholder="Название или вариант" />
@@ -310,6 +351,8 @@ function Estimate({ navigation, route, primary }) {
             variant={matchVariant(x)}
             item={x}
             choose={() => {
+              compare(Number(cost));
+              pricing.clear();
               choose(x.id);
               variant(matchVariant(x));
               close();
@@ -354,7 +397,11 @@ function Estimate({ navigation, route, primary }) {
           style={{ marginVertical: 10 }}
         />
 
-        <Small style={{ marginBottom: 8 }}>Наценка на остаток, %</Small>
+        <Small style={{ marginBottom: 8 }}>
+          {pricing.mode === "base"
+            ? "Наценка от полной цены, %"
+            : "Наценка на остаток, %"}
+        </Small>
         <Field
           label="Наценка"
           keyboardType="decimal-pad"

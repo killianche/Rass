@@ -192,6 +192,9 @@ export function OwnerStart({
   const [step, go] = useState(preview?.step || "phone"),
     [phone, setPhone] = useState(preview?.phone ?? ""),
     [code, enter] = useState(""),
+    [zone, changeZone] = useState(
+      () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow",
+    ),
     [name, setName] = useState(preview?.name ?? ""),
     [error, msg] = useState(preview?.error ?? ""),
     [busy, wait] = useState(false);
@@ -235,7 +238,7 @@ export function OwnerStart({
     };
   }, []);
   useEffect(() => {
-    if (step !== "code") return;
+    if (step !== "code" && until <= Date.now()) return;
     const update = () =>
       tick(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
     update();
@@ -280,7 +283,15 @@ export function OwnerStart({
     } catch (e) {
       if (mounted.current) {
         msg(e.message);
-        if (action === "owner-verify") enter("");
+        const seconds = Number(/Повтор через (\d+)/.exec(e.message)?.[1]);
+        if (seconds) {
+          setUntil(Date.now() + seconds * 1000);
+          tick(seconds);
+        }
+        if (action === "owner-verify") {
+          enter("");
+          if (/исчерпаны|истёк/.test(e.message)) challenge.current = null;
+        }
       }
     } finally {
       lock.current = false;
@@ -291,7 +302,7 @@ export function OwnerStart({
     const digits = value.replace(/\D/g, "").slice(0, 4);
     enter(digits);
     msg("");
-    if (digits.length === 4)
+    if (digits.length === 4 && challenge.current)
       return send("owner-verify", {
         code: digits,
         challenge: challenge.current,
@@ -356,13 +367,15 @@ export function OwnerStart({
             <Button
               style={sale.gap}
               onPress={() => send("owner-code")}
-              disabled={busy || provider === null}
+              disabled={busy || provider === null || left > 0}
             >
-              {provider === null
-                ? "Проверяем подключение…"
-                : busy
-                  ? "Отправляем…"
-                  : "Получить код"}
+              {left > 0
+                ? "Повторить через " + left + " с"
+                : provider === null
+                  ? "Проверяем подключение…"
+                  : busy
+                    ? "Отправляем…"
+                    : "Получить код"}
             </Button>
           )}
           {demo ? (
@@ -452,6 +465,12 @@ export function OwnerStart({
             placeholder="Север"
             editable={!busy}
           />
+          <Input
+            label="Часовой пояс"
+            value={zone}
+            set={changeZone}
+            editable={!busy}
+          />
           <Problem message={error} />
           <Button
             style={sale.gap}
@@ -460,6 +479,7 @@ export function OwnerStart({
               send("owner-create", {
                 registration: registration.current,
                 name: name.trim(),
+                timeZone: zone.trim(),
               })
             }
           >

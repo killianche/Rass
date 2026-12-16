@@ -1,4 +1,11 @@
-import { withClients, phoneKey, key } from "./store.mjs";
+import {
+  summary,
+  availablePricing,
+  priceAllowed,
+  withClients,
+  phoneKey,
+  key,
+} from "./store.mjs";
 import { workdayDemo } from "./workday.mjs";
 const demo = {
   name: "Магазин «Север»",
@@ -30,8 +37,28 @@ export function loadStores(raw) {
     throw Error("Не удалось загрузить магазины");
   return saved;
 }
+export function businessDate(zone = "Europe/Moscow", now = Date.now()) {
+  if (typeof zone !== "string" || zone.length > 80 || !zone.trim())
+    throw Error("Укажите часовой пояс магазина.");
+  try {
+    return new Intl.DateTimeFormat("sv-SE", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+  } catch {
+    throw Error("Проверьте часовой пояс, например Europe/Moscow.");
+  }
+}
 export function editShop(db, patch) {
-  const shop = { ...shopInfo(db), ...patch };
+  const shop = { timeZone: "Europe/Moscow", ...shopInfo(db), ...patch };
+  businessDate(shop.timeZone);
+  if (
+    shop.timeZone !== (shopInfo(db).timeZone ?? "Europe/Moscow") &&
+    db.deals.some((d) => !d.returned && summary(d).rest)
+  )
+    throw Error("Нельзя менять часовой пояс при открытых рассрочках.");
   if (
     !shop.name.trim() ||
     !shop.owner.trim() ||
@@ -46,13 +73,17 @@ export function shopIndex(all, login) {
     (s) => phoneKey(shopInfo(s).login) === phoneKey(login),
   );
 }
-export function addShop(all, { name, owner, login }) {
+export function addShop(
+  all,
+  { name, owner, login, timeZone = "Europe/Moscow" },
+) {
   if (shopIndex(all, login) >= 0)
     throw Error("Этот номер уже используется для входа.");
   const db = editShop(
     { clients: [], items: [], deals: [] },
     {
       name: name.trim(),
+      timeZone,
       owner: owner.trim(),
       phone: login,
       login,
@@ -80,8 +111,22 @@ const presets = [
   { id: "year", name: "На год", months: 12, deposit: 30, pct: 25 },
 ];
 export const templates = (db) => db.plans ?? presets;
-export const defaultPlan = (db) =>
-  templates(db).find((t) => t.id === db.primary) ?? templates(db)[0];
+export const salePlans = (db) =>
+  templates(db).filter((t) => priceAllowed(db, t.pricing));
+export const defaultPlan = (db) => {
+  const plans = salePlans(db);
+  return (
+    plans.find((t) => t.id === db.primary) ??
+    plans[0] ?? {
+      id: "once",
+      name: "Разовые условия",
+      pricing: availablePricing(db)[0],
+      months: 6,
+      pct: 0,
+      deposit: 0,
+    }
+  );
+};
 export function savePlan(db, t, primary) {
   const list = templates(db),
     name = t.name.trim();
@@ -102,6 +147,8 @@ export function savePlan(db, t, primary) {
     !(t.deposit >= 0 && t.deposit < 100 && t.pct >= 0 && t.pct <= 100)
   )
     throw Error("Проверьте срок, взнос и наценку.");
+  if (!priceAllowed(db, t.pricing) || (t.pricing === "fixed" && t.pct !== 0))
+    throw Error("Выберите доступный способ расчёта.");
   const plan = { ...t, name, id: t.id ?? key() };
   return {
     ...db,

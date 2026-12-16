@@ -72,7 +72,7 @@ export function ArchiveLink({ navigation, kind, id }) {
 }
 export function ArchiveNotice({ navigation, route, restoreFilters }) {
   const original = useRef();
-  const { db, commit } = useStore();
+  const { db, commit, pending, pendingDeals } = useStore();
   const [error, msg] = useState("");
   const info = route.params?.archiveNotice;
   const clear = () => navigation.setParams?.({ archiveNotice: null });
@@ -252,7 +252,8 @@ function History({ list, navigation, blocked }) {
                   ? "Остаток"
                   : date(d.start, true) +
                     " · " +
-                    (d.returned?.title || "Закрыта")}
+                    (d.returned?.title ||
+                      (d.returned ? "Возврат" : "Погашена"))}
               </Small>
             </View>
             <T b>{money(blocked ? summary(d).rest : d.total)}</T>
@@ -264,7 +265,7 @@ function History({ list, navigation, blocked }) {
 }
 function Change({ navigation, route, restore }) {
   const { kind, id, fromForm } = route.params,
-    { db, commit } = useStore();
+    { db, commit, pending, pendingDeals } = useStore();
   const [error, msg] = useState("");
   const client = kind === "client",
     row = rowsFor(db, kind).find((r) => r.id === id);
@@ -298,6 +299,24 @@ function Change({ navigation, route, restore }) {
       msg(e.message);
     }
   }
+  if (
+    !restore &&
+    list.some((d) => pending?.dealId === d.id || pendingDeals?.includes(d.id))
+  )
+    return (
+      <Page>
+        <Bar back={back} />
+        <Heading>Платёж ожидает проверки</Heading>
+        <Small>До подтверждения итогов архивирование недоступно.</Small>
+        <Button
+          onPress={() =>
+            navigation.push("PaymentCheck", { id: pending.dealId })
+          }
+        >
+          Проверить запись
+        </Button>
+      </Page>
+    );
   if (!restore && open.length)
     return (
       <Page>
@@ -353,7 +372,7 @@ function Change({ navigation, route, restore }) {
           )}
           <Small style={sale.gap}>
             {fromForm
-              ? "Сверьте имя и телефон перед восстановлением. Анкета останется без изменений."
+              ? "Сверьте имя и телефон перед восстановлением. Для общего номера передайте сверку владельцу. Анкета останется без изменений."
               : client
                 ? "После восстановления клиента снова можно выбрать для продажи."
                 : "В каталог вернутся все варианты с указанными ценами."}

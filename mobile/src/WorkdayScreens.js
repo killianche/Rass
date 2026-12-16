@@ -1,3 +1,4 @@
+import { Input } from "./Controls";
 import { weekday } from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
 import React, { useMemo, useState } from "react";
@@ -284,7 +285,7 @@ function Chart({ r, period, navigation }) {
   );
 }
 export function Reports({ navigation }) {
-  const { db } = useStore(),
+  const { db, pending } = useStore(),
     [period, set] = useState(1),
     r = useMemo(() => report(db, period), [db, period]);
   return (
@@ -310,6 +311,18 @@ export function Reports({ navigation }) {
       <T size={38} b>
         {money(r.received)}
       </T>
+      {!!r.refunds && (
+        <>
+          <Pair label="Всего получено" value={money(r.gross)} />
+          <Pair label="Возвраты" value={money(r.refunds)} />
+          <Pair label="Чистое поступление" value={money(r.received)} />
+        </>
+      )}
+      {pending && (
+        <Small>
+          Ожидает проверки · № {pending.dealId} · {money(pending.event.value)}
+        </Small>
+      )}
       <Chart r={r} period={period} navigation={navigation} />
       <Metric
         label="Продажи"
@@ -328,6 +341,10 @@ export function Reports({ navigation }) {
         value={r.sold}
         onPress={() => navigation.push("Ledger", { sales: true, period })}
       />
+      {!!r.adjustment && (
+        <Pair label="Изменения цены" value={money(r.adjustment)} />
+      )}
+      <Link onPress={() => navigation.push("StoreCash")}>Сверить кассу</Link>
       <Small style={S.label}>НА {date(day).toUpperCase()}</Small>
       <Metric
         label="Долг клиентов"
@@ -420,6 +437,18 @@ export function Ledger({ route, navigation }) {
       ) : (
         <Period period={period} set={set} />
       )}
+      {!p.sales &&
+        !p.methods &&
+        (db.reportRevisions || [])
+          .filter((x) =>
+            p.iso ? x.date === p.iso : x.date >= r.start && x.date <= day,
+          )
+          .map((x) => (
+            <Small key={x.key + x.date}>
+              Пересчитано за {date(x.date)} · {money(x.before)} →{" "}
+              {money(x.after)} · {x.actor}
+            </Small>
+          ))}
       {p.sales ? (
         <>
           <Small style={S.label}>Сумма заключённых договоров</Small>
@@ -428,12 +457,26 @@ export function Ledger({ route, navigation }) {
           </T>
           <Pair label="Первоначальные взносы" value={money(r.deposits)} />
           <Pair label="Начисленная наценка" value={money(r.markup)} />
+          {r.adjustments.map((x) => (
+            <Link
+              key={x.key}
+              onPress={() => navigation.push("Operation", { entry: x })}
+            >
+              Изменение цены · № {x.id} · {date(x.date)} · {money(x.value)}
+            </Link>
+          ))}
+          {!!r.adjustment && (
+            <Pair
+              label="С учётом изменений за период"
+              value={money(r.sold + r.adjustment)}
+            />
+          )}
           <Small style={S.label}>ПРОДАЖИ · {r.sales.length}</Small>
           {r.sales.map((d) => (
             <Entry
               key={d.id}
               deal={d}
-              value={money(d.total)}
+              value={money(d.originalTotal ?? d.total)}
               status={date(d.start)}
               onPress={() => navigation.push("Deal", { id: d.id })}
             />
@@ -731,6 +774,14 @@ export function Calendar({ route, navigation }) {
       </Row>
       {received ? (
         <>
+          <Pair
+            label="Получено"
+            value={money(sum(d.income, (x) => Math.max(x.value, 0)))}
+          />
+          <Pair
+            label="Выдано"
+            value={money(sum(d.income, (x) => Math.max(-x.value, 0)))}
+          />
           <Small>За вычетом возвратов за день</Small>
           <Entries navigation={navigation} list={d.income} calendar />
           {!d.income.length && (
@@ -918,7 +969,15 @@ export function TaskDetail({ navigation, route }) {
           <Row adapt>
             <T b>{t.kind}</T>
             <Small>
-              {t.done ? "Выполнено" : dayTitle(t.date) + " · " + t.time}
+              {t.done
+                ? d.returned
+                  ? "Закрыто при завершении"
+                  : d.priceChange && !s.rest
+                    ? "Закрыто при изменении цены"
+                    : t.done && t.left
+                      ? "Напоминание закрыто"
+                      : "Выполнено"
+                : dayTitle(t.date) + " · " + t.time}
             </Small>
           </Row>
           {!!t.amount && (
@@ -928,6 +987,12 @@ export function TaskDetail({ navigation, route }) {
                 <Pair label="Осталось по обещанию" value={money(t.left)} />
               )}
             </>
+          )}
+          {!!t.left && !t.done && (
+            <Small>
+              Завершение напоминания не засчитывает оплату. При отмене платежа
+              сумма обещания пересчитается.
+            </Small>
           )}
           {!!t.note && <T>{t.note}</T>}
         </View>
@@ -1136,6 +1201,81 @@ export function Conversation({ route, navigation }) {
           : "Обещание не меняет долг и график. Новое напоминание заменит текущее по этой рассрочке."}
       </Small>
       <Problem message={error} />
+    </Page>
+  );
+}
+
+export function StoreCash({ navigation }) {
+  const { db, commit, pending } = useStore(),
+    [iso, select] = useState(day),
+    [text, type] = useState(""),
+    [error, msg] = useState("");
+  const rows = report(db).movements.filter((m) => m.date === iso);
+  const expected = sum(
+    rows.filter((m) => m.method === "Наличные"),
+    (m) => m.value,
+  );
+  const unknown = rows.some(
+    (m) => m.method === "Первый взнос" || (m.value < 0 && !m.knownMethod),
+  );
+  const value = /^\d+$/.test(text) ? Number(text) : NaN;
+  const valid = Number.isSafeInteger(value) && iso <= day && !pending;
+  const past = (db.operations || []).filter(
+    (o) => o.title === "Сверка кассы" && o.actual === iso,
+  );
+  function save() {
+    try {
+      submitCommand(
+        commit,
+        "cashCheck",
+        { date: iso, value },
+        () => {
+          type("");
+          msg("");
+        },
+        msg,
+      );
+    } catch (e) {
+      msg(e.message);
+    }
+  }
+  return (
+    <Page>
+      <Bar back="Отчёты" />
+      <Heading>Сверка кассы</Heading>
+      <PickDate label="Дата сверки" value={iso} set={select} max={day} />
+      <Pair label="Наличные по журналу" value={money(expected)} />
+      {unknown && (
+        <Small color={rust}>
+          Есть записи без способа оплаты. Они исключены из сверки. Сверьте их
+          отдельно.
+        </Small>
+      )}
+      <Input
+        label="Наличные по факту"
+        numeric
+        value={text}
+        set={(v) => type(v.replace(/\s/g, ""))}
+      />
+      {valid && <Pair label="Расхождение" value={money(value - expected)} />}
+      <Small>
+        Сверка сохраняет фактическую сумму и расхождение за день. Платежи и
+        долги не изменятся.
+      </Small>
+      <Problem
+        message={pending ? "Сначала проверьте ожидающий взнос." : error}
+      />
+      <Button disabled={!valid} onPress={save}>
+        Сохранить сверку
+      </Button>
+      {past.map((o) => (
+        <View key={o.key} style={sale.block}>
+          <T b>
+            {o.actor} · {date(o.date, true)}
+          </T>
+          <Small>{o.reason}</Small>
+        </View>
+      ))}
     </Page>
   );
 }

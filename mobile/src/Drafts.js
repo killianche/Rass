@@ -12,7 +12,13 @@ import {
   useStore,
 } from "./ui";
 import { sale } from "./SaleUI";
-import { date, money, draftAvailable } from "./store.mjs";
+import {
+  pricingLabels,
+  date,
+  money,
+  quantityLabel,
+  draftAvailable,
+} from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
 
 export function DraftsLink({ navigation }) {
@@ -50,6 +56,8 @@ export function Drafts({ navigation, route }) {
     deposit,
     months,
     pct,
+    pricing,
+    fixed,
     rows,
     manual,
     key,
@@ -63,6 +71,8 @@ export function Drafts({ navigation, route }) {
       deposit,
       months,
       pct,
+      pricing,
+      fixed,
       rows,
       manual,
       draftKey: key,
@@ -86,20 +96,65 @@ export function Drafts({ navigation, route }) {
             {d.buyer}
           </T>
           <Small>
-            {[d.product, d.option, d.qty + " шт.", date(d.savedOn, true)]
+            {[
+              d.product,
+              d.option,
+              quantityLabel(d.qty, d.unit ?? "шт."),
+              date(d.savedOn, true),
+            ]
               .filter(Boolean)
               .join(" · ")}
           </Small>
           <Pair label="Цена" value={money(d.price)} />
+          <Pair label="Способ" value={pricingLabels[d.pricing ?? "balance"]} />
+          <Small>
+            {[d.actor, d.shopName, d.rulesVersion].filter(Boolean).join(" · ")}
+          </Small>
           <Pair label="Первый взнос" value={money(d.deposit)} />
           <Pair label="Платежей" value={String(d.months)} />
           {draftAvailable(db, d) ? (
             <Button onPress={() => resume(d)}>Продолжить</Button>
           ) : (
-            <Small>
-              Клиент или товар недоступен либо условия каталога изменились.
-              Проверьте данные и начните оформление заново.
-            </Small>
+            <>
+              {db.items
+                .filter(
+                  (i) =>
+                    i.id === d.item &&
+                    !i.archivedAt &&
+                    i.variants[d.variant] &&
+                    db.clients.some(
+                      (c) => c.id === d.clientId && !c.archivedAt,
+                    ),
+                )
+                .map((i) => (
+                  <View key={i.id}>
+                    {i.variants[d.variant][1] !== d.catalogPrice && (
+                      <Pair
+                        label="За единицу"
+                        value={
+                          money(d.catalogPrice) +
+                          " → " +
+                          money(i.variants[d.variant][1])
+                        }
+                      />
+                    )}
+                    <Link
+                      onPress={() =>
+                        navigation.push("Item", {
+                          id: d.item,
+                          clientId: d.clientId,
+                        })
+                      }
+                    >
+                      Выбрать условия заново
+                    </Link>
+                  </View>
+                ))}
+              <Small>
+                Клиент или товар недоступен либо изменились цена или способ
+                расчёта. Проверьте данные и начните оформление заново.
+              </Small>
+            </>
           )}
           <Link onPress={() => choose(d)}>Удалить черновик</Link>
         </View>

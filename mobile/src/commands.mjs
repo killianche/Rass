@@ -1,6 +1,8 @@
 import { editStaff } from "./team.mjs";
 import {
   archiveEntry,
+  setPricing,
+  priceAllowed,
   saveDraft,
   dropDraft,
   create,
@@ -11,11 +13,58 @@ import {
 } from "./store.mjs";
 import { editShop, savePlan, templates } from "./shops.mjs";
 import { conversation, finish } from "./workday.mjs";
-import { closeDeal, moveReceipt, revise } from "./lifecycle.mjs";
+import {
+  requestRefund,
+  settle,
+  cashCheck,
+  closeDeal,
+  moveReceipt,
+  revise,
+} from "./lifecycle.mjs";
 
 // Both modes use the same domain operations. The API never accepts a replacement database.
 export function applyCommand(db, { type, data: x }) {
+  if (
+    ["payment", "transfer", "revise", "settle"].includes(type) &&
+    db.deals.some(
+      (d) =>
+        d.refundRequest &&
+        (d.id === x.id || (type === "transfer" && d.id === x.input.target)),
+    )
+  )
+    throw Error("Сначала подтвердите выдачу или отмените запрос.");
   switch (type) {
+    case "refundRequest":
+    case "cancelRefund":
+      return requestRefund(db, x.id, x.input, type === "cancelRefund");
+    case "familyReview": {
+      if (!db.clients.some((c) => c.id === x.id && !c.archivedAt))
+        throw Error("Клиент недоступен.");
+      const list = db.familyReviews || [];
+      if (list.some((r) => r.id === x.id)) return db;
+      return {
+        ...db,
+        familyReviews: [
+          ...list,
+          {
+            id: x.id,
+            actor: db.actingAs || db.member?.name || db.shop?.owner,
+            loggedAt: Date.now(),
+          },
+        ],
+      };
+    }
+    case "resolveFamily":
+      return {
+        ...db,
+        familyReviews: (db.familyReviews || []).filter((r) => r.id !== x.id),
+      };
+    case "settle":
+      return settle(db, x);
+    case "cashCheck":
+      return cashCheck(db, x);
+    case "pricing":
+      return setPricing(db, x.enabled);
     case "archive":
     case "restore":
       return archiveEntry(db, x, type === "restore");
@@ -60,7 +109,9 @@ export function applyCommand(db, { type, data: x }) {
         throw Error("Шаблон не найден.");
       return savePlan(db, x.plan, x.main);
     case "primary":
-      if (!templates(db).some((p) => p.id === x.id))
+      if (
+        !templates(db).some((p) => p.id === x.id && priceAllowed(db, p.pricing))
+      )
         throw Error("Шаблон не найден.");
       return { ...db, primary: x.id };
     default:

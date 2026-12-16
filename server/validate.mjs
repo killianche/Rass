@@ -9,6 +9,7 @@ function fields(obj, names) {
   for (const [k, v] of Object.entries(obj)) {
     check(list.includes(k));
     if (
+      k === "enabled" ||
       k === "photo" ||
       k === "rows" ||
       k === "variants" ||
@@ -24,12 +25,15 @@ function fields(obj, names) {
         "pct",
         "qty",
         "price",
+        "expectedPrice",
+        "fixed",
         "variant",
         "item",
         "clientId",
         "index",
         "target",
         "amount",
+        "retained",
         "value",
       ].includes(k)
     )
@@ -109,7 +113,7 @@ export function execute(db, cmd, media) {
     case "deal":
       fields(
         x,
-        "key item variant qty clientId price deposit months pct rows manual draftKey",
+        "key item variant qty clientId price expectedPrice deposit depositMethod months pct pricing fixed rows manual draftKey",
       );
       check(
         x.key &&
@@ -120,13 +124,26 @@ export function execute(db, cmd, media) {
       );
       x.rows?.forEach((r) => fields(r, "date value"));
       break;
+    case "settle":
+      fields(x, "id value confirmed reason");
+      check(x.confirmed === true);
+      break;
+    case "cashCheck":
+      fields(x, "date value");
+      break;
+    case "pricing":
+      fields(x, "enabled");
+      check(Array.isArray(x.enabled));
+      break;
     case "shop":
-      fields(x, "owner name phone address");
+      fields(x, "owner name phone address timeZone");
       break;
     case "plan":
       fields(x, "main plan");
-      fields(x.plan, "id name months deposit pct");
+      fields(x.plan, "id name months deposit pct pricing");
       break;
+    case "familyReview":
+    case "resolveFamily":
     case "finish":
     case "primary":
       fields(x, "id");
@@ -139,6 +156,8 @@ export function execute(db, cmd, media) {
       break;
     case "conversation":
     case "transfer":
+    case "cancelRefund":
+    case "refundRequest":
     case "close":
     case "revise":
       fields(x, "id input");
@@ -147,7 +166,9 @@ export function execute(db, cmd, media) {
         {
           conversation: "key kind note date time amount",
           transfer: "key target reason confirmed",
-          close: "kind reason confirmed value",
+          cancelRefund: "",
+          refundRequest: "kind reason value method retained",
+          close: "kind reason confirmed value method retained",
           revise: "mode index date reason value confirmed",
         }[cmd.type],
       );

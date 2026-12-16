@@ -62,6 +62,8 @@ function AccessForm({
     password: "",
     owner: "",
     name: "",
+    timeZone:
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow",
     recovery: "",
     address: "",
   });
@@ -140,6 +142,7 @@ function AccessForm({
           {mode === "register" && (
             <>
               {input("name", "Название магазина")}
+              {input("timeZone", "Часовой пояс")}
               {input("owner", "Имя владельца")}
             </>
           )}
@@ -403,6 +406,11 @@ export function Connected({ local, Workspace }) {
         return;
       }
       // Keep the navigation stack and any unrelated draft while a receipt settles.
+      if (next.independent && !refresh) {
+        accept(next);
+        done?.(next.db);
+        return;
+      }
       if (next.pending || (state.pending && next.reconciled)) {
         accept(next);
         return;
@@ -676,6 +684,7 @@ export function Connected({ local, Workspace }) {
           imageSource: api.current.image,
           logout: exit,
           pending: state.pending,
+          pendingDeals: state.pendingDeals,
           verified: state.receipt,
           checkPayment: refreshNow,
           retryPayment: () =>

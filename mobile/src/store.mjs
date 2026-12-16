@@ -36,14 +36,61 @@ const positive = (n, limit = 1e9) =>
 function requireValue(ok, msg) {
   if (!ok) throw Error(msg);
 }
-export function quote(price, deposit, months, pct) {
+export const pricingLabels = {
+  base: "От цены",
+  balance: "От остатка",
+  fixed: "Своя цена",
+};
+export const availablePricing = (db) => db.pricing ?? ["balance"];
+export const priceAllowed = (db, mode = "balance") =>
+  availablePricing(db).includes(mode);
+export function setPricing(db, enabled) {
+  requireValue(
+    Array.isArray(enabled) &&
+      enabled.length >= 1 &&
+      enabled.length <= 3 &&
+      new Set(enabled).size === enabled.length &&
+      enabled.every(
+        (k) => typeof k === "string" && Object.hasOwn(pricingLabels, k),
+      ),
+    "Выберите хотя бы один способ расчёта.",
+  );
+  return {
+    ...db,
+    pricing: Object.keys(pricingLabels).filter((k) => enabled.includes(k)),
+  };
+}
+export function divideTotal(due, months) {
+  requireValue(
+    Number.isSafeInteger(due) && positive(months, 120) && due >= months,
+    "Каждый платёж — минимум 1 ₽.",
+  );
+  const regular = Math.floor(due / months);
+  return Array.from({ length: months }, (_, i) =>
+    i === months - 1 ? due - regular * i : regular,
+  );
+}
+export function quote(price, deposit, months, pct, pricing = "balance", fixed) {
+  requireValue(
+    Object.hasOwn(pricingLabels, pricing) && typeof pricing === "string",
+    "Проверьте способ расчёта.",
+  );
+  requireValue(
+    pricing === "fixed"
+      ? positive(fixed, 2e9) && pct === 0
+      : fixed === undefined,
+    "Укажите итоговую цену в целых рублях, включая первый взнос.",
+  );
+
   requireValue(positive(price), "Проверьте цену товара.");
   requireValue(
-    Number.isInteger(deposit) && deposit >= 0 && deposit < price,
+    Number.isInteger(deposit) &&
+      deposit >= 0 &&
+      deposit < (pricing === "fixed" ? fixed : price),
     "Первый взнос должен быть меньше цены.",
   );
   requireValue(
-    positive(months, 120) && price - deposit >= months,
+    positive(months, 120),
     "Укажите от 1 до 120 платежей. Каждый платёж — минимум 1 ₽.",
   );
   requireValue(
@@ -53,7 +100,11 @@ export function quote(price, deposit, months, pct) {
       Math.round(pct * 100) / 100 === pct,
     "Наценка от 0 до 100%. Допускается до двух знаков после запятой.",
   );
-  const extra = Math.round(((price - deposit) * Math.round(pct * 100)) / 10000);
+  const base = pricing === "base" ? price : price - deposit;
+  const extra =
+    pricing === "fixed"
+      ? fixed - price
+      : Math.floor((base * Math.round(pct * 100) + 5000) / 10000);
   const total = price + extra,
     due = total - deposit;
   return {
@@ -63,10 +114,8 @@ export function quote(price, deposit, months, pct) {
     pct,
     extra,
     total,
-    parts: Array.from(
-      { length: months },
-      (_, i) => Math.floor(due / months) + (i < due % months ? 1 : 0),
-    ),
+    pricing,
+    parts: divideTotal(due, months),
   };
 }
 // Migrate the demo in place on its next save. Old deals were grouped by name.
@@ -220,7 +269,9 @@ export function checkRows(terms, rows) {
   for (const row of rows) {
     requireValue(
       validDate(row.date) && row.date > prev,
-      "Даты платежей должны идти по порядку после оформления.",
+      row.date === prev && prev !== day
+        ? "Дата повторяется. Выберите другой день."
+        : "Даты платежей должны идти по порядку после оформления.",
     );
     requireValue(
       positive(row.value, 2e9),
@@ -233,17 +284,21 @@ export function checkRows(terms, rows) {
     total === terms.total,
     "Сумма платежей должна составлять " +
       money(terms.total - terms.deposit) +
+      ". Расхождение " +
+      money(Math.abs(total - terms.total)) +
       ".",
   );
 }
-export function allocation(d, value) {
+export function allocation(d, value, includeUnpaid = false) {
   let left = value;
   return summary(d)
     .rows.filter((r) => r.rest)
     .flatMap((r) => {
       const applied = Math.min(left, r.rest);
       left -= applied;
-      return applied ? [{ ...r, applied, rest: r.rest - applied }] : [];
+      return applied || includeUnpaid
+        ? [{ ...r, applied, rest: r.rest - applied }]
+        : [];
     });
 }
 export function returnSale(db, id, reason) {
@@ -302,6 +357,11 @@ export function similarPayment(d, { date, value, method }) {
           e.date === date &&
           (e.method || "Наличные") === (method || "Наличные"),
       );
+}
+export function correctionDeadline(receipt) {
+  let first = receipt;
+  while (first?.previous) first = first.previous;
+  return Number.isSafeInteger(first?.loggedAt) ? first.loggedAt + 86400000 : 0;
 }
 export function record(db, id, event) {
   const d = db.deals.find((x) => x.id === id);
@@ -362,8 +422,38 @@ export function record(db, id, event) {
   const events = old
     ? d.events.map((e) => (e === old ? { ...entry, previous: old } : e))
     : [entry, ...d.events];
+  const revisions = old
+    ? [...new Set([old.date, event.date])].map((date) => {
+        const before = db.deals.reduce(
+          (v, row) =>
+            row.returned?.kind === "void"
+              ? v
+              : v +
+                (row.start === date ? row.deposit : 0) +
+                row.events.reduce(
+                  (m, e) => m + (e.date === date && e.value ? e.value : 0),
+                  0,
+                ),
+          0,
+        );
+        return {
+          date,
+          before,
+          after:
+            before -
+            (old.date === date ? old.value : 0) +
+            (event.date === date ? event.value : 0),
+          actor: entry.actor,
+          loggedAt: entry.loggedAt,
+          key: entry.key,
+        };
+      })
+    : [];
   return {
     ...db,
+    ...(old
+      ? { reportRevisions: [...revisions, ...(db.reportRevisions || [])] }
+      : {}),
     ...(restore
       ? {
           clients: archiveEntry(db, { kind: "client", id: d.clientId }, true)
@@ -446,8 +536,25 @@ export function saveItem(db, item) {
       : [updated, ...db.items],
   };
 }
+export const measured = (unit) => ["м²", "м", "час"].includes(unit);
+export function validQuantity(qty, unit) {
+  if (!Number.isFinite(qty) || qty <= 0 || qty > 99999) return false;
+  if (unit === "услуга") return qty === 1;
+  return measured(unit)
+    ? Math.round(qty * 100) / 100 === qty
+    : Number.isInteger(qty);
+}
+export function quantityInput(text) {
+  return /^\d+([.,]\d{1,2})?$/.test(text)
+    ? Number(String(text).replace(",", "."))
+    : NaN;
+}
+export function quantityPrice(rate, qty) {
+  const scaled = rate * Math.round(qty * 100);
+  return Number.isSafeInteger(scaled) ? Math.floor((scaled + 50) / 100) : NaN;
+}
 export function quantityLabel(qty, unit) {
-  if (unit !== "услуга") return qty + " " + unit;
+  if (unit !== "услуга") return String(qty).replace(".", ",") + " " + unit;
   const last = qty % 10,
     teen = qty % 100 >= 11 && qty % 100 <= 14;
   if (!teen && last === 1) return qty + " услуга";
@@ -482,16 +589,29 @@ export function saveDraft(db, a) {
       item &&
       !item.archivedAt &&
       variant &&
-      positive(a.qty, 100000),
+      validQuantity(a.qty, item.unit) &&
+      positive(quantityPrice(variant[1], a.qty)),
     "Выберите доступного клиента и товар.",
   );
-  checkRows(quote(a.price, a.deposit, a.months, a.pct), a.rows);
+  requireValue(priceAllowed(db, a.pricing), "Способ расчёта отключён.");
+  checkRows(
+    quote(a.price, a.deposit, a.months, a.pct, a.pricing, a.fixed),
+    a.rows,
+  );
+  requireValue(
+    a.expectedPrice === undefined || variant[1] === a.expectedPrice,
+    "Цена изменилась. Проверьте условия заново.",
+  );
   const saved = {
     ...a,
+    actor: db.actingAs || db.shop?.owner || "Владелец",
+    shopName: db.shop?.name,
+    rulesVersion: "rub-04",
     buyer: buyer.name,
     product: item.name,
     option: variant[0],
     catalogPrice: variant[1],
+    unit: item.unit,
     savedOn: day,
   };
   return { ...db, drafts: [saved, ...drafts.filter((d) => d.key !== a.key)] };
@@ -507,10 +627,14 @@ export function draftAvailable(db, draft) {
   const item = db.items.find((x) => x.id === draft.item),
     variant = item?.variants[draft.variant];
   return !!(
+    (!draft.rulesVersion || draft.rulesVersion === "rub-04") &&
+    priceAllowed(db, draft.pricing) &&
     db.clients.some((c) => c.id === draft.clientId && !c.archivedAt) &&
     item &&
     !item.archivedAt &&
     variant &&
+    validQuantity(draft.qty, item.unit) &&
+    (!draft.unit || item.unit === draft.unit) &&
     item.name === draft.product &&
     variant[0] === draft.option &&
     variant[1] === draft.catalogPrice
@@ -546,15 +670,31 @@ export function create(db, a) {
     "Клиент или позиция в архиве. Сначала восстановите запись.",
   );
   requireValue(
-    variant && positive(a.qty, 100000),
+    variant &&
+      validQuantity(a.qty, item.unit) &&
+      positive(quantityPrice(variant[1], a.qty)),
     "Выберите позицию, вариант и количество.",
+  );
+  requireValue(
+    priceAllowed(db, a.pricing),
+    "Способ расчёта отключён. Выберите доступные условия.",
+  );
+  requireValue(
+    a.expectedPrice === undefined || a.expectedPrice === variant[1],
+    "Цена изменилась. Проверьте условия заново.",
   );
   // A negotiated price is the total for the selected quantity, local to this deal.
   const terms = quote(
-    a.price ?? variant[1] * a.qty,
+    a.price ?? quantityPrice(variant[1], a.qty),
     a.deposit,
     a.months,
     a.pct,
+    a.pricing,
+    a.fixed,
+  );
+  requireValue(
+    a.depositMethod === undefined || methods.includes(a.depositMethod),
+    "Укажите способ первого взноса.",
   );
   if (a.rows) checkRows(terms, a.rows);
   const d = {
@@ -567,9 +707,10 @@ export function create(db, a) {
     clientId: buyer.id,
     key: a.key,
     signature: JSON.stringify(a),
-    rulesVersion: "rub-1",
+    rulesVersion: "rub-04",
     currency: "RUB",
     unit: item.unit,
+    depositMethod: a.depositMethod,
     quantity: a.qty,
     unitPrice: variant[1],
     variantName: variant[0],
