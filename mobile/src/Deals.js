@@ -284,7 +284,7 @@ function PaymentSteps({ deal, rows, open }) {
     <Tap
       onPress={open}
       label={"Все даты. " + shown.map(describe).join(". ")}
-      style={{ paddingVertical: 10, gap: 12 }}
+      style={{ paddingVertical: 8, gap: 8 }}
     >
       <Row adapt>
         <T b size={13} color={sub}>
@@ -389,9 +389,10 @@ function DealOverview({ deal, s, open }) {
           borderWidth: 1,
           borderColor: border,
           borderRadius: 12,
-          padding: 16,
-          gap: 8,
-          marginVertical: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          gap: 6,
+          marginVertical: 8,
         }}
       >
         <Row adapt>
@@ -412,7 +413,7 @@ function DealOverview({ deal, s, open }) {
             height: 7,
             borderRadius: 4,
             backgroundColor: soft,
-            marginVertical: 4,
+            marginVertical: 2,
             overflow: "hidden",
           }}
         >
@@ -434,10 +435,10 @@ function DealOverview({ deal, s, open }) {
         <Tap
           onPress={open}
           style={{
-            padding: 14,
+            padding: 12,
             backgroundColor: "#f4f4f4",
             borderRadius: 12,
-            marginBottom: 10,
+            marginBottom: 4,
           }}
         >
           <Row adapt>
@@ -464,7 +465,7 @@ function DealOverview({ deal, s, open }) {
       )}
       <PaymentSteps deal={deal} rows={s.rows} open={open} />
       {upcoming && (
-        <Tap onPress={open} style={{ ...styles.line, paddingVertical: 9 }}>
+        <Tap onPress={open} style={{ ...styles.line, paddingVertical: 8 }}>
           <Row adapt>
             <Row style={{ flexShrink: 1 }}>
               <CalendarDays size={20} color={sub} />
@@ -530,7 +531,7 @@ export function Deal({ route, navigation }) {
         </T>
       )}
       <Tap label="Данные договора" onPress={() => show("details")}>
-        <Row style={{ justifyContent: "flex-start", marginBottom: 12 }}>
+        <Row style={{ justifyContent: "flex-start", marginBottom: 8 }}>
           {tab === 0 && <Thumb item={d} size={70} />}
           <View style={flex}>
             <Heading
@@ -554,7 +555,7 @@ export function Deal({ route, navigation }) {
             navigation.push("ClientCard", { id: d.clientId, fromDeal: true })
           }
         >
-          <Row adapt style={{ marginBottom: 10 }}>
+          <Row adapt style={{ marginBottom: 4 }}>
             <Avatar client={{ id: d.clientId || 1, name: d.client }} />
             <T b style={flex}>
               {d.client}
@@ -594,7 +595,7 @@ export function Deal({ route, navigation }) {
             <PendingRow navigation={navigation} />
           ) : s.rest > 0 ? (
             <Button
-              style={sale.gap}
+              style={{ marginVertical: 12, minHeight: 57, borderRadius: 8 }}
               onPress={() => navigation.push("Payment", { id: d.id })}
             >
               Записать платёж
@@ -604,7 +605,7 @@ export function Deal({ route, navigation }) {
               Рассрочка закрыта и доступна в архиве.
             </Small>
           )}
-          <Row adapt style={{ marginBottom: 12 }}>
+          <Row adapt style={{ marginBottom: 48 }}>
             {!d.returned && (
               <Link
                 style={{
