@@ -131,6 +131,18 @@ export const styles = StyleSheet.create({
   },
 });
 export const flex = { flex: 1 };
+export function counted(n, one, few, many) {
+  const last = n % 10;
+  const word =
+    n % 100 >= 11 && n % 100 <= 14
+      ? many
+      : last === 1
+        ? one
+        : last >= 2 && last <= 4
+          ? few
+          : many;
+  return n + " " + word;
+}
 export function T({
   children,
   size = 17,

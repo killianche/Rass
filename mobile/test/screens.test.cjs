@@ -2768,3 +2768,125 @@ test("04 • текст шаблона и пример меняются вмес
   assert.match(txt(tree.root), /включает первый взнос/);
   assert(!txt(tree.root).includes("на остаток после первого взноса"));
 });
+
+for (const os of ["ios", "android"]) {
+  test(os + " • UX 02 • долг, график, частичная оплата и закрытие", () => {
+    mocks["react-native"].Platform.OS = os;
+    db = o.workdayDemo();
+    const d = db.deals[0],
+      open = () => screen("Deal", { id: d.id });
+    open();
+    assert.match(txt(tree.root), /Оплачено 67%/);
+    assert.match(txt(tree.root), /Просрочено 6 днейВзнос за 10 декабря/);
+    assert(txt(tree.root).includes("Внесено " + o.money(30000)));
+    assert(
+      txt(tree.root).includes("10 января 2027Следующий взнос" + o.money(5000)),
+    );
+    tap("Все даты");
+    assert.match(txt(tree.root), /Первый взнос/);
+    tap("Обзор");
+    tap("Просрочено 6 дней");
+    assert.match(txt(tree.root), /Первый взнос/);
+    d.events.unshift({ value: 6500, date: o.day });
+    open();
+    assert.doesNotMatch(txt(tree.root), /Просрочено/);
+    assert(txt(tree.root).includes("Следующий взнос" + o.money(3500)));
+    d.events.unshift({ value: 8499, date: o.day });
+    open();
+    assert.match(txt(tree.root), /Оплачено 99%/);
+    d.events.unshift({ value: 1, date: o.day });
+    open();
+    assert.match(txt(tree.root), /Оплачено 100%/);
+    assert.doesNotMatch(txt(tree.root), /Записать платёж|Следующий взнос/);
+    tap("Журнал");
+    assert.deepEqual(action, ["Journal", { id: d.id }]);
+    d.returned = { paid: 45000 };
+    open();
+    assert.doesNotMatch(txt(tree.root), /Оплачено|Все даты/);
+  });
+  test(
+    os + " • UX 02 • длинный график, несколько просрочек и сроки одного месяца",
+    () => {
+      mocks["react-native"].Platform.OS = os;
+      db = o.workdayDemo();
+      const d = db.deals[0];
+      d.deposit = 0;
+      d.total = 12000;
+      d.parts = Array(12).fill(1000);
+      d.dates = d.parts.map((_, i) => o.shift(o.day, i - 12));
+      d.events = [{ value: 9000, date: o.day }];
+      screen("Deal", { id: d.id });
+      assert.match(txt(tree.root), /Просрочено 3 дня3 взноса · с 13 декабря/);
+      assert.doesNotMatch(txt(tree.root), /Следующий взнос/);
+      assert.match(
+        txt(tree.root),
+        /09\.1210\.1211\.1212\.1213\.1214\.1215\.12/,
+      );
+      tap("13.12");
+      assert.match(txt(tree.root), /4 декабря 2026/);
+    },
+  );
+  test(os + " • UX 02 • период отчёта, детализация и текущие долги", () => {
+    mocks["react-native"].Platform.OS = os;
+    db = o.workdayDemo();
+    screen("Reports");
+    assert.match(txt(tree.root), /2 продажи за неделю/);
+    assert.match(txt(tree.root), /14 открытых рассрочек/);
+    assert.match(txt(tree.root), /4 рассрочки/);
+    assert(txt(tree.root).includes("Осталось получить" + o.money(12000)));
+    tap("За месяц");
+    assert(txt(tree.root).includes(o.money(o.report(db, 2).received)));
+    assert(txt(tree.root).includes(o.money(353700)));
+    tap("11 декабря 2026 · " + o.money(27000));
+    assert.equal(action[0], "Ledger");
+    assert.equal(action[1].period, 2);
+    assert.equal(action[1].iso, "2026-12-11");
+    tap("Продажи");
+    assert.deepEqual(action, ["Ledger", { sales: true, period: 2 }]);
+    db.deals = [];
+    screen("Reports");
+    assert.match(txt(tree.root), /Нет платежей/);
+    tap("Сегодня по графику");
+    assert.equal(action[0], "Calendar");
+  });
+}
+test("UX 02 • переходы на четырёх ширинах и при крупном шрифте", (t) => {
+  const native = mocks["react-native"],
+    dims = native.useWindowDimensions,
+    os = native.Platform.OS;
+  t.after(() => {
+    native.Platform.OS = os;
+    native.useWindowDimensions = dims;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  for (const platform of ["ios", "android"])
+    for (const [width, fontScale] of [
+      [320, 1],
+      [375, 1],
+      [402, 1],
+      [430, 1],
+      [320, 1.55],
+    ]) {
+      native.Platform.OS = platform;
+      native.useWindowDimensions = () => ({ width, height: 832, fontScale });
+      screen("Deal", { id: 124 });
+      tap("Следующий взнос");
+      assert.match(txt(tree.root), /Первый взнос/);
+      tap("Обзор");
+      tap("Записать платёж");
+      assert.deepEqual(action, ["Payment", { id: 124 }]);
+      tap("Действия");
+      assert.deepEqual(action, ["Actions", { id: 124 }]);
+      screen("Reports");
+      tap("Задачи");
+      assert.equal(action[0], "Tasks");
+      tap("Сегодня");
+      tap("Все записи");
+      assert.deepEqual(action, ["Ledger", { period: 0 }]);
+      tap("За месяц");
+      tap("Сегодня по графику");
+      assert.deepEqual(action, ["Calendar", { back: "Отчёты" }]);
+    }
+});

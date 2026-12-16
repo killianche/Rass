@@ -22,6 +22,8 @@ import {
 } from "lucide-react-native";
 import {
   T,
+  Tabs,
+  counted,
   Small,
   Row,
   Pair,
@@ -138,12 +140,12 @@ export function Tools({ navigation, calendar = true, list = true }) {
   );
 }
 function Period({ period, set }) {
-  const periods = ["Сегодня", "7 дней", "С " + date(day.slice(0, 8) + "01")];
   return (
-    <Choices
-      labels={periods}
-      value={periods[period]}
-      set={(v) => set(periods.indexOf(v))}
+    <Tabs
+      labels={["Сегодня", "7 дней", "За месяц"]}
+      index={period}
+      set={set}
+      style={{ justifyContent: "space-between" }}
     />
   );
 }
@@ -175,31 +177,65 @@ function Entry({ deal, detail, value, status, warn, onPress, done, note }) {
     </Tap>
   );
 }
-function Metric({ label, detail, value, Icon, warn, onPress }) {
+function Metric({ label, detail, value, Icon, warn, highlight, onPress }) {
   const c = warn ? rust : ink;
   return (
-    <Tap style={S.line} onPress={onPress}>
+    <Tap
+      style={
+        highlight
+          ? {
+              backgroundColor: "#f2f2f2",
+              borderRadius: 12,
+              padding: 14,
+              marginTop: 16,
+            }
+          : [styles.line, { paddingVertical: 10 }]
+      }
+      onPress={onPress}
+    >
       <Row adapt>
         <Row style={S.short}>
-          <View style={S.icon}>
-            <Icon color={c} size={21} />
+          <View
+            style={[
+              styles.center,
+              {
+                width: highlight ? 24 : 40,
+                height: 40,
+                borderRadius: 10,
+                backgroundColor: highlight ? "transparent" : "#f2f2f2",
+              },
+            ]}
+          >
+            <Icon color={c} size={20} />
           </View>
           <View style={S.short}>
-            <T b color={c}>
+            <T b size={16} color={highlight ? c : ink}>
               {label}
             </T>
-            <Small>{detail}</Small>
+            <T size={13} color={highlight ? c : sub}>
+              {detail}
+            </T>
           </View>
         </Row>
-        <Row>
-          <T b color={c}>
+        <Row style={{ gap: 4 }}>
+          <T b size={16} color={c}>
             {money(value)}
           </T>
-          <ChevronRight color={sub} size={16} />
+          <ChevronRight color={highlight ? c : sub} size={16} />
         </Row>
       </Row>
     </Tap>
   );
+}
+function chartAmount(value) {
+  const n = Math.abs(value);
+  if (n >= 1000000)
+    return (
+      (value / 1000000).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) +
+      " млн"
+    );
+  if (n >= 100000) return Math.round(value / 1000) + " тыс.";
+  return value.toLocaleString("ru-RU");
 }
 function Chart({ r, period, navigation }) {
   const daily = period === 0,
@@ -232,15 +268,18 @@ function Chart({ r, period, navigation }) {
       });
   const high = Math.max(1, ...bars.map((x) => Math.abs(x.amount)));
   const { width, fontScale } = useWindowDimensions();
+  const available = Math.min(width, 640) - (width < 370 ? 32 : 44);
   const cell = Math.max(
-    (width - (width < 370 ? 32 : 44)) / bars.length,
-    (daily ? 82 : 50) * fontScale,
+    available / bars.length,
+    48,
+    (daily ? 82 : period === 2 ? 32 : 48) * fontScale,
   );
   return (
     <>
       <ScrollView
         horizontal
-        showsHorizontalScrollIndicator={false}
+        key={period}
+        showsHorizontalScrollIndicator={cell * bars.length > available}
         scrollsToTop={false}
         contentContainerStyle={{ paddingVertical: 12 }}
       >
@@ -258,15 +297,23 @@ function Chart({ r, period, navigation }) {
               navigation.push("Ledger", { period, iso, methods, group: label })
             }
           >
-            <T b size={13}>
-              {amount ? amount.toLocaleString("ru-RU") : "—"}
-            </T>
+            {!!amount && (period !== 2 || amount < 0) && (
+              <T center b size={12} color={amount < 0 ? rust : ink}>
+                {chartAmount(amount)}
+              </T>
+            )}
             <View
               style={{
-                height: Math.max(2, (92 * Math.abs(amount)) / high),
+                height: amount
+                  ? Math.max(4, (75 * Math.abs(amount)) / high)
+                  : 2,
                 width: "62%",
-                backgroundColor: iso === day || amount < 0 ? rust : ink,
-                borderRadius: 7,
+                maxWidth: 48,
+                backgroundColor: iso === day || amount < 0 ? rust : sub,
+                borderTopLeftRadius: 6,
+                borderTopRightRadius: 6,
+                borderBottomLeftRadius: 2,
+                borderBottomRightRadius: 2,
               }}
             />
             <T size={14} color={iso === day ? rust : sub}>
@@ -302,13 +349,13 @@ export function Reports({ navigation }) {
         <Tools navigation={navigation} />
       </Row>
       <Period period={period} set={set} />
-      <Row style={{ marginTop: 14 }}>
+      <Row adapt style={{ marginTop: 8 }}>
         <Small>Поступления</Small>
         <Link onPress={() => navigation.push("Ledger", { period })}>
           Все записи
         </Link>
       </Row>
-      <T size={38} b>
+      <T size={38} b style={{ letterSpacing: -1.5 }}>
         {money(r.received)}
       </T>
       {!!r.refunds && (
@@ -327,15 +374,8 @@ export function Reports({ navigation }) {
       <Metric
         label="Продажи"
         detail={
-          period
-            ? (r.start.slice(0, 7) === day.slice(0, 7)
-                ? Number(r.start.slice(-2)) + "–"
-                : date(r.start) + " – ") +
-              date(day) +
-              " · " +
-              r.sales.length +
-              " дог."
-            : date(day)
+          counted(r.sales.length, "продажа", "продажи", "продаж") +
+          [" сегодня", " за неделю", " за месяц"][period]
         }
         Icon={Box}
         value={r.sold}
@@ -344,59 +384,47 @@ export function Reports({ navigation }) {
       {!!r.adjustment && (
         <Pair label="Изменения цены" value={money(r.adjustment)} />
       )}
-      <Link onPress={() => navigation.push("StoreCash")}>Сверить кассу</Link>
-      <Small style={S.label}>НА {date(day).toUpperCase()}</Small>
       <Metric
         label="Долг клиентов"
-        detail="По открытым договорам"
+        detail={counted(
+          r.balances.length,
+          "открытая рассрочка",
+          "открытые рассрочки",
+          "открытых рассрочек",
+        )}
         Icon={Wallet}
         value={r.debt}
         onPress={() => navigation.push("Balances")}
       />
       <Metric
         label="Из них просрочено"
-        warn
-        detail={"Договоров с просрочкой · " + r.overdue.length}
+        warn={r.late > 0}
+        detail={counted(
+          r.overdue.length,
+          "рассрочка",
+          "рассрочки",
+          "рассрочек",
+        )}
         Icon={Clock}
         value={r.late}
         onPress={() => navigation.push("Balances", { late: true })}
       />
-      <Tap
+      <Metric
         label="Сегодня по графику"
-        style={[sale.block, { backgroundColor: ink }]}
+        highlight
+        warn={r.today.left > 0}
+        detail={
+          r.today.left
+            ? "Осталось получить"
+            : r.today.plan
+              ? "Всё получено"
+              : "Нет платежей"
+        }
+        Icon={CalendarDays}
+        value={r.today.left}
         onPress={() => navigation.push("Calendar", { back: "Отчёты" })}
-      >
-        <Row>
-          <T b color={white}>
-            Сегодня по графику
-          </T>
-          <ChevronRight size={18} color={white} />
-        </Row>
-        <View
-          style={{
-            height: 6,
-            backgroundColor: "#ffffff33",
-            borderRadius: 4,
-            marginVertical: 8,
-          }}
-        >
-          <View
-            style={{
-              height: 6,
-              borderRadius: 4,
-              backgroundColor: white,
-              width:
-                (r.today.plan ? (100 * r.today.paid) / r.today.plan : 0) + "%",
-            }}
-          />
-        </View>
-        <Row adapt>
-          <Small color={white}>Из {money(r.today.plan)} осталось</Small>
-          <T b color={white}>
-            {money(r.today.left)}
-          </T>
-        </Row>
-      </Tap>
+      />
+      <Link onPress={() => navigation.push("StoreCash")}>Сверить кассу</Link>
     </Page>
   );
 }
