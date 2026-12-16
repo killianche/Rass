@@ -127,6 +127,7 @@ export function makeServer({ path, today = moscow, sendCode }) {
  CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,shop INTEGER NOT NULL REFERENCES shops(id), expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS staff_logins(shop INTEGER NOT NULL REFERENCES shops(id),member INTEGER NOT NULL,login TEXT COLLATE NOCASE UNIQUE NOT NULL,salt TEXT NOT NULL,verifier BLOB NOT NULL,PRIMARY KEY(shop,member));
  CREATE TABLE IF NOT EXISTS staff_sessions(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,member INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS live_staff(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,blocked INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS requests(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(shop,id));
  CREATE TABLE IF NOT EXISTS images(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(shop,id));`);
   const get = (q, ...args) => sql.prepare(q).get(...args);
@@ -157,11 +158,12 @@ export function makeServer({ path, today = moscow, sendCode }) {
   }
   function session(hash) {
     const row = get(
-      "SELECT shop FROM sessions WHERE hash=? AND expires>?",
+      "SELECT shop,blocked FROM sessions LEFT JOIN live_staff USING(hash) WHERE hash=? AND expires>?",
       hash,
       Date.now(),
     );
     requireThat(row, 401, expired);
+    requireThat(!row.blocked, 401, "Доступ закрыт.");
     return row.shop;
   }
   const memberFor = (hash) =>
@@ -175,10 +177,18 @@ export function makeServer({ path, today = moscow, sendCode }) {
   function updateAccess(shop, next, data, credentials) {
     const member = data.id ?? next.staff.at(-1).id;
     const { login } = next.staff.find((m) => m.id === member);
+    // Older clients cannot replace their UI on a live permissions change.
+    if (data.closed)
+      run(
+        "UPDATE live_staff SET blocked=1 WHERE hash IN (SELECT hash FROM sessions JOIN staff_sessions USING(hash) WHERE shop=? AND member=?)",
+        shop,
+        member,
+      );
     run(
-      "DELETE FROM sessions WHERE shop=? AND hash IN (SELECT hash FROM staff_sessions WHERE member=?)",
+      "DELETE FROM sessions WHERE shop=? AND hash IN (SELECT hash FROM staff_sessions WHERE member=?) AND (? OR hash NOT IN (SELECT hash FROM live_staff))",
       shop,
       member,
+      credentials ? 1 : 0,
     );
     if (!credentials) return;
     const existing = get(
@@ -311,7 +321,10 @@ export function makeServer({ path, today = moscow, sendCode }) {
           );
           return { member, shop: { name: state.db.shop.name } };
         }
-        return issue(row.shop, undefined, member);
+        const result = issue(row.shop, undefined, member);
+        if (data.liveRights === true)
+          run("INSERT INTO live_staff(hash) VALUES(?)", digest(result.token));
+        return result;
       });
     }
     requireThat(typeof data.phone === "string" && validPhone(data.phone));
@@ -503,6 +516,12 @@ export function makeServer({ path, today = moscow, sendCode }) {
         );
       }
       delete next.actingAs;
+      if (
+        member &&
+        c.type === "deal" &&
+        next.deals.length > state.db.deals.length
+      )
+        next.deals[0].actorId = member.id;
       if (c.type === "staff") updateAccess(shop, next, c.data, credentials);
       run(
         "UPDATE shops SET state=?,version=version+1 WHERE id=?",
@@ -565,7 +584,13 @@ export function makeServer({ path, today = moscow, sendCode }) {
             ),
           );
         const shop = session(hash);
-        if (!post && route === "session") return send({ ok: true });
+        if (!post && route === "session") {
+          const id = memberFor(hash);
+          return send({
+            ok: true,
+            rights: id ? resolve(snapshot(shop), id).rights : undefined,
+          });
+        }
         const memberId = memberFor(hash);
         function visible() {
           const state = snapshot(shop);
@@ -603,14 +628,16 @@ export function makeServer({ path, today = moscow, sendCode }) {
           return send({ ...visible(), applied });
         }
         if (!post && /^images\/[a-f0-9]{64}$/.test(route)) {
-          if (memberId)
+          if (memberId) {
+            const view = visible().db;
             requireThat(
-              visible().db.items.some(
+              [...view.items, ...(view.sales ?? [])].some(
                 (i) => i.photo === "media:" + route.slice(7),
               ),
               403,
               "Нет доступа.",
             );
+          }
           const image = get(
             "SELECT mime,bytes FROM images WHERE shop=? AND id=?",
             shop,

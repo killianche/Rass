@@ -496,3 +496,64 @@ test("Владелец • без отправителя код не выдае�
     await call("owner-verify", { phone, challenge, code: "xxxx" }, null, 401);
   await call("owner-verify", { phone, challenge, code }, null, 401);
 });
+
+test("Рабочее место • личные продажи по идентификатору, изменение прав без потери активного сеанса", async (t) => {
+  const { call } = await setup(t);
+  const owner = await call("register", user);
+  let v = 0;
+  const change = (type, data, token = owner.token) =>
+    call("commands", cmd(v++, type, data), token);
+  await change("client", { ...client, note: "Конфиденциально" });
+  await change("item", item);
+  await change("deal", deal);
+  const a = {
+    name: user.owner,
+    login: "staff.new",
+    password: randomUUID(),
+    rights: ["sales", "payments", "catalog", "reports"],
+  };
+  await change("staff", a);
+  const w = await call("employee", { ...a, liveRights: true });
+  assert.deepEqual(w.db.sales, []);
+  assert.equal(w.db.queue.length, 1);
+  assert(!JSON.stringify(w.db).includes("Конфиденциально"));
+  const own = await change("deal", { ...deal, key: randomUUID() }, w.token);
+  assert.equal(own.db.sales.length, 1);
+  assert.equal(own.db.reports.open, 2);
+  assert.equal(own.db.reports.today, 12000);
+  await change("staff", { id: 1, rights: ["payments"] });
+  const after = await call("state", null, w.token);
+  assert(!after.db.sales && !after.db.reports);
+  assert.equal(after.db.queue.length, 2);
+  const payment = {
+    id: 125,
+    event: {
+      key: randomUUID(),
+      date: "2026-12-16",
+      value: 2000,
+      memo: "Личная заметка",
+    },
+  };
+  const result = await change("payment", payment, w.token);
+  assert(!JSON.stringify(result).includes("Личная заметка"));
+  await change("staff", { id: 1, rights: ["clients"] });
+  await call(
+    "commands",
+    cmd(v, "payment", {
+      ...payment,
+      event: { ...payment.event, key: randomUUID() },
+    }),
+    w.token,
+    403,
+  );
+  const latest = await call("state", null, w.token);
+  assert(!latest.db.queue);
+  assert.equal(latest.db.clients.length, 1);
+  assert.equal(
+    (await call("state", null, owner.token)).db.deals[1].events.length,
+    1,
+  );
+  await change("staff", { id: 1, closed: true });
+  const closed = await call("state", null, w.token, 401);
+  assert.match(closed.error, /Доступ закрыт/);
+});

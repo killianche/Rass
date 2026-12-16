@@ -24,6 +24,7 @@ import {
   sub,
   rust,
   soft,
+  border,
   good,
 } from "./ui";
 import { sale, Problem, Avatar, Choices, PickDate } from "./SaleUI";
@@ -39,7 +40,10 @@ import {
 
 function Buyer({ d, detail }) {
   const { db } = useStore(),
-    c = db.clients.find((x) => x.id === d.clientId);
+    c = db.clients.find((x) => x.id === d.clientId) ?? {
+      id: d.clientId || 1,
+      name: d.client,
+    };
   return (
     <Row style={sale.gap}>
       <Avatar client={c} />
@@ -53,12 +57,16 @@ function Buyer({ d, detail }) {
 function description(d) {
   return [d.name, d.spec, date(d.start, true)].filter(Boolean).join(" · ");
 }
-export function Payment({ route, navigation }) {
+export function Payment({ route, navigation, staffDeal, completed }) {
   const { db, commit } = useStore(),
-    d = db.deals.find((x) => x.id === route.params.id);
+    d = staffDeal ?? db.deals.find((x) => x.id === route.params.id);
   const old = d.events.find((x) => x.key === route.params.edit);
   const [text, set] = useState(
-      String(route.params.cancel ? "0" : (old?.value ?? "")),
+      String(
+        route.params.cancel
+          ? "0"
+          : (old?.value ?? route.params.initialAmount ?? ""),
+      ),
     ),
     [when, setDate] = useState(old?.date || day),
     [method, choose] = useState(old?.method || methods[0]),
@@ -140,6 +148,7 @@ export function Payment({ route, navigation }) {
       submitCommand(commit, "payment", { id: d.id, event }, () => {
         posted.current = true;
         close();
+        if (completed) return completed(value);
         navigation.popTo(
           route.params.fromTask ? "TaskDetail" : "Deal",
           {
@@ -161,6 +170,15 @@ export function Payment({ route, navigation }) {
   return (
     <Page>
       <Bar back="Назад" />
+      {!!route.params.rightsUpdated && (
+        <Small
+          b
+          color={good}
+          style={{ backgroundColor: "#e4ebdf", padding: 12, borderRadius: 12 }}
+        >
+          Права обновлены. Можно продолжить.
+        </Small>
+      )}
       <Heading>{old ? "Исправление" : "Записать платёж"}</Heading>
       <Buyer d={d} detail={description(d)} />
       {old && (
@@ -195,19 +213,36 @@ export function Payment({ route, navigation }) {
         <T size={24}>₽</T>
       </Row>
       <Row style={{ marginTop: 10 }}>
-        {["Один взнос", "Весь долг"].map((l, i) => (
+        {(staffDeal
+          ? [s.late ? "Просроченный взнос" : "Один взнос", "Весь остаток"]
+          : ["Один взнос", "Весь долг"]
+        ).map((l, i) => (
           <Tap
             key={l}
             style={[
               flex,
               styles.center,
-              { backgroundColor: soft, borderRadius: 13 },
+              staffDeal
+                ? {
+                    borderWidth: 1,
+                    borderColor: border,
+                    borderRadius: 13,
+                    padding: 8,
+                  }
+                : { backgroundColor: soft, borderRadius: 13 },
             ]}
-            onPress={() => set(String(i ? s.rest : s.next?.rest || 0))}
+            onPress={() =>
+              set(String(i ? s.rest : staffDeal ? s.due : s.next?.rest || 0))
+            }
           >
-            <T b center>
+            <T b size={staffDeal ? 14 : 17} center>
               {l}
             </T>
+            {!!staffDeal && (
+              <T b center>
+                {money(i ? s.rest : s.due)}
+              </T>
+            )}
           </Tap>
         ))}
       </Row>
@@ -229,7 +264,7 @@ export function Payment({ route, navigation }) {
           <Pair label="Остаток по договору" value={money(s.rest - value)} />
         </View>
       )}
-      <Row adapt style={sale.gap}>
+      <Row adapt style={staffDeal ? { marginVertical: 4 } : sale.gap}>
         <T b>Дата получения</T>
         <PickDate
           label="Дата получения"

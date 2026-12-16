@@ -1,5 +1,5 @@
 import { report } from "../mobile/src/workday.mjs";
-import { setBusinessDay } from "../mobile/src/store.mjs";
+import { setBusinessDay, summary } from "../mobile/src/store.mjs";
 export function allowed(db, member, { type, data: x }) {
   const has = (k) => member.rights.includes(k);
   switch (type) {
@@ -34,19 +34,78 @@ export function project(state, member) {
     items: [],
   };
   if (has("sales") || has("catalog")) view.items = db.items;
-  if (has("sales")) {
+  if (has("sales") || has("clients")) {
     view.clients = db.clients.map(({ id, name, phone }) => ({
       id,
       name,
       phone,
     }));
+  }
+  if (has("sales")) {
+    view.sales = db.deals
+      .filter((d) => d.actorId === member.id && !d.returned)
+      .map(({ id, name, client, start, photo, icon, total }) => ({
+        id,
+        name,
+        client,
+        start,
+        photo,
+        icon,
+        total,
+      }));
     view.plans = db.plans;
     view.primary = db.primary;
   }
+  setBusinessDay(state.day);
+  if (has("payments")) {
+    const phones = new Map(db.clients.map((c) => [c.id, c.phone]));
+    view.queue = db.deals
+      .filter((d) => summary(d).rest > 0)
+      .map(
+        ({
+          id,
+          clientId,
+          client,
+          name,
+          spec,
+          start,
+          total,
+          deposit,
+          parts,
+          dates,
+          events,
+        }) => ({
+          id,
+          clientId,
+          client,
+          phone: phones.get(clientId),
+          name,
+          spec,
+          start,
+          total,
+          deposit,
+          parts,
+          dates,
+          events: events.map(({ value, date }) => ({ value, date })),
+        }),
+      );
+  }
   if (has("reports")) {
-    setBusinessDay(state.day);
-    const { debt, late, sold, received } = report(db, 2);
-    view.reports = { debt, late, sold, received };
+    const { debt, late, sold, received, balances, overdue, income } = report(
+      db,
+      2,
+    );
+    view.reports = {
+      debt,
+      late,
+      sold,
+      received,
+      open: balances.length,
+      overdue: overdue.length,
+      today: income
+        .filter((r) => r.date === state.day)
+        .reduce((n, r) => n + r.value, 0),
+    };
   }
   return { ...state, db: view };
 }

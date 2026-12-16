@@ -8,6 +8,14 @@ import {
   StaffCatalog,
   StaffSale,
   StaffPayment,
+  StaffItems,
+  StaffVariant,
+  StaffReports,
+  StaffDeals,
+  StaffClients,
+  StaffCalculator,
+  StaffNotice,
+  staffTabs,
 } from "./src/StaffWorkspace";
 import { LoginCheck, Team, TeamClose, TeamForm } from "./src/Team";
 import { Connected } from "./src/Connected";
@@ -38,6 +46,9 @@ import {
   ChartColumn,
   Calculator as CalcIcon,
   Ellipsis,
+  UserRound,
+  Box,
+  UsersRound,
 } from "lucide-react-native";
 import { useFonts } from "expo-font";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
@@ -62,6 +73,7 @@ import { More, Section } from "./src/More";
 import { Profile } from "./src/Profile";
 import {
   Store,
+  useStore,
   EffectPreferences,
   T,
   Button,
@@ -97,12 +109,14 @@ import {
 } from "./src/Lifecycle";
 import { workdayDemo as initial } from "./src/workday.mjs";
 
+import { employeeSamples, employeeSample } from "./src/employeeSamples";
 const ios = Platform.OS === "ios",
   Tab = ios ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const preview =
   process.env.EXPO_PUBLIC_SCREENSHOTS === "1" && ios
     ? Settings.get("RassPreview")
     : null;
+const employeePreview = preview ? employeeSamples[preview] : null;
 const sampleEmployee = preview
   ? {
       name: "Зарина Осмоева",
@@ -123,7 +137,12 @@ function WelcomePreview({ navigation, route }) {
     />
   );
 }
+function ClosedPreview() {
+  return <StaffNotice closed done={() => {}} />;
+}
 const demos = {
+  locked: ["ClosedPreview", {}],
+  signin: ["LoginCheck", {}],
   welcome: ["WelcomePreview", {}],
   phone: ["WelcomePreview", { step: "phone" }],
   otp: ["WelcomePreview", { step: "code" }],
@@ -174,7 +193,7 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
-  ...(preview ? { WelcomePreview } : {}),
+  ...(preview ? { WelcomePreview, ClosedPreview } : {}),
   Team,
   LoginCheck,
   TeamForm,
@@ -318,6 +337,20 @@ function Demo({ back }) {
       alive = false;
     };
   }, []);
+  useEffect(() => {
+    if (
+      process.env.EXPO_PUBLIC_SCREENSHOTS !== "1" ||
+      !all ||
+      !preview ||
+      !/^\w+$/.test(preview)
+    )
+      return;
+    const timer = setTimeout(() => {
+      const { File, Paths } = require("expo-file-system");
+      new File(Paths.document, "ready-" + preview).write("1");
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [all]);
   function session(fn) {
     const next = fn(current.current);
     if (next !== current.current) {
@@ -421,37 +454,143 @@ function Demo({ back }) {
     proofs.current.clear();
     session((old) => ({ ...old, active: null }));
   }
+  if (employeePreview)
+    return (
+      <Workspace
+        value={{
+          db: employeeSample(db, employeePreview),
+          commit,
+          logout,
+          rightsUpdated: employeePreview.updated,
+        }}
+      />
+    );
   return <Workspace value={{ db, commit, logout }} />;
+}
+const staffSections = {
+  deals: [StaffDeals, "Рассрочки", "book", BookOpen],
+  reports: [StaffReports, "Отчёты", "chart.bar", ChartColumn],
+  calc: [StaffCalculator, "Калькулятор", "plus.forwardslash.minus", CalcIcon],
+  catalog: [StaffCatalog, "Каталог", "shippingbox", Box],
+  clients: [StaffClients, "Клиенты", "person.2", UsersRound],
+  access: [StaffHome, "Ещё", "person", UserRound],
+};
+function StaffRoot() {
+  const { db } = useStore(),
+    rights = db.member.rights,
+    names = staffTabs(rights);
+  const inset = useSafeAreaInsets();
+  return (
+    <Tab.Navigator
+      key={names.join("-")}
+      initialRouteName={
+        names.includes(employeePreview?.tab) ? employeePreview.tab : names[0]
+      }
+      screenOptions={{
+        headerShown: false,
+        overrideScrollViewContentInsetAdjustmentBehavior: false,
+        tabBarActiveTintColor: rust,
+        tabBarInactiveTintColor: ink,
+        ...(!ios
+          ? {
+              tabBarHideOnKeyboard: true,
+              tabBarLabelStyle: { fontSize: 11, fontFamily: "Bold" },
+              tabBarStyle: {
+                position: "absolute",
+                bottom: Math.max(12, inset.bottom),
+                borderRadius: 32,
+                height: 66,
+                paddingVertical: 6,
+                marginHorizontal: 12,
+                backgroundColor: "#fffcf6",
+              },
+            }
+          : {}),
+      }}
+    >
+      {names.map((name) => {
+        const [component, label, symbol, Icon] = staffSections[name];
+        const title =
+          name === "deals" && !rights.includes("sales")
+            ? "Платежи"
+            : name === "access" && names.length === 2
+              ? "Профиль"
+              : label;
+        return (
+          <Tab.Screen
+            name={name}
+            key={name}
+            component={component}
+            options={{
+              title,
+              tabBarIcon: ios
+                ? { type: "sfSymbol", name: symbol }
+                : ({ color }) => <Icon size={21} color={color} />,
+            }}
+          />
+        );
+      })}
+    </Tab.Navigator>
+  );
+}
+function StaffStack({ value }) {
+  const [receipt, paid] = useState(employeePreview?.receipt);
+  useEffect(() => {
+    if (!receipt) return;
+    const id = setTimeout(() => paid(null), employeePreview ? 60000 : 5500);
+    return () => clearTimeout(id);
+  }, [receipt]);
+  const has = (k) => value.db.member.rights.includes(k);
+  const staffScreens = {
+    StaffRoot,
+    ...(has("payments") || value.rightsUpdated ? { StaffPayment } : {}),
+    ...(has("sales")
+      ? { StaffSale, StaffItems, StaffVariant, Checkout, Review }
+      : {}),
+    ...(has("catalog") ? { StaffCatalog, Editor } : {}),
+    ...(has("clients") ? { StaffClients, ClientForm } : {}),
+  };
+  return (
+    <Store.Provider value={{ ...value, receipt, paid }}>
+      <NavigationContainer
+        theme={{
+          ...DefaultTheme,
+          colors: { ...DefaultTheme.colors, background: paper, primary: rust },
+        }}
+      >
+        <Stack.Navigator
+          initialRouteName={employeePreview?.screen || "StaffRoot"}
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: paper },
+          }}
+        >
+          {Object.entries(staffScreens).map(([name, component]) => (
+            <Stack.Screen
+              key={name}
+              name={name}
+              component={component}
+              initialParams={
+                employeePreview?.screen === name
+                  ? employeePreview.params
+                  : undefined
+              }
+              options={
+                name === "StaffPayment" && !has("payments")
+                  ? { gestureEnabled: false }
+                  : undefined
+              }
+            />
+          ))}
+        </Stack.Navigator>
+      </NavigationContainer>
+    </Store.Provider>
+  );
 }
 function Workspace({ value }) {
   const insets = useSafeAreaInsets();
   const [dark, theme] = useState(preview === "profile");
-  if (value.db.member)
-    return (
-      <Store.Provider value={value}>
-        <NavigationContainer>
-          <Stack.Navigator
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: paper },
-            }}
-          >
-            {Object.entries({
-              StaffHome,
-              StaffCatalog,
-              StaffSale,
-              StaffPayment,
-              ClientForm,
-              Editor,
-              Checkout,
-              Review,
-            }).map(([name, component]) => (
-              <Stack.Screen key={name} name={name} component={component} />
-            ))}
-          </Stack.Navigator>
-        </NavigationContainer>
-      </Store.Provider>
-    );
+  if (value.db.member) return <StaffStack value={value} />;
   const base = dark ? DarkTheme : DefaultTheme;
   return (
     <Store.Provider value={value}>

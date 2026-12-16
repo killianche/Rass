@@ -187,8 +187,8 @@ export function More({ navigation }) {
           >
             <Row>
               <Image
-                source={require("../assets/store-avatar.png")}
-                style={{ width: 50, height: 50, borderRadius: 25 }}
+                source={require("../assets/mark-cream.png")}
+                style={{ width: 50, height: 50 }}
               />
               <View style={[flex, { gap: 4 }]}>
                 <Small color={gold}>Мой магазин</Small>

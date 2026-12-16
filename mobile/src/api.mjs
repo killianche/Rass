@@ -78,7 +78,11 @@ export function makeClient({
       return result;
     },
     async auth(route, input) {
-      const { token: ticket, ...s } = await call(route, input, false);
+      const { token: ticket, ...s } = await call(
+        route,
+        route === "employee" ? { ...input, liveRights: true } : input,
+        false,
+      );
       if (route === "owner-code" && typeof s.challenge === "string")
         return { challenge: s.challenge, retryAfter: s.retryAfter };
       if (route === "owner-verify" && typeof s.registration === "string")
@@ -115,6 +119,7 @@ export function makeClient({
       } catch (e) {
         if (e.status !== 401) throw e;
         await forget();
+        if (e.message === "Доступ закрыт.") throw e;
         return null;
       }
     },

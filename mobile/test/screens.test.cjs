@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -1476,4 +1476,126 @@ test("Владелец • без провайдера СМС сразу дос�
     "AccountAccess",
     { mode: "login", phone: "+70000000028" },
   ]);
+});
+
+test("Светлый знак • фиксированная высота и все 31 сочетание прав", (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  screen("Welcome");
+  const logo = tree.root
+    .findAllByType("Image")
+    .find((x) => x.props.accessibilityLabel === "Rass Business");
+  assert(logo.props.style.height <= 64);
+  const keys = ["sales", "payments", "clients", "catalog", "reports"];
+  for (let mask = 1; mask < 32; mask++) {
+    const rights = keys.filter((_, i) => mask & (1 << i)),
+      tabs = o.staffTabs(rights);
+    assert.equal(tabs.includes("reports"), rights.includes("reports"));
+    assert.equal(tabs.includes("calc"), rights.includes("sales"));
+    assert.equal(tabs.includes("deals"), !!(mask & 3));
+    assert(tabs.includes("access"));
+    assert(new Set(tabs).size === tabs.length);
+    for (const k of ["clients", "catalog"])
+      assert(!tabs.includes(k) || rights.includes(k));
+  }
+});
+test("Рабочее место • 16 состояний для шести ширин", (t) => {
+  const rn = mocks["react-native"],
+    dims = rn.useWindowDimensions;
+  t.after(() => {
+    rn.useWindowDimensions = dims;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  for (const width of [320, 360, 375, 393, 402, 470]) {
+    rn.useWindowDimensions = () => ({ width, height: 815, fontScale: 1 });
+    for (const [key, sample] of Object.entries(o.employeeSamples)) {
+      db = o.employeeSample(o.workdayDemo(), sample);
+      const view =
+        sample.screen ??
+        {
+          calc: "StaffCalculator",
+          reports: "StaffReports",
+          access: "StaffHome",
+        }[sample.tab] ??
+        { inventory: "StaffCatalog", people: "StaffClients" }[key] ??
+        "StaffDeals";
+      screen(view, sample.params);
+      check();
+      if (key === "amount") assert(txt(tree.root).includes("13 000"));
+      if (key === "changed")
+        assert(txt(tree.root).includes("Права изменились"));
+      if (key === "estimate") assert(txt(tree.root).includes("9 200"));
+      if (key === "permissions") assert(txt(tree.root).includes("Мой доступ"));
+    }
+    act(() => {
+      tree.unmount();
+      tree = create(React.createElement(o.StaffNotice, { closed: true }));
+    });
+    assert.match(txt(tree.root), /Доступ закрыт/);
+    screen("EmployeeAccess");
+  }
+});
+
+test("Сотрудник • сумма остаётся при изменении другого права, отзыв запрещает подтверждение", (t) => {
+  const base = o.employeeSample(o.workdayDemo(), o.employeeSamples.combined);
+  let writes = 0;
+  const render = (rights) =>
+    React.createElement(
+      o.Store.Provider,
+      {
+        value: {
+          db: { ...base, member: { ...base.member, rights } },
+          rightsUpdated: rights.length !== 5,
+          commit: () => {
+            writes++;
+          },
+        },
+      },
+      React.createElement(o.StaffPayment, {
+        route: { params: { id: 124 } },
+        navigation: nav,
+      }),
+    );
+  act(() => {
+    tree = create(render(base.member.rights));
+  });
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  type("Сумма в рублях", "1000");
+  act(() => tree.update(render(["sales", "payments", "reports", "clients"])));
+  assert.match(txt(tree.root), /Права обновлены/);
+  assert.equal(tree.root.findAllByType("TextInput")[0].props.value, "1000");
+  tap("Проверить запись");
+  assert.match(txt(tree.root), /Всё верно/);
+  act(() => tree.update(render(["sales", "clients"])));
+  assert.match(txt(tree.root), /Платёж не записан/);
+  assert(!txt(tree.root).includes("Всё верно"));
+  assert.equal(writes, 0);
+});
+test("Сотрудник • калькулятор, выбор покупателя и товар по фактической цене", (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  db = o.employeeSample(o.workdayDemo(), o.employeeSamples.personal);
+  screen("StaffCalculator");
+  tap("Выбрать товар или услугу");
+  assert.equal(action[0], "StaffSale");
+  screen(...action);
+  tap("Амир Алиев");
+  assert.equal(action[0], "StaffItems");
+  screen(...action);
+  tap("Холодильник LG");
+  assert.equal(action[0], "StaffVariant");
+  screen(...action);
+  tap("Выбрать условия");
+  assert.equal(action[0], "Checkout");
+  assert.equal(action[1].deposit, 15600);
+  screen(...action);
+  assert(txt(tree.root).includes("78 000"));
 });

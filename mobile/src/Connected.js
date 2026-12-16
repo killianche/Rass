@@ -1,3 +1,4 @@
+import { StaffNotice } from "./StaffWorkspace";
 import { OwnerStart, Welcome } from "./Welcome";
 import { EmployeeAccess } from "./Team";
 import React, { useState, useEffect, useRef } from "react";
@@ -243,6 +244,7 @@ export function Connected({ local, Workspace }) {
     [busy, wait] = useState(false),
     [refreshing, spin] = useState(false);
   const [returning, mark] = useState(false);
+  const [rightsUpdated, changed] = useState(0);
   const [epoch, resetStack] = useState(0);
   const api = useRef(),
     lock = useRef(false),
@@ -253,6 +255,7 @@ export function Connected({ local, Workspace }) {
       mark(true);
       vault.setItemAsync("rass.seen.v1", "yes").catch(() => {});
     }
+    if (!next) changed(0);
     update(next);
     show("");
   }
@@ -354,6 +357,26 @@ export function Connected({ local, Workspace }) {
       accept(null);
     }
   }
+  function permissionsChanged(latest) {
+    return (
+      !!state.db.member &&
+      latest.db.member?.rights.join() !== state.db.member.rights.join()
+    );
+  }
+  function receiveRights(latest) {
+    // A role update must never silently rebase an open payment onto changed financial data.
+    const same =
+      state.day === latest.day &&
+      JSON.stringify(state.db.queue) === JSON.stringify(latest.db.queue);
+    changed((n) => n + 1);
+    accept(latest);
+    if (
+      latest.reconciled ||
+      (!same && latest.db.member.rights.includes("payments"))
+    )
+      resetStack((n) => n + 1);
+    if (latest.reconciled) notice(latest);
+  }
   async function run(work, done, refresh = false, lookup = false, onIssue) {
     if (lock.current || !alive.current) return;
     lock.current = true;
@@ -362,6 +385,10 @@ export function Connected({ local, Workspace }) {
     try {
       const next = await work();
       if (!alive.current) return;
+      if (refresh && permissionsChanged(next)) {
+        receiveRights(next);
+        return;
+      }
       if (lookup) {
         done(next);
         return;
@@ -380,10 +407,32 @@ export function Connected({ local, Workspace }) {
         done?.(next.db);
       }
     } catch (e) {
-      if (e.status === 401 && e.message.includes("Сессия")) {
+      if (
+        e.status === 401 &&
+        (e.message.includes("Сессия") || e.message === "Доступ закрыт.")
+      ) {
         accept(null);
         show(e.message);
         await api.current.forget();
+      } else if (state.db.member && [403, 409].includes(e.status)) {
+        try {
+          const latest = await api.current.read();
+          if (permissionsChanged(latest)) {
+            receiveRights(latest);
+            return;
+          }
+        } catch (failure) {
+          if (failure.status === 401) {
+            accept(null);
+            show(failure.message);
+            await api.current.forget();
+            return;
+          }
+        }
+        Alert.alert("Запись не подтверждена", e.message, [
+          { text: "Закрыть" },
+          { text: "Обновить с сервера", onPress: refreshNow },
+        ]);
       } else if (onIssue && e.status === 422) {
         onIssue(e.message);
       } else {
@@ -420,7 +469,7 @@ export function Connected({ local, Workspace }) {
         run(
           async () => {
             const latest = await api.current.read();
-            if (latest.reconciled) return latest;
+            if (latest.reconciled || permissionsChanged(latest)) return latest;
             if (latest.version !== state.version || latest.day !== state.day) {
               Alert.alert(
                 "Данные изменились",
@@ -435,14 +484,26 @@ export function Connected({ local, Workspace }) {
         );
       }
     });
+    let active = true,
+      checking = false;
     const timer = state.db.member
       ? setInterval(async () => {
-          if (lock.current || AppState.currentState !== "active") return;
+          if (checking || lock.current || AppState.currentState !== "active")
+            return;
+          checking = true;
           const client = api.current;
           try {
-            await client.checkSession();
+            const result = await client.checkSession();
+            if (
+              active &&
+              !lock.current &&
+              result.rights &&
+              result.rights.join() !== state.db.member.rights.join()
+            )
+              await refreshNow();
           } catch (e) {
             if (
+              active &&
               e.status === 401 &&
               alive.current &&
               api.current === client &&
@@ -452,10 +513,13 @@ export function Connected({ local, Workspace }) {
               show(e.message);
               await client.forget();
             }
+          } finally {
+            checking = false;
           }
-        }, 30000)
+        }, 10000)
       : null;
     return () => {
+      active = false;
       clearInterval(timer);
       sub.remove();
     };
@@ -483,32 +547,36 @@ export function Connected({ local, Workspace }) {
           }}
         >
           <Stack.Screen name="AccountAccess">
-            {(props) => (
-              <AccessForm
-                {...props}
-                url={url}
-                connect={connect}
-                busy={busy}
-                auth={auth}
-                ownerRequest={ownerRequest}
-                client={api.current}
-                returning={returning}
-                local={() => {
-                  setBusinessDay(demoDay);
-                  local();
-                }}
-                code={state?.recovery}
-                finish={() => update({ ...state, recovery: undefined })}
-                error={error}
-                reset={() => {
-                  address("");
-                  show("");
-                  vault
-                    .deleteItemAsync(serverKey)
-                    .catch(() => show("Не удалось удалить адрес."));
-                }}
-              />
-            )}
+            {(props) =>
+              error === "Доступ закрыт." ? (
+                <StaffNotice closed done={() => show("")} />
+              ) : (
+                <AccessForm
+                  {...props}
+                  url={url}
+                  connect={connect}
+                  busy={busy}
+                  auth={auth}
+                  ownerRequest={ownerRequest}
+                  client={api.current}
+                  returning={returning}
+                  local={() => {
+                    setBusinessDay(demoDay);
+                    local();
+                  }}
+                  code={state?.recovery}
+                  finish={() => update({ ...state, recovery: undefined })}
+                  error={error}
+                  reset={() => {
+                    address("");
+                    show("");
+                    vault
+                      .deleteItemAsync(serverKey)
+                      .catch(() => show("Не удалось удалить адрес."));
+                  }}
+                />
+              )
+            }
           </Stack.Screen>
         </Stack.Navigator>
       </NavigationContainer>
@@ -530,6 +598,7 @@ export function Connected({ local, Workspace }) {
         key={epoch}
         value={{
           db: state.db,
+          rightsUpdated,
           commit,
           remote: true,
           imageSource: api.current.image,

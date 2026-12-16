@@ -60,6 +60,7 @@ export function CancelSale({ color }) {
     // Keep the screen that launched the sale, including a standalone product or client.
     const start = routes.findIndex(
       ({ name, params }) =>
+        ["StaffSale", "StaffItems", "StaffVariant"].includes(name) ||
         (name === "Clients" && params?.pick && !params.review) ||
         (name === "Catalog" && params?.clientId != null) ||
         name === "Checkout",

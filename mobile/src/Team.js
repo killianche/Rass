@@ -43,7 +43,7 @@ import {
   normalizeLogin,
 } from "./team.mjs";
 
-const labels = [
+export const labels = [
   ["Оформлять рассрочки", "Выбор товара и клиента, новая продажа"],
   ["Записывать платежи", "Только уже полученные суммы"],
   ["Добавлять клиентов", "Имя и контактные данные"],
@@ -75,7 +75,7 @@ function Avatar({ name, dark, closed }) {
     </View>
   );
 }
-function Locked({ name, detail, owner, employee }) {
+export function Locked({ name, detail, owner, employee }) {
   return (
     <Row
       style={[
@@ -208,7 +208,7 @@ function Credentials({
               maxLength={32}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="ivan.sever"
+              placeholder={signIn ? "Ваш логин" : "ivan.sever"}
               textContentType={signIn ? "username" : "none"}
             />
           )}
@@ -228,7 +228,7 @@ function Credentials({
               value={password}
               set={setPassword}
               maxLength={128}
-              placeholder={signIn ? "Пароль" : "От 12 знаков"}
+              placeholder={signIn ? "Введите пароль" : "От 12 знаков"}
               autoCapitalize="none"
               autoCorrect={false}
               secureTextEntry={!show}
@@ -283,11 +283,15 @@ export function EmployeeAccess({ auth, busy, error, sample }) {
   return (
     <Page>
       <Bar back="Назад" />
-      <View style={sale.gap}>
+      <View style={{ marginTop: 18, marginBottom: 12 }}>
         <Brand />
       </View>
-      <Heading>Вход сотрудника</Heading>
-      <Small style={sale.gap}>
+      <Heading
+        size={Math.min(35, Math.max(30, useWindowDimensions().width * 0.087))}
+      >
+        Вход сотрудника
+      </Heading>
+      <Small style={{ lineHeight: 21, marginBottom: 10 }}>
         Введите данные, которые вам передал администратор. Магазин откроется
         автоматически.
       </Small>

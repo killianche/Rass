@@ -151,7 +151,12 @@ export function ClientForm({ navigation, route }) {
   function save() {
     try {
       submitCommand(commit, "client", c, (next) => {
-        if (c.id || next.member) navigation.goBack();
+        if (next.member && p.staffPick)
+          navigation.replace("StaffItems", {
+            clientId: next.clients[0].id,
+            estimate: p.estimate,
+          });
+        else if (c.id || next.member) navigation.goBack();
         else if (p.firstSale)
           navigation.replace("Catalog", { clientId: next.clients[0].id });
         else open(next.clients[0].id);

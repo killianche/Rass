@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday, team, welcome, review]
+        options: [both, ios, android, sheet, workday, team, welcome, review, employee]
       intel:
         type: boolean
         default: false
@@ -52,6 +52,10 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/out/Build/Products/Release-iphonesimulator/Rass.app"
           pages="list deal schedule profile calc catalog item checkout more"
+          if [[ "$TARGET" == employee ]]; then
+            pages="personal buyer products estimate cash amount paid combined figures permissions inventory people retained changed locked signin welcome team newclient"
+            signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
+          fi
           if [[ "$TARGET" == review ]]; then
             pages="phone create first newclient firstitem returning wrongpin otp list more checkout team addstaff handoff staffhome editstaff resetstaff taken closestaff restorestaff entry welcome"
           fi
@@ -100,7 +104,16 @@ jobs:
           fi
           for page in $pages; do
             xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
-            sleep 12
+            if [[ "$TARGET" == employee ]]; then
+              for ((i=0; i<100; i++)); do
+                if [[ -f "$signals/ready-$page" ]]; then break; fi
+                sleep 1
+              done
+              test -f "$signals/ready-$page" || { echo "::error::Screen did not load: $page"; exit 1; }
+              sleep 3
+            else
+              sleep 12
+            fi
             xcrun simctl io "$device" screenshot "previews/Rass-$page.png"
           done
       - uses: actions/upload-artifact@v4

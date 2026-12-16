@@ -36,7 +36,7 @@ export function Brand() {
       accessible
       accessibilityLabel="Rass Business"
       resizeMode="contain"
-      style={{ width: 189, maxWidth: "90%", aspectRatio: 1080 / 340 }}
+      style={{ width: 206, height: 64, maxWidth: "95%", marginLeft: -8 }}
     />
   );
 }

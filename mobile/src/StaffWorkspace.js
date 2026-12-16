@@ -1,239 +1,741 @@
-import { StaffSummary } from "./Team";
 import React, { useState } from "react";
-import { View, Alert } from "react-native";
+import { View, Image, useWindowDimensions } from "react-native";
+import {
+  Box,
+  CircleCheck,
+  LockKeyhole,
+  Plus,
+  SlidersHorizontal,
+  UsersRound,
+} from "lucide-react-native";
 import {
   Page,
   Bar,
   Heading,
   T,
   Link,
-  Pair,
   Small,
   Button,
   useStore,
   SearchBox,
   Add,
+  Tap,
+  Row,
+  Thumb,
+  Tabs,
+  flex,
+  styles,
+  ink,
+  white,
+  gold,
+  rust,
+  sub,
+  border,
 } from "./ui";
+import { Payment } from "./Payments";
+import { Brand, Stamp } from "./Welcome";
+import { Locked, labels } from "./Team";
 import { MenuRow, Input } from "./Controls";
-import { Choices, Problem, sale } from "./SaleUI";
-import { money, key, day, methods } from "./store.mjs";
-import { submitCommand } from "./commands.mjs";
+import { Problem, sale, Avatar, Step } from "./SaleUI";
+import { money, date, day, quote, summary } from "./store.mjs";
+import { rightsList } from "./team.mjs";
+import { templates, defaultPlan } from "./shops.mjs";
 
-export function StaffHome({ navigation }) {
-  const { db, logout } = useStore(),
-    { member, reports } = db;
+export function staffTabs(rights) {
+  const has = (k) => rights.includes(k);
+  const tabs = [];
+  if (has("sales") || has("payments")) tabs.push("deals");
+  if (has("reports")) tabs.push("reports");
+  if (has("sales")) tabs.push("calc");
+  if (!has("sales") && !has("payments")) {
+    if (has("catalog")) tabs.push("catalog");
+    if (has("clients")) tabs.push("clients");
+  }
+  return [...tabs, "access"];
+}
+export function StaffTitle({ children }) {
+  const { width } = useWindowDimensions();
   return (
-    <StaffSummary
-      member={member}
-      shop={db.shop}
-      logout={logout}
-      open={(k) =>
-        navigation.push(
-          {
-            sales: "StaffSale",
-            payments: "StaffPayment",
-            clients: "ClientForm",
-            catalog: "StaffCatalog",
-          }[k],
-        )
-      }
-    >
-      {reports && (
-        <View style={sale.block}>
-          <T b>Отчёт за текущий месяц</T>
-          <Pair label="Продажи" value={money(reports.sold)} />
-          <Pair label="Поступления" value={money(reports.received)} />
-          <Pair label="Остаток на сегодня" value={money(reports.debt)} />
-          <Pair label="Просрочено" value={money(reports.late)} />
-        </View>
-      )}
-    </StaffSummary>
+    <Heading size={Math.min(36, Math.max(30, Math.round(width * 0.088)))}>
+      {children}
+    </Heading>
   );
 }
-export function StaffCatalog({ navigation }) {
-  const { db } = useStore();
+function Header({ navigation }) {
+  const {
+    db: { shop, member },
+  } = useStore();
   return (
-    <Page>
-      <Bar back="Назад">
-        <Add
-          label="Добавить позицию"
-          onPress={() => navigation.push("Editor")}
-        />
-      </Bar>
-      <Heading>Каталог</Heading>
-      {db.items.map((i) => (
+    <Row style={{ marginBottom: 4 }}>
+      <Image
+        source={require("../assets/mark.png")}
+        resizeMode="contain"
+        style={{ width: 40, height: 40, marginLeft: -6 }}
+      />
+      <T title size={20} style={flex}>
+        {shop.name}
+      </T>
+      <Tap label="Мой доступ" onPress={() => navigation.navigate("access")}>
+        <Avatar client={{ id: 1, name: member.name }} />
+      </Tap>
+    </Row>
+  );
+}
+function Banner({ children }) {
+  return (
+    <T
+      b
+      size={14}
+      accessibilityRole="alert"
+      style={{
+        backgroundColor: "#e4ebdf",
+        padding: 13,
+        borderRadius: 12,
+        marginBottom: 10,
+      }}
+      color="#31593e"
+    >
+      {children}
+    </T>
+  );
+}
+export function StaffHome({ navigation }) {
+  const {
+    db: { member },
+    logout,
+  } = useStore();
+  const has = (k) => member.rights.includes(k);
+  const open = (k) => {
+    if (k === "payments" && navigation.getParent?.())
+      return navigation.navigate("deals");
+    if (k === "reports") return navigation.navigate("reports");
+    navigation.push(
+      {
+        sales: "StaffSale",
+        payments: "StaffPayment",
+        catalog: "StaffCatalog",
+        clients: "ClientForm",
+      }[k],
+    );
+  };
+  return (
+    <Page refresh>
+      <Header navigation={navigation} />
+      <StaffTitle>Мой доступ</StaffTitle>
+      <Locked name={member.name} detail={member.login} employee />
+      {has("catalog") && (
         <MenuRow
-          key={i.id}
-          title={i.name}
-          detail={money(i.variants[0][1])}
-          onPress={() => navigation.push("Editor", { id: i.id })}
+          icon={Box}
+          title="Каталог"
+          detail="Товары, услуги и цены"
+          onPress={() => open("catalog")}
         />
-      ))}
-      {!db.items.length && <Small>Добавьте первый товар или услугу.</Small>}
+      )}
+      {has("clients") && (
+        <MenuRow
+          icon={UsersRound}
+          title="Клиенты"
+          detail="Добавление покупателей"
+          onPress={() => navigation.push("StaffClients")}
+        />
+      )}
+      <Small b style={sale.label}>
+        РАЗРЕШЕНО
+      </Small>
+      {rightsList.map(
+        (k, i) =>
+          has(k) && (
+            <Tap style={styles.line} key={k} onPress={() => open(k)}>
+              <Row
+                style={{ justifyContent: "flex-start", paddingVertical: 10 }}
+              >
+                <CircleCheck color={rust} size={17} />
+                <T b size={16}>
+                  {labels[i][0]}
+                </T>
+              </Row>
+            </Tap>
+          ),
+      )}
+      <Link style={{ alignSelf: "flex-start", marginTop: 10 }} onPress={logout}>
+        Выйти
+      </Link>
     </Page>
   );
 }
-export function StaffSale({ navigation }) {
-  const { db } = useStore(),
-    [client, set] = useState(null),
-    [search, find] = useState(""),
-    [qty, count] = useState("1");
-  const matches = (s) => s.toLowerCase().includes(search.trim().toLowerCase());
-  const valid = /^[1-9]\d*$/.test(qty) && Number(qty) <= 100000;
+export function StaffNotice({ closed, done }) {
   return (
     <Page>
-      <Bar back="Назад" />
-      <Heading>{client ? "Товар или услуга" : "Покупатель"}</Heading>
-      {client && (
-        <Link
-          onPress={() => {
-            set(null);
-            find("");
-          }}
+      <View style={{ marginTop: 32, marginBottom: 18 }}>
+        <Brand />
+      </View>
+      <Stamp icon={closed ? LockKeyhole : SlidersHorizontal} />
+      <StaffTitle>{closed ? "Доступ закрыт" : "Права изменились"}</StaffTitle>
+      <T style={sale.gap}>
+        {closed
+          ? "Администратор закрыл доступ к магазину. Чтобы вернуться, свяжитесь с ним."
+          : "Платёж не записан. Администратор отключил запись платежей."}
+      </T>
+      <Button onPress={done}>
+        {closed ? "Ко входу" : "К доступным разделам"}
+      </Button>
+    </Page>
+  );
+}
+const clean = (s) =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[ ()+\-]/g, "");
+const match = (query, ...fields) =>
+  fields.some((s) => clean(s).includes(clean(query)));
+function Line({ picture, title, detail, amount, hint, late, onPress, from }) {
+  const { width, fontScale } = useWindowDimensions();
+  const vertical = width / fontScale < 344;
+  const end = amount != null && (
+    <View
+      style={{ alignItems: "flex-end", maxWidth: vertical ? "100%" : "46%" }}
+    >
+      <T size={17} b color={late ? rust : ink}>
+        {from ? "от " : ""}
+        {money(amount)}
+      </T>
+      {!!hint && (
+        <Small
+          size={13}
+          style={{ marginTop: 3, textAlign: "right" }}
+          color={late ? rust : sub}
         >
-          {client.name} · Изменить
-        </Link>
+          {hint}
+        </Small>
       )}
-      <SearchBox
-        text={search}
-        set={find}
-        placeholder={client ? "Название" : "Имя или телефон"}
-      />
-      {client ? (
+    </View>
+  );
+  const content = (
+    <View style={[styles.line, { paddingVertical: 12, gap: 6 }]}>
+      <Row>
+        {picture}
+        <View style={[flex, { gap: 4 }]}>
+          <T b size={16}>
+            {title}
+          </T>
+          <Small size={14}>{detail}</Small>
+        </View>
+        {!vertical && end}
+      </Row>
+      {vertical && end}
+    </View>
+  );
+  return onPress ? <Tap onPress={onPress}>{content}</Tap> : content;
+}
+export function StaffDeals({ navigation, route }) {
+  const { db } = useStore(),
+    can = (k) => db.member.rights.includes(k);
+  const [q, search] = useState(""),
+    [index, tab] = useState(0);
+  const start = () => navigation.push("StaffSale");
+  const sales = db.sales ?? [];
+  const all = (db.queue ?? [])
+    .filter((d) => match(q, d.client, d.phone, d.name, d.spec, d.id))
+    .map((d) => ({ d, s: summary(d) }))
+    .sort((a, b) => a.s.next.date.localeCompare(b.s.next.date));
+  const groups = [
+    all,
+    all.filter((r) => r.s.late),
+    all.filter((r) => r.s.rows.some((x) => x.date === day && x.rest)),
+  ];
+  const { receipt } = useStore();
+  const notice = receipt ? "Записано " + money(receipt) : route.params?.notice;
+  return (
+    <Page refresh>
+      <Header navigation={navigation} />
+      <Row>
+        <StaffTitle>{can("sales") ? "Рассрочки" : "Платежи"}</StaffTitle>
+        {can("payments") && can("sales") && (
+          <Add label="Новая рассрочка" onPress={start} />
+        )}
+      </Row>
+      {!!notice && <Banner>{notice}</Banner>}
+      {can("payments") ? (
         <>
-          <Input label="Количество" value={qty} numeric set={count} />
-          {!valid && <Problem message="Укажите количество от 1 до 100 000." />}
-          {!db.items.length && <Small>В каталоге пока нет позиций.</Small>}
-          {db.items
-            .filter((i) => matches(i.name))
-            .map((i) => (
-              <View key={i.id}>
-                {i.variants.map(([label, price], variant) => (
-                  <MenuRow
-                    key={variant}
-                    title={[i.name, label].filter(Boolean).join(" · ")}
-                    detail={money(price) + " за " + i.unit}
-                    onPress={() =>
-                      valid &&
-                      navigation.push("Checkout", {
-                        clientId: client.id,
-                        item: i.id,
-                        variant,
-                        qty: Number(qty),
-                      })
-                    }
-                  />
-                ))}
-              </View>
-            ))}
+          {!can("sales") && (
+            <Small style={{ marginBottom: 14 }}>
+              Выберите рассрочку, чтобы записать полученную сумму.
+            </Small>
+          )}
+          <SearchBox
+            text={q}
+            set={search}
+            placeholder="Клиент, телефон или товар"
+          />
+          <Tabs
+            labels={["Все", "Просрочка", "Сегодня"]}
+            counts={groups.map((g) => g.length)}
+            index={index}
+            set={tab}
+            style={{ columnGap: 10, flexWrap: "wrap" }}
+          />
+          <Row style={{ marginTop: 16 }}>
+            <Small b size={12}>
+              КЛИЕНТ И ТОВАР
+            </Small>
+            <Small b size={12}>
+              К ОПЛАТЕ
+            </Small>
+          </Row>
+          {groups[index].map(({ d, s }) => (
+            <Line
+              key={d.id}
+              title={d.client}
+              detail={d.name}
+              amount={s.due}
+              late={!!s.late}
+              hint={
+                s.late ? "Просрочено · " + s.overdue.length : date(s.next.date)
+              }
+              onPress={() => navigation.push("StaffPayment", { id: d.id })}
+            />
+          ))}
+          {!groups[index].length && (
+            <Small style={sale.gap}>
+              {q ? "Ничего не найдено" : "Нет платежей в этом разделе"}
+            </Small>
+          )}
         </>
       ) : (
         <>
+          <Tap
+            onPress={start}
+            label="Новая рассрочка"
+            style={{ padding: 18, backgroundColor: ink, borderRadius: 20 }}
+          >
+            <Row>
+              <View style={[flex, { gap: 4 }]}>
+                <Small color={gold}>{db.member.name}</Small>
+                <T title color={white} size={24}>
+                  Новая рассрочка
+                </T>
+                <Small color={gold}>Выбрать покупателя и товар</Small>
+              </View>
+              <View style={[styles.circle, { backgroundColor: gold }]}>
+                <Plus size={22} color={ink} />
+              </View>
+            </Row>
+          </Tap>
+          <Small b size={13} style={sale.label}>
+            МОИ ПРОДАЖИ · {sales.length}
+          </Small>
+          {sales.map((d) => (
+            <Line
+              key={d.id}
+              title={d.client}
+              detail={d.name}
+              picture={<Thumb item={d} size={50} />}
+              amount={d.total}
+              hint={date(d.start)}
+            />
+          ))}
+          {!sales.length && <Small>Здесь появятся ваши продажи.</Small>}
+        </>
+      )}
+    </Page>
+  );
+}
+export function StaffReports({ navigation }) {
+  const {
+    db: { reports: r },
+  } = useStore();
+  if (!r) return null;
+  return (
+    <Page refresh>
+      <Header navigation={navigation} />
+      <StaffTitle>Отчёты</StaffTitle>
+      <View
+        style={[
+          sale.block,
+          {
+            backgroundColor: ink,
+            borderRadius: 20,
+            padding: 18,
+            marginTop: 0,
+            gap: 8,
+          },
+        ]}
+      >
+        <Small color={white}>Получено за {date(day)}</Small>
+        <T b color={white} size={34}>
+          {money(r.today)}
+        </T>
+        <Small color={gold}>С учётом первых взносов</Small>
+      </View>
+      <Small size={12} b style={sale.label}>
+        СОСТОЯНИЕ НА {date(day).toUpperCase()}
+      </Small>
+      {[
+        ["Открыто рассрочек", r.open],
+        ["Осталось получить", money(r.debt)],
+        ["Из них просрочено", money(r.late)],
+        ["С просрочкой", r.overdue],
+      ].map(([label, v], i) => (
+        <Row key={label} adapt style={sale.line}>
+          <T size={16}>{label}</T>
+          <T b color={i > 1 && r.late ? rust : ink}>
+            {v}
+          </T>
+        </Row>
+      ))}
+    </Page>
+  );
+}
+function People({ navigation, pick, params }) {
+  const { db } = useStore();
+  const [q, set] = useState("");
+  const add = () =>
+    navigation.push("ClientForm", {
+      staffPick: pick,
+      estimate: params?.estimate,
+    });
+  const list = db.clients.filter((c) => match(q, c.name, c.phone));
+  return (
+    <Page refresh={!pick}>
+      {pick ? (
+        <>
+          <Step n={1} />
+          <StaffTitle>Покупатель</StaffTitle>
           {db.member.rights.includes("clients") && (
-            <Link onPress={() => navigation.push("ClientForm")}>
+            <Link style={{ alignSelf: "flex-start" }} onPress={add}>
               Новый клиент
             </Link>
           )}
-          {!db.clients.length && <Small>В магазине пока нет клиентов.</Small>}
-          {db.clients
-            .filter((c) => matches(c.name + " " + c.phone))
-            .map((c) => (
-              <MenuRow
-                key={c.id}
-                title={c.name}
-                detail={c.phone}
-                onPress={() => {
-                  set(c);
-                  find("");
-                }}
-              />
-            ))}
         </>
+      ) : (
+        <>
+          {params?.nested ? (
+            <Bar back="Мой доступ" />
+          ) : (
+            <Header navigation={navigation} />
+          )}
+          <Row>
+            <StaffTitle>Клиенты</StaffTitle>
+            <Add label="Новый клиент" onPress={add} />
+          </Row>
+        </>
+      )}
+      <SearchBox text={q} set={set} placeholder="Имя или телефон" />
+      {list.map((c) => (
+        <Line
+          key={c.id}
+          title={c.name}
+          detail={c.phone}
+          picture={<Avatar client={c} />}
+          onPress={
+            pick
+              ? () =>
+                  navigation.push("StaffItems", { ...params, clientId: c.id })
+              : undefined
+          }
+        />
+      ))}
+      {!list.length && (
+        <Small style={sale.gap}>
+          {q ? "Ничего не найдено" : "В магазине пока нет клиентов."}
+        </Small>
       )}
     </Page>
   );
 }
-export function StaffPayment({ navigation }) {
-  const { commit } = useStore(),
-    [number, change] = useState(""),
-    [deal, select] = useState(null),
-    [amount, set] = useState(""),
-    [method, choose] = useState(methods[0]),
-    [error, msg] = useState("");
-  function confirm() {
-    const value = Number(amount);
-    if (
-      !/^\d+$/.test(amount) ||
-      !Number.isSafeInteger(value) ||
-      value < 1 ||
-      value > deal.rest
-    )
-      return msg("Проверьте сумму и остаток.");
-    const event = { key: key(), value, method, date: day };
-    Alert.alert(
-      "Записать полученный платёж?",
-      [deal.client, deal.name, "№ " + deal.id, money(value), method].join(
-        " · ",
-      ),
-      [
-        { text: "Отмена", style: "cancel" },
-        {
-          text: "Записать",
-          onPress: () =>
-            submitCommand(commit, "payment", { id: deal.id, event }, () => {
-              navigation.goBack();
-              Alert.alert("Платёж записан");
-            }),
-        },
-      ],
-    );
-  }
+export function StaffClients(props) {
   return (
-    <Page>
-      <Bar back="Назад" />
-      <Heading>Записать платёж</Heading>
-      <Input
-        label="Номер рассрочки"
-        value={number}
-        numeric
-        set={(v) => {
-          change(v);
-          select(null);
-          msg("");
-          set("");
-        }}
-      />
-      {!deal ? (
-        <Button
-          style={sale.gap}
-          disabled={!/^\d{1,12}$/.test(number)}
-          onPress={() => commit.lookup(number, select)}
-        >
-          Найти
-        </Button>
+    <People
+      {...props}
+      params={{ nested: props.route.name === "StaffClients" }}
+    />
+  );
+}
+export function StaffSale(props) {
+  return <People {...props} pick params={props.route.params} />;
+}
+function Products({ navigation, route, pick }) {
+  const { db } = useStore();
+  const [q, set] = useState(""),
+    [index, choose] = useState(0);
+  const list = db.items.filter(
+    (i) =>
+      (!index || i.service === (index === 2)) &&
+      match(q, i.name, ...i.variants.map((v) => v[0])),
+  );
+  const add = () => navigation.push("Editor");
+  return (
+    <Page refresh={!pick}>
+      {pick ? (
+        <>
+          <Step n={2} />
+          <StaffTitle>Товар или услуга</StaffTitle>
+        </>
       ) : (
         <>
-          <View style={sale.block}>
-            <T b>{deal.client}</T>
-            <T>
-              {deal.name} · № {deal.id}
-            </T>
-            <Pair label="Остаток" value={money(deal.rest)} />
-          </View>
-          {deal.rest > 0 ? (
-            <>
-              <Input label="Получено, ₽" value={amount} set={set} numeric />
-              <Choices labels={methods} value={method} set={choose} />
-              <Problem message={error} />
-              <Button style={sale.gap} onPress={confirm}>
-                Записать платёж
-              </Button>
-            </>
+          {route.name === "StaffCatalog" ? (
+            <Bar back="Мой доступ" />
           ) : (
-            <Small>Всё оплачено.</Small>
+            <Header navigation={navigation} />
           )}
+          <Row>
+            <StaffTitle>Каталог</StaffTitle>
+            <Add label="Добавить позицию" onPress={add} />
+          </Row>
         </>
       )}
+      <SearchBox text={q} set={set} placeholder="Товар или услуга" />
+      <Tabs labels={["Все", "Товары", "Услуги"]} index={index} set={choose} />
+      {list.map((i) => (
+        <Line
+          key={i.id}
+          title={i.name}
+          detail={
+            (i.service ? "Услуга" : "Товар") +
+            (i.variants.length > 1 ? " · " + i.variants.length + " вар." : "")
+          }
+          picture={<Thumb item={i} size={50} />}
+          from={i.variants.length > 1}
+          amount={Math.min(...i.variants.map((v) => v[1]))}
+          hint={"за " + i.unit}
+          onPress={() =>
+            pick
+              ? navigation.push("StaffVariant", { ...route.params, item: i.id })
+              : navigation.push("Editor", { id: i.id })
+          }
+        />
+      ))}
+      {!list.length && <Small style={sale.gap}>Нет подходящих позиций.</Small>}
+      {pick && db.member.rights.includes("catalog") && (
+        <Link onPress={add}>Добавить в каталог</Link>
+      )}
     </Page>
+  );
+}
+export function StaffCatalog(props) {
+  return <Products {...props} />;
+}
+export function StaffItems(props) {
+  return <Products {...props} pick />;
+}
+export function StaffVariant({ navigation, route }) {
+  const { db } = useStore(),
+    { clientId, item, estimate } = route.params;
+  const product = db.items.find((i) => i.id === item);
+  const [qty, count] = useState("1"),
+    [v, select] = useState(0);
+  if (!product) return null;
+  const valid = /^[1-9]\d*$/.test(qty) && Number(qty) <= 100000;
+  const price = Number(qty) * product.variants[v][1];
+  const begin = () => {
+    const params = { clientId, item, qty: Number(qty), variant: v };
+    if (estimate)
+      Object.assign(params, {
+        ...estimate,
+        deposit: Math.round((estimate.deposit * price) / estimate.base),
+      });
+    delete params.base;
+    navigation.push("Checkout", params);
+  };
+  return (
+    <Page>
+      <Step n={2} />
+      <StaffTitle>{product.name}</StaffTitle>
+      {product.variants.map(([label, value], i) => (
+        <Tap
+          key={i}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: i === v }}
+          onPress={() => select(i)}
+        >
+          <Row style={sale.line}>
+            <T>{label || product.unit}</T>
+            <T b color={i === v ? rust : ink}>
+              {money(value)}
+            </T>
+          </Row>
+        </Tap>
+      ))}
+      <Input label="Количество" value={qty} numeric set={count} />
+      {valid ? (
+        <T b style={sale.gap}>
+          {money(price)}
+        </T>
+      ) : (
+        <Problem message="Укажите количество от 1 до 100 000." />
+      )}
+      <Button disabled={!valid} onPress={begin}>
+        Выбрать условия
+      </Button>
+    </Page>
+  );
+}
+export function StaffCalculator({ navigation }) {
+  const { db } = useStore(),
+    plans = templates(db),
+    plan = defaultPlan(db);
+  const [selected, select] = useState(plan.id),
+    [values, change] = useState({
+      base: "60000",
+      deposit: String(600 * plan.deposit),
+      months: String(plan.months),
+      pct: String(plan.pct),
+    });
+  const { width, fontScale } = useWindowDimensions();
+  const col = width / fontScale >= 320;
+  const read = (k) => values[k].replace(/\s/g, "").replace(",", ".");
+  const n = (k) => (/^\d+(\.\d{1,2})?$/.test(read(k)) ? Number(read(k)) : NaN);
+  let terms, problem;
+  try {
+    terms = quote(n("base"), n("deposit"), n("months"), n("pct"));
+  } catch (e) {
+    problem = e.message;
+  }
+  const usePlan = (p) => {
+    select(p.id);
+    change({
+      ...values,
+      deposit: String(Math.round(((n("base") || 0) * p.deposit) / 100)),
+      months: String(p.months),
+      pct: String(p.pct),
+    });
+  };
+  const field = (k, label) => (
+    <View style={col ? flex : undefined}>
+      <Input
+        label={label}
+        numeric
+        keyboardType={k === "pct" ? "decimal-pad" : "number-pad"}
+        value={values[k]}
+        selectTextOnFocus
+        set={(v) => {
+          select(null);
+          change({ ...values, [k]: v });
+        }}
+      />
+    </View>
+  );
+  return (
+    <Page>
+      <Header navigation={navigation} />
+      <StaffTitle>Калькулятор</StaffTitle>
+      <Row style={{ flexWrap: "wrap", gap: 6 }}>
+        {plans.map((p) => (
+          <Tap
+            key={p.id}
+            onPress={() => usePlan(p)}
+            accessibilityState={{ selected: p.id === selected }}
+            style={{
+              flexGrow: 1,
+              padding: 9,
+              justifyContent: "center",
+              borderRadius: 25,
+              borderWidth: 1,
+              borderColor: border,
+              backgroundColor: p.id === selected ? ink : "transparent",
+            }}
+          >
+            <T size={14} b center color={p.id === selected ? white : ink}>
+              {p.name}
+            </T>
+          </Tap>
+        ))}
+      </Row>
+      {terms ? (
+        <View
+          style={[
+            sale.block,
+            { backgroundColor: ink, borderRadius: 20, gap: 8, padding: 18 },
+          ]}
+        >
+          <Small color={white}>Платёж в месяц</Small>
+          <T size={36} b color={white}>
+            {money(terms.parts[0])}
+          </T>
+          {[
+            ["Наценка", terms.extra],
+            ["Цена по договору", terms.total],
+          ].map(([k, v]) => (
+            <Row key={k} adapt>
+              <Small color={gold}>{k}</Small>
+              <T b color={white}>
+                {money(v)}
+              </T>
+            </Row>
+          ))}
+        </View>
+      ) : (
+        <Problem message={problem} />
+      )}
+      <View style={{ flexDirection: col ? "row" : "column", gap: 10 }}>
+        {field("base", "Стоимость, ₽")}
+        {field("deposit", "Первый взнос, ₽")}
+      </View>
+      <View style={{ flexDirection: col ? "row" : "column", gap: 10 }}>
+        {field("months", "Платежей")}
+        {field("pct", "Наценка за срок, %")}
+      </View>
+      <Button
+        style={sale.gap}
+        disabled={!terms}
+        onPress={() =>
+          navigation.push("StaffSale", {
+            estimate: {
+              base: n("base"),
+              deposit: n("deposit"),
+              months: n("months"),
+              pct: n("pct"),
+              custom: !selected,
+              plan: selected,
+            },
+          })
+        }
+      >
+        Выбрать товар или услугу
+      </Button>
+      <Small>
+        Для оформления нужна позиция из каталога. Сумма и взнос пересчитаются по
+        её цене.
+      </Small>
+    </Page>
+  );
+}
+
+export function StaffPayment({ navigation, route }) {
+  const { db, rightsUpdated, paid } = useStore();
+  const initial = React.useRef(rightsUpdated);
+  if (!db.member.rights.includes("payments"))
+    return <StaffNotice done={() => navigation.popToTop()} />;
+  const deal = db.queue?.find((d) => d.id === route.params.id);
+  if (!deal)
+    return (
+      <Page>
+        <Bar back="Назад" />
+        <StaffTitle>Нет открытого платежа</StaffTitle>
+        <Button onPress={() => navigation.popToTop()}>
+          К доступным разделам
+        </Button>
+      </Page>
+    );
+  return (
+    <Payment
+      key={deal.id}
+      staffDeal={deal}
+      navigation={navigation}
+      route={{
+        ...route,
+        params: {
+          id: deal.id,
+          initialAmount: route.params.initialAmount,
+          rightsUpdated:
+            !!route.params.updated || rightsUpdated !== initial.current,
+        },
+      }}
+      completed={(value) => {
+        paid?.(value);
+        navigation.popToTop();
+      }}
+    />
   );
 }

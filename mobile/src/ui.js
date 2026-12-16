@@ -381,9 +381,20 @@ export function Bar({ back, children, dark, onBack, storeName }) {
         >
           {back}
         </Link>
+      ) : storeName ? (
+        <Row style={{ flexShrink: 1, justifyContent: "flex-start" }}>
+          <Image
+            source={require("../assets/mark.png")}
+            style={{ width: 36, height: 36, marginLeft: -5 }}
+            resizeMode="contain"
+          />
+          <T title size={19}>
+            {storeName}
+          </T>
+        </Row>
       ) : (
-        <T title size={storeName ? 19 : 24}>
-          {storeName || "Rass"}
+        <T title size={24}>
+          Rass
         </T>
       )}
       {children}
