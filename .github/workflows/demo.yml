@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday, team, welcome]
+        options: [both, ios, android, sheet, workday, team, welcome, review]
       intel:
         type: boolean
         default: false
@@ -52,6 +52,9 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$RUNNER_TEMP/out/Build/Products/Release-iphonesimulator/Rass.app"
           pages="list deal schedule profile calc catalog item checkout more"
+          if [[ "$TARGET" == review ]]; then
+            pages="phone create first newclient firstitem returning wrongpin otp list more checkout team addstaff handoff staffhome editstaff resetstaff taken closestaff restorestaff entry welcome"
+          fi
           if [[ "$TARGET" == welcome ]]; then
             pages="welcome phone otp create first newclient firstitem returning wrongpin entry list more"
           fi
@@ -89,6 +92,11 @@ jobs:
             kill -INT "$recorder" || true
             wait "$recorder" || true
             test -s previews/Rass-motion.mp4
+          fi
+          # Cold simulator launches can still show SpringBoard at the first capture.
+          if [[ "$TARGET" != sheet ]]; then
+            xcrun simctl launch "$device" app.rass.mobile -RassPreview list
+            sleep 40
           fi
           for page in $pages; do
             xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
