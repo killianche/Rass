@@ -129,6 +129,7 @@ export function makeServer({ path, today = moscow, sendCode }) {
  CREATE TABLE IF NOT EXISTS staff_sessions(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,member INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS live_staff(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,blocked INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS requests(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(shop,id));
+ CREATE TABLE IF NOT EXISTS payment_attempts(shop INTEGER NOT NULL REFERENCES shops(id),id TEXT NOT NULL,actor INTEGER NOT NULL,applied INTEGER NOT NULL,PRIMARY KEY(shop,id));
  CREATE TABLE IF NOT EXISTS images(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(shop,id));`);
   const get = (q, ...args) => sql.prepare(q).get(...args);
   const run = (q, ...args) => sql.prepare(q).run(...args);
@@ -474,6 +475,16 @@ export function makeServer({ path, today = moscow, sendCode }) {
       const member = resolve(state, memberId);
       if (member)
         requireThat(allowed(state.db, member, c), 403, "Недостаточно прав.");
+      if (c.type === "payment")
+        requireThat(
+          !get(
+            "SELECT 1 FROM payment_attempts WHERE shop=? AND id=? AND applied=0",
+            shop,
+            c.id,
+          ),
+          409,
+          "Попытка уже закрыта. Проверьте запись.",
+        );
       if (old) {
         requireThat(
           old.hash === fingerprint,
@@ -529,6 +540,13 @@ export function makeServer({ path, today = moscow, sendCode }) {
         shop,
       );
       run("INSERT INTO requests VALUES(?,?,?)", shop, c.id, fingerprint);
+      if (c.type === "payment")
+        run(
+          "INSERT INTO payment_attempts VALUES(?,?,?,1)",
+          shop,
+          c.id,
+          memberId ?? 0,
+        );
       return project(snapshot(shop), member);
     });
   }
@@ -619,6 +637,42 @@ export function makeServer({ path, today = moscow, sendCode }) {
         }
         if (post && route === "commands")
           return send(await command(shop, data, memberId, hash));
+        // Fence a missing payment in the same transaction as the status read.
+        // A delayed original packet cannot land after the operator returns to editing.
+        if (post && /^status\/[a-f0-9-]{36}$/.test(route)) {
+          requireThat(data?.type === "payment");
+          return send(
+            transaction(() => {
+              const id = route.slice(7),
+                actor = memberId ?? 0;
+              const found = get(
+                "SELECT actor,applied FROM payment_attempts WHERE shop=? AND id=?",
+                shop,
+                id,
+              );
+              if (found)
+                requireThat(found.actor === actor, 403, "Запись недоступна.");
+              else {
+                requireThat(
+                  !get(
+                    "SELECT 1 FROM requests WHERE shop=? AND id=?",
+                    shop,
+                    id,
+                  ),
+                  409,
+                  "Проверьте журнал операций.",
+                );
+                run(
+                  "INSERT INTO payment_attempts VALUES(?,?,?,0)",
+                  shop,
+                  id,
+                  actor,
+                );
+              }
+              return { ...visible(), applied: !!found?.applied, checked: id };
+            }),
+          );
+        }
         if (!post && /^status\/[a-f0-9-]{36}$/.test(route)) {
           const applied = !!get(
             "SELECT id FROM requests WHERE shop=? AND id=?",

@@ -377,7 +377,14 @@ export function Connected({ local, Workspace }) {
       resetStack((n) => n + 1);
     if (latest.reconciled) notice(latest);
   }
-  async function run(work, done, refresh = false, lookup = false, onIssue) {
+  async function run(
+    work,
+    done,
+    refresh = false,
+    lookup = false,
+    onIssue,
+    quiet = false,
+  ) {
     if (lock.current || !alive.current) return;
     lock.current = true;
     if (refresh) spin(true);
@@ -385,12 +392,17 @@ export function Connected({ local, Workspace }) {
     try {
       const next = await work();
       if (!alive.current) return;
-      if (refresh && permissionsChanged(next)) {
+      if (!lookup && permissionsChanged(next)) {
         receiveRights(next);
         return;
       }
       if (lookup) {
         done(next);
+        return;
+      }
+      // Keep the navigation stack and any unrelated draft while a receipt settles.
+      if (next.pending || (state.pending && next.reconciled)) {
+        accept(next);
         return;
       }
       if (
@@ -414,6 +426,12 @@ export function Connected({ local, Workspace }) {
         accept(null);
         show(e.message);
         await api.current.forget();
+      } else if (state.pending && !e.status) {
+        if (!quiet)
+          Alert.alert(
+            "Связь не восстановлена",
+            "Проверим запись, когда появится связь.",
+          );
       } else if (state.db.member && [403, 409].includes(e.status)) {
         try {
           const latest = await api.current.read();
@@ -469,7 +487,12 @@ export function Connected({ local, Workspace }) {
         run(
           async () => {
             const latest = await api.current.read();
-            if (latest.reconciled || permissionsChanged(latest)) return latest;
+            if (
+              latest.pending ||
+              latest.reconciled ||
+              permissionsChanged(latest)
+            )
+              return latest;
             if (latest.version !== state.version || latest.day !== state.day) {
               Alert.alert(
                 "Данные изменились",
@@ -486,6 +509,13 @@ export function Connected({ local, Workspace }) {
     });
     let active = true,
       checking = false;
+    const check =
+      state.pending?.status === "waiting"
+        ? setInterval(() => {
+            if (AppState.currentState === "active" && !lock.current)
+              run(() => api.current.read(), null, true, false, undefined, true);
+          }, 12000)
+        : null;
     const timer = state.db.member
       ? setInterval(async () => {
           if (checking || lock.current || AppState.currentState !== "active")
@@ -521,6 +551,7 @@ export function Connected({ local, Workspace }) {
     return () => {
       active = false;
       clearInterval(timer);
+      clearInterval(check);
       sub.remove();
     };
   }, [state]);
@@ -603,6 +634,24 @@ export function Connected({ local, Workspace }) {
           remote: true,
           imageSource: api.current.image,
           logout: exit,
+          pending: state.pending,
+          verified: state.receipt,
+          checkPayment: refreshNow,
+          retryPayment: () =>
+            run(async () => {
+              const next = await api.current.retryPayment(state.pending.id);
+              return next.pending || next.reconciled
+                ? next
+                : {
+                    ...next,
+                    receipt: {
+                      dealId: state.pending.dealId,
+                      value: state.pending.event.value,
+                    },
+                  };
+            }),
+          discardPayment: (done) =>
+            run(() => api.current.discardPayment(state.pending.id), done),
           refresh: refreshNow,
           refreshing,
         }}

@@ -1,3 +1,4 @@
+import { PaymentCheck, PendingRow } from "./Safety";
 import { submitCommand } from "./commands.mjs";
 import React, { useRef, useState } from "react";
 import { View, Image } from "react-native";
@@ -57,23 +58,39 @@ function Buyer({ d, detail }) {
 function description(d) {
   return [d.name, d.spec, date(d.start, true)].filter(Boolean).join(" · ");
 }
-export function Payment({ route, navigation, staffDeal, completed }) {
-  const { db, commit } = useStore(),
+export function Payment(props) {
+  const { pending, db } = useStore(),
+    seen = useRef(false);
+  const id = props.route.params.id;
+  if (pending?.dealId === id) seen.current = true;
+  if (seen.current) return <PaymentCheck {...props} />;
+  if (!props.staffDeal && !db.deals.some((d) => d.id === id))
+    return (
+      <Page>
+        <Bar back="Назад" />
+        <Small>Договор недоступен</Small>
+      </Page>
+    );
+  return <PaymentEntry {...props} />;
+}
+function PaymentEntry({ route, navigation, staffDeal, completed }) {
+  const { db, commit, pending } = useStore(),
+    restored = route.params.draft,
     d = staffDeal ?? db.deals.find((x) => x.id === route.params.id);
   const old = d.events.find((x) => x.key === route.params.edit);
   const [text, set] = useState(
       String(
         route.params.cancel
           ? "0"
-          : (old?.value ?? route.params.initialAmount ?? ""),
+          : (route.params.initialAmount ?? old?.value ?? ""),
       ),
     ),
-    [when, setDate] = useState(old?.date || day),
-    [method, choose] = useState(old?.method || methods[0]),
-    [reason, explain] = useState(""),
-    [memo, note] = useState(old?.memo || ""),
+    [when, setDate] = useState(restored?.date || old?.date || day),
+    [method, choose] = useState(restored?.method || old?.method || methods[0]),
+    [reason, explain] = useState(restored?.reason || ""),
+    [memo, note] = useState(restored?.memo ?? old?.memo ?? ""),
     [draft, type] = useState(""),
-    [picture, photo] = useState(old?.photo),
+    [picture, photo] = useState(restored ? restored.photo : old?.photo),
     [dialog, open] = useState(""),
     [error, msg] = useState(""),
     [busy, wait] = useState(false);
@@ -93,6 +110,7 @@ export function Payment({ route, navigation, staffDeal, completed }) {
           ? "Укажите сумму в целых рублях."
           : "";
   const valid =
+    !pending &&
     !issues &&
     Number.isSafeInteger(value) &&
     (!old || !!reason.trim()) &&
@@ -177,6 +195,12 @@ export function Payment({ route, navigation, staffDeal, completed }) {
           style={{ backgroundColor: "#e4ebdf", padding: 12, borderRadius: 12 }}
         >
           Права обновлены. Можно продолжить.
+        </Small>
+      )}
+      {pending && (
+        <Small style={sale.gap}>
+          До сохранения проверьте предыдущий платёж по договору №{" "}
+          {pending.dealId}. Ввод сохранится на этом экране.
         </Small>
       )}
       <Heading>{old ? "Исправление" : "Записать платёж"}</Heading>
@@ -327,6 +351,7 @@ export function Payment({ route, navigation, staffDeal, completed }) {
           <Link onPress={() => photo(null)}>Убрать фото</Link>
         </>
       )}
+      <PendingRow navigation={navigation} />
       <Button disabled={!valid} onPress={() => open("confirm")}>
         Проверить запись
       </Button>

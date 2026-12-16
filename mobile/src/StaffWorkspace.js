@@ -1,3 +1,4 @@
+import { PendingRow, PaymentCheck } from "./Safety";
 import React, { useState } from "react";
 import { View, Image, useWindowDimensions } from "react-native";
 import {
@@ -256,6 +257,7 @@ export function StaffDeals({ navigation, route }) {
         )}
       </Row>
       {!!notice && <Banner>{notice}</Banner>}
+      {can("payments") && <PendingRow navigation={navigation} />}
       {can("payments") ? (
         <>
           {!can("sales") && (
@@ -703,11 +705,17 @@ export function StaffCalculator({ navigation }) {
 }
 
 export function StaffPayment({ navigation, route }) {
-  const { db, rightsUpdated, paid } = useStore();
+  const { db, rightsUpdated, paid, pending, verified } = useStore();
   const initial = React.useRef(rightsUpdated);
   if (!db.member.rights.includes("payments"))
     return <StaffNotice done={() => navigation.popToTop()} />;
   const deal = db.queue?.find((d) => d.id === route.params.id);
+  if (
+    !deal &&
+    (pending?.dealId === route.params.id ||
+      verified?.dealId === route.params.id)
+  )
+    return <PaymentCheck navigation={navigation} route={route} />;
   if (!deal)
     return (
       <Page>
@@ -728,6 +736,7 @@ export function StaffPayment({ navigation, route }) {
         params: {
           id: deal.id,
           initialAmount: route.params.initialAmount,
+          draft: route.params.draft,
           rightsUpdated:
             !!route.params.updated || rightsUpdated !== initial.current,
         },

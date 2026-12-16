@@ -1,3 +1,4 @@
+import { PendingRow, PaymentSummary } from "./Safety";
 import { Stamp } from "./Welcome";
 import { shift } from "./workday.mjs";
 import { shopInfo } from "./shops.mjs";
@@ -159,6 +160,7 @@ export function Deals({ navigation }) {
           onPress={() => navigation.push("Clients", { pick: true })}
         />
       </Row>
+      <PendingRow navigation={navigation} />
       {search && (
         <SearchBox
           text={query}
@@ -244,7 +246,7 @@ export function Deals({ navigation }) {
   );
 }
 export function Deal({ route, navigation }) {
-  const { db } = useStore(),
+  const { db, pending, verified } = useStore(),
     d = db.deals.find((x) => x.id === route.params.id);
   const [tab, select] = useState(0),
     [modal, show] = useState(""),
@@ -257,6 +259,11 @@ export function Deal({ route, navigation }) {
         <Bar back="Рассрочки" />
       </Page>
     );
+  if (
+    !route.params.full &&
+    (pending?.dealId === d.id || verified?.dealId === d.id)
+  )
+    return <PaymentSummary navigation={navigation} d={d} />;
   const s = summary(d),
     note = d.events.find((e) => e.note),
     progress = s.paid / d.total;
@@ -361,7 +368,9 @@ export function Deal({ route, navigation }) {
         />
         <Pair small label="Остаток" value={money(s.rest)} />
       </View>
-      {s.rest > 0 ? (
+      {pending?.dealId === d.id ? (
+        <PendingRow navigation={navigation} />
+      ) : s.rest > 0 ? (
         <Button
           style={sale.gap}
           onPress={() => navigation.push("Payment", { id: d.id })}
@@ -389,6 +398,9 @@ export function Deal({ route, navigation }) {
           Журнал
         </Link>
       </Row>
+      <Link onPress={() => navigation.push("ReceiptHistory", { id: d.id })}>
+        История взносов
+      </Link>
       <Tabs labels={["Обзор", "История", "Товар"]} index={tab} set={select} />
       {tab === 0 && (
         <>

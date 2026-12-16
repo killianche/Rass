@@ -243,3 +243,214 @@ test("Первый вход владельца • подтверждение, �
   await second.logout();
   assert.equal((await one().restore()).shopId, state.shopId);
 });
+
+test("Safety • потерянная попытка, поздний пакет, ручной повтор и проверка после перезапуска", async (t) => {
+  const server = makeServer({ path: ":memory:", today: () => "2026-12-16" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/v1";
+  const storage = new Map();
+  const vault = {
+    getItemAsync: (k) => storage.get(k),
+    setItemAsync: (k, v) => storage.set(k, v),
+    deleteItemAsync: (k) => storage.delete(k),
+  };
+  let lost,
+    mode = "ok",
+    writes = 0;
+  const request = async (address, init) => {
+    if (mode === "offline") throw Error("offline");
+    if (
+      address.endsWith("/commands") &&
+      JSON.parse(init.body).type === "payment"
+    ) {
+      writes++;
+      if (mode === "hold") {
+        lost = [address, init];
+        mode = "offline";
+        throw Error("lost");
+      }
+      if (mode === "reject")
+        return new Response(JSON.stringify({ error: "Проверьте запись" }), {
+          status: 409,
+        });
+      if (mode === "drop") {
+        await fetch(address, init);
+        mode = "offline";
+        throw Error("response");
+      }
+    }
+    return fetch(address, init);
+  };
+  const config = { url, vault, uuid: randomUUID, request };
+  const a = makeClient(config);
+  let state = await a.auth("register", {
+    phone: "+70000000029",
+    name: "Тест",
+    owner: "Анна",
+    password: randomUUID(),
+  });
+  for (const [type, data] of [
+    ["client", { name: "Покупатель", phone: "+70000000028" }],
+    [
+      "item",
+      { name: "Товар", unit: "шт.", service: false, variants: [["", 15000]] },
+    ],
+    [
+      "deal",
+      {
+        key: randomUUID(),
+        item: 1,
+        variant: 0,
+        qty: 1,
+        clientId: 1,
+        months: 3,
+        pct: 0,
+        deposit: 0,
+      },
+    ],
+  ])
+    state = await a.save(state, { type, data });
+  const pay = {
+    type: "payment",
+    data: {
+      id: 125,
+      event: {
+        key: randomUUID(),
+        date: state.day,
+        value: 5000,
+        method: "Наличные",
+      },
+    },
+  };
+  mode = "hold";
+  const pending = await a.save(state, pay);
+  assert.equal(pending.pending.status, "waiting");
+  assert.equal(pending.db.deals[0].events.length, 0);
+  await assert.rejects(a.save(pending, pay));
+  mode = "ok";
+  const b = makeClient(config);
+  const missing = await b.restore();
+  assert.equal(missing.pending.status, "missing");
+  assert.equal(writes, 1);
+  assert.equal((await fetch(...lost)).status, 409);
+  assert.equal((await b.read()).pending.status, "missing");
+  const ok = await b.retryPayment(missing.pending.id);
+  assert.equal(ok.db.deals[0].events.length, 1);
+  assert.equal(ok.db.deals[0].events[0].key, pay.data.event.key);
+  await assert.rejects(b.retryPayment(missing.pending.id));
+  mode = "drop";
+  const uncertain = await b.save(ok, {
+    ...pay,
+    data: { ...pay.data, event: { ...pay.data.event, key: randomUUID() } },
+  });
+  assert.equal(uncertain.pending.status, "waiting");
+  mode = "ok";
+  const confirmed = await b.read();
+  assert(confirmed.applied && !confirmed.pending);
+  assert.equal(confirmed.db.deals[0].events.length, 2);
+  assert.equal(writes, 3);
+  mode = "hold";
+  const next = await b.save(confirmed, {
+    ...pay,
+    data: { ...pay.data, event: { ...pay.data.event, key: randomUUID() } },
+  });
+  await assert.rejects(b.discardPayment(next.pending.id));
+  mode = "ok";
+  const checked = await b.read();
+  const returned = await b.discardPayment(checked.pending.id);
+  assert(!returned.pending);
+  assert.equal(writes, 4);
+  const ownerSession = await vault.getItemAsync("rass.session.v2");
+  const staff = {
+    name: "Лейла",
+    login: "leyla.test",
+    password: randomUUID(),
+    rights: ["payments"],
+  };
+  const withStaff = await b.save(returned, { type: "staff", data: staff });
+  const worker = makeClient(config);
+  const employee = await worker.auth("employee", {
+    login: staff.login,
+    password: staff.password,
+  });
+  await assert.rejects(worker.save(withStaff, pay));
+  await assert.rejects(b.save(employee, pay));
+  const attempt = () => ({
+    ...pay,
+    data: { ...pay.data, event: { ...pay.data.event, key: randomUUID() } },
+  });
+  mode = "hold";
+  const staffPending = await worker.save(employee, attempt());
+  mode = "ok";
+  assert(!(await b.read()).pending);
+  const staffMissing = await worker.read();
+  assert.equal(staffMissing.pending.id, staffPending.pending.id);
+  mode = "reject";
+  await assert.rejects(
+    worker.retryPayment(staffMissing.pending.id),
+    (e) => e.status === 409,
+  );
+  mode = "ok";
+  assert.equal((await worker.read()).pending?.id, staffMissing.pending.id);
+  const staffId = withStaff.db.staff[0].id;
+  const changed = await b.save(withStaff, {
+    type: "staff",
+    data: { id: staffId, rights: ["sales"] },
+  });
+  const limited = await worker.read();
+  assert(!limited.pending && !limited.receipt);
+  assert(!limited.db.queue);
+  await assert.rejects(worker.retryPayment(staffPending.pending.id));
+  mode = "hold";
+  const draft = attempt();
+  draft.data.event.photo = "data:image/jpeg;base64,QUJD";
+  await b.save(changed, draft);
+  mode = "ok";
+  const fresh = makeClient(config);
+  const another = await fresh.auth("register", {
+    phone: "+70000000039",
+    name: "Другой",
+    owner: "Анна",
+    password: randomUUID(),
+  });
+  assert(!another.pending);
+  await assert.rejects(fresh.save(changed, pay));
+  const other = makeClient(config);
+  const original = await b.read();
+  assert(original.pending.canRetry);
+  await vault.setItemAsync("rass.session.v2", ownerSession);
+  const withoutPhoto = await other.restore();
+  assert(withoutPhoto.pending.missingPhoto && !withoutPhoto.pending.canRetry);
+  assert(
+    (await other.retryPayment(withoutPhoto.pending.id)).pending.missingPhoto,
+  );
+  await other.discardPayment(withoutPhoto.pending.id);
+  mode = "hold";
+  const stale = await b.save(changed, attempt());
+  mode = "ok";
+  await assert.rejects(
+    other.save(changed, {
+      type: "client",
+      data: { name: "Ирина", phone: "+70000000055" },
+    }),
+    /предыдущую запись/,
+  );
+  const independent = makeClient({
+    ...config,
+    vault: {
+      getItemAsync: (k) => (k === "rass.session.v2" ? ownerSession : null),
+      setItemAsync: () => {},
+      deleteItemAsync: () => {},
+    },
+  });
+  await independent.restore();
+  await independent.save(changed, {
+    type: "client",
+    data: { name: "Ирина", phone: "+70000000055" },
+  });
+  const before = writes;
+  assert(!(await b.retryPayment(stale.pending.id)).pending.canRetry);
+  assert.equal(before, writes);
+});

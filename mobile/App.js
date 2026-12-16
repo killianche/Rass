@@ -1,3 +1,5 @@
+import { ReceiptDetail, ReceiptHistory, PaymentCheck } from "./src/Safety";
+import { safetyScreens, safetySample } from "./src/safetySamples";
 import { archiveScreens, archiveSample } from "./src/archiveSamples";
 import { ArchiveList, ArchiveConfirm, ArchiveCard } from "./src/Archive";
 import {
@@ -144,6 +146,7 @@ function ClosedPreview() {
 }
 const demos = {
   ...archiveScreens,
+  ...safetyScreens,
   locked: ["ClosedPreview", {}],
   signin: ["LoginCheck", {}],
   welcome: ["WelcomePreview", {}],
@@ -196,6 +199,9 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  ReceiptDetail,
+  ReceiptHistory,
+  PaymentCheck,
   ArchiveList,
   ArchiveConfirm,
   ArchiveCard,
@@ -462,6 +468,10 @@ function Demo({ back }) {
     proofs.current.clear();
     session((old) => ({ ...old, active: null }));
   }
+  if (safetyScreens[preview])
+    return (
+      <Workspace value={{ ...safetySample(db, preview), commit, logout }} />
+    );
   if (employeePreview)
     return (
       <Workspace
@@ -551,6 +561,7 @@ function StaffStack({ value }) {
   const has = (k) => value.db.member.rights.includes(k);
   const staffScreens = {
     StaffRoot,
+    ...(has("payments") ? { PaymentCheck } : {}),
     ...(has("payments") || value.rightsUpdated ? { StaffPayment } : {}),
     ...(has("sales")
       ? { StaffSale, StaffItems, StaffVariant, Checkout, Review }

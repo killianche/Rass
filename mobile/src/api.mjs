@@ -14,7 +14,37 @@ export function makeClient({
   const sessionKey = "rass.session.v2",
     pendingKey = () =>
       "rass.pending.v2." + shopId + (memberId ? ".staff." + memberId : "");
-  let token, shopId, memberId;
+  let token,
+    shopId,
+    memberId,
+    attachment,
+    writing = false;
+  const paymentKey = () =>
+    pendingKey() +
+    ".payment." +
+    Array.from(url, (c) => c.charCodeAt(0).toString(16)).join("-");
+  async function pendingPayment() {
+    const raw = await vault.getItemAsync(paymentKey());
+    return raw ? JSON.parse(raw) : null;
+  }
+  function pendingState(state, attempt, status) {
+    const { id, data, photo, version, day } = attempt;
+    const event = { ...data.event };
+    if (photo && attachment?.id === id) event.photo = attachment.data;
+    const pending = {
+      id,
+      dealId: data.id,
+      event,
+      status,
+      missingPhoto: !!photo && !event.photo,
+      canRetry:
+        status === "missing" &&
+        state.day === day &&
+        state.version === version &&
+        (!photo || !!event.photo),
+    };
+    return { ...state, reconciled: false, receipt: undefined, pending };
+  }
   async function call(route, body, authenticated = true) {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), timeout);
@@ -55,11 +85,39 @@ export function makeClient({
     return s;
   }
   async function forget() {
+    attachment = undefined;
     token = undefined;
     shopId = memberId = undefined;
     await vault.deleteItemAsync(sessionKey);
   }
   async function read() {
+    const attempt = await pendingPayment();
+    if (attempt) {
+      const result = validate(
+        await call("status/" + attempt.id, { type: "payment" }),
+      );
+      if (result.checked !== attempt.id || typeof result.applied !== "boolean")
+        throw Error(offline);
+      const revoked =
+        result.db.member && !result.db.member.rights.includes("payments");
+      if (result.applied || revoked) {
+        await vault.deleteItemAsync(paymentKey());
+        attachment = undefined;
+        return {
+          ...result,
+          reconciled: true,
+          ...(!revoked
+            ? {
+                receipt: {
+                  dealId: attempt.data.id,
+                  value: attempt.data.event.value,
+                },
+              }
+            : {}),
+        };
+      }
+      return pendingState(result, attempt, "missing");
+    }
     const raw = await vault.getItemAsync(pendingKey());
     const p = raw && JSON.parse(raw);
     if (p && p.url === url && p.shopId === shopId) {
@@ -68,6 +126,69 @@ export function makeClient({
       return { ...result, reconciled: true };
     }
     return validate(await call("state"));
+  }
+  async function sendPayment(state, data) {
+    const previous = state.pending ? await pendingPayment() : null;
+    const lastAttachment = attachment;
+    const id = uuid(),
+      { version, day } = state;
+    const attempt = { id, version, day, data };
+    // Keep large inline photos out of SecureStore. A restart requires reattachment.
+    if (data.event.photo?.startsWith("data:")) {
+      const { photo, ...event } = data.event;
+      attachment = { id, data: photo };
+      attempt.data = { ...data, event };
+      attempt.photo = true;
+    }
+    await vault.setItemAsync(paymentKey(), JSON.stringify(attempt));
+    try {
+      const result = validate(
+        await call("commands", { type: "payment", data, id, version, day }),
+      );
+      await vault.deleteItemAsync(paymentKey());
+      attachment = undefined;
+      return result;
+    } catch (e) {
+      if (e.status >= 400 && e.status < 500 && e.status !== 408) {
+        if (previous) {
+          await vault.setItemAsync(paymentKey(), JSON.stringify(previous));
+          attachment = lastAttachment;
+        } else {
+          await vault.deleteItemAsync(paymentKey());
+          attachment = undefined;
+        }
+        throw e;
+      }
+      try {
+        return await read();
+      } catch (check) {
+        if (check.status === 401) throw check;
+        return pendingState(state, attempt, "waiting");
+      }
+    }
+  }
+  async function resolvePayment(id, retry) {
+    if (writing || !token) throw Error("Проверьте запись.");
+    writing = true;
+    try {
+      const current = await read();
+      if (current.reconciled) return current;
+      if (!current.pending || id !== current.pending.id)
+        throw Error("Статус уже изменился. Обновите данные.");
+      if (retry) {
+        if (!current.pending.canRetry) return current;
+        return await sendPayment(current, {
+          id: current.pending.dealId,
+          event: current.pending.event,
+        });
+      }
+      await vault.deleteItemAsync(paymentKey());
+      attachment = undefined;
+      const { pending, ...rest } = current;
+      return rest;
+    } finally {
+      writing = false;
+    }
   }
   return {
     read,
@@ -101,7 +222,7 @@ export function makeClient({
         (route === "login" ||
           route === "employee" ||
           route === "owner-verify") &&
-        (await vault.getItemAsync(pendingKey()))
+        ((await vault.getItemAsync(pendingKey())) || (await pendingPayment()))
       )
         return read();
       return s;
@@ -124,39 +245,54 @@ export function makeClient({
       }
     },
     async save(state, command) {
-      if (state.shopId !== shopId || !token) throw Error("Войдите заново.");
-      const last = await vault.getItemAsync(pendingKey());
-      if (last && JSON.parse(last).url === url)
-        throw Error("Сначала проверьте предыдущую запись.");
-      const id = uuid();
-      await vault.setItemAsync(
-        pendingKey(),
-        JSON.stringify({ url, shopId, id }),
-      );
+      if (writing) throw Error("Дождитесь завершения записи.");
+      writing = true;
       try {
-        const result = validate(
-          await call("commands", {
-            ...command,
-            id,
-            version: state.version,
-            day: state.day,
-          }),
+        if (
+          state.shopId !== shopId ||
+          state.db.member?.id !== memberId ||
+          !token
+        )
+          throw Error("Войдите заново.");
+        const last = await vault.getItemAsync(pendingKey());
+        if ((await pendingPayment()) || (last && JSON.parse(last).url === url))
+          throw Error("Сначала проверьте предыдущую запись.");
+        if (command.type === "payment")
+          return await sendPayment(state, command.data);
+        const id = uuid();
+        await vault.setItemAsync(
+          pendingKey(),
+          JSON.stringify({ url, shopId, id }),
         );
-        await vault.deleteItemAsync(pendingKey());
-        return result;
-      } catch (e) {
-        if (e.status >= 400 && e.status < 500) {
-          await vault.deleteItemAsync(pendingKey());
-          throw e;
-        }
-        const checked = await read();
-        if (!checked.applied)
-          throw Error(
-            "Сервер пока не подтвердил запись. Обновите данные перед повтором.",
+        try {
+          const result = validate(
+            await call("commands", {
+              ...command,
+              id,
+              version: state.version,
+              day: state.day,
+            }),
           );
-        return checked;
+          await vault.deleteItemAsync(pendingKey());
+          return result;
+        } catch (e) {
+          if (e.status >= 400 && e.status < 500) {
+            await vault.deleteItemAsync(pendingKey());
+            throw e;
+          }
+          const checked = await read();
+          if (!checked.applied)
+            throw Error(
+              "Сервер пока не подтвердил запись. Обновите данные перед повтором.",
+            );
+          return checked;
+        }
+      } finally {
+        writing = false;
       }
     },
+    retryPayment: (id) => resolvePayment(id, true),
+    discardPayment: (id) => resolvePayment(id, false),
     verifyStaff: (input) => call("employee-check", input),
     checkSession: () => call("session"),
     lookup: (number) => call("lookup/" + number),

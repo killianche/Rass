@@ -413,7 +413,7 @@ export function Ledger({ route, navigation }) {
   );
   return (
     <Page>
-      <Bar back={p.more ? "Ещё" : "Отчёты"} />
+      <Bar back={p.back ?? (p.more ? "Ещё" : "Отчёты")} />
       <Heading>{p.sales ? "Продажи" : "Поступления"}</Heading>
       {filtered ? (
         <Small>{p.iso ? labelDate(p.iso) : p.group}</Small>

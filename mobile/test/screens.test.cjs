@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -1742,4 +1742,109 @@ test("Архив • отмена возвращает исходный поис
   assert(txt(tree.root).includes("iPhone 16"));
   assert.equal(tree.root.findByType("TextInput").props.value, "128 ГБ");
   assert(!txt(tree.root).includes("Монтаж отопления"));
+});
+
+test("Safety • исправления объединяются только по цепочке записей, одинаковые взносы различаются", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  const id = 124;
+  const pay = (key, value, replaces) => {
+    db = o.record(db, id, {
+      key,
+      value,
+      replaces,
+      date: o.day,
+      method: "Наличные",
+      reason: replaces ? "Сверка" : undefined,
+    });
+  };
+  pay("a", 5000);
+  pay("b", 5000);
+  screen("ReceiptHistory", { id });
+  assert.equal(txt(tree.root).split("Зачтено").length - 1, 5);
+  pay("c", 3000, "a");
+  pay("d", 2000, "c");
+  screen("ReceiptHistory", { id });
+  assert.match(txt(tree.root), /Было 3 000/);
+  tap("История изменений");
+  assert.equal(action[0], "ReceiptDetail");
+  screen(...action);
+  assert(
+    txt(tree.root).includes("с 5 000") && txt(tree.root).includes("с 3 000"),
+  );
+  tap("Отменить запись");
+  assert.equal(action[1].cancel, true);
+  pay("e", 0, "d");
+  screen("ReceiptHistory", { id });
+  assert.match(txt(tree.root), /Не входит в расчёт/);
+  screen("ReceiptDetail", { id, edit: "e" });
+  assert(!txt(tree.root).includes("Отменить запись"));
+});
+
+test("Safety • десять состояний, сверка одним нажатием и ручной повтор на iOS и Android", (t) => {
+  const rn = mocks["react-native"],
+    dims = rn.useWindowDimensions,
+    platform = rn.Platform.OS;
+  t.after(() => {
+    rn.Platform.OS = platform;
+    rn.useWindowDimensions = dims;
+    accountTest = undefined;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  const labels = [
+    "12 000",
+    "Сумма изменена",
+    "5 000",
+    "Не входит в расчёт",
+    "Связь прервалась",
+    "Подтверждённый остаток",
+    "10 000",
+    "Не записано",
+    "Взнос не записан",
+    "Детали взноса",
+  ];
+  for (const os of ["ios", "android"])
+    for (const width of [320, 375, 402, 470]) {
+      rn.Platform.OS = os;
+      rn.useWindowDimensions = () => ({ width, height: 830, fontScale: 1 });
+      let i = 0;
+      for (const [name, route] of Object.entries(o.safetyScreens)) {
+        let checks = 0,
+          retries = 0;
+        accountTest = {
+          ...o.safetySample(o.workdayDemo(), name),
+          checkPayment: () => checks++,
+          retryPayment: () => retries++,
+        };
+        screen(...route);
+        const text = txt(tree.root);
+        assert(text.includes(labels[i++]), name + " " + text.slice(0, 140));
+        if (name === "safeEqual")
+          assert.equal(text.split("Зачтено").length - 1, 2);
+        if (name === "safeHold" || name === "safeWait") {
+          assert(!text.includes("Повторить запись"));
+          tap("Проверить запись");
+          assert.equal(checks, 1);
+          assert.equal(retries, 0);
+          screen("Payment", { id: 124 });
+          assert(txt(tree.root).includes("Проверяем платёж"));
+        }
+        if (name === "safeRetry") {
+          assert.equal(retries, 0);
+          tap("Повторить запись");
+          assert.equal(retries, 1);
+        }
+        if (name === "safeMiss") {
+          tap("Проверить перед повтором");
+          assert.equal(action[0], "PaymentCheck");
+        }
+      }
+      assert.equal(i, 10);
+    }
 });
