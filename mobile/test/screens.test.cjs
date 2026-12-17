@@ -3378,6 +3378,7 @@ for (const platform of ["ios", "android"])
     const before = JSON.stringify(db);
     screen("StoreCash");
     assert.match(txt(tree.root), /Чистый приток/);
+    assert(txt(tree.root).includes("Способ не указан" + o.money(6300)));
     tap("Журнал дня");
     screen(...action);
     assert.match(txt(tree.root), /Журнал дня/);
@@ -3387,6 +3388,11 @@ for (const platform of ["ios", "android"])
     for (let i = 0; i < 9; i++) tap("Следующий шаг");
     for (const value of [93000, 3000, 20000, 15000, 55000, 90000])
       assert(txt(tree.root).includes(o.money(value)));
+    const reduction = tree.root
+      .findAllByType("Text")
+      .find((e) => txt(e) === o.money(-10000));
+    assert.equal(Object.assign({}, ...reduction.props.style).flexShrink, 0);
+    assert(!txt(tree.root).includes("Способ не указан"));
     tap("Журнал дня");
     assert.match(txt(tree.root), /Платёж найден/);
     tap("К сверке");

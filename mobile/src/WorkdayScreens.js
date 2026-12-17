@@ -1259,12 +1259,23 @@ function DaySummary({ r, training = false, showDebt = true }) {
       <Pair label="По карте" value={money(r.card)} />
       <Pair label="Переводом" value={money(r.transfer)} />
       {!!r.other && <Pair label="Другое" value={money(r.other)} />}
+      {r.unknown && (
+        <Pair
+          label="Способ не указан"
+          value={money(r.net - r.cash - r.card - r.transfer - r.other)}
+        />
+      )}
       <Pair b label="Чистый приток" value={money(r.net)} />
       {!!r.adjustment && (
-        <Pair
-          label="Изменение цены без поступления"
-          value={money(r.adjustment)}
-        />
+        <Row adapt style={{ minHeight: 48 }}>
+          <View style={flex}>
+            <T>Изменение цены</T>
+            <Small>Без поступления</Small>
+          </View>
+          <T b style={{ flexShrink: 0 }}>
+            {money(r.adjustment)}
+          </T>
+        </Row>
       )}
     </>
   );
