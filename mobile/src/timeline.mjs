@@ -7,6 +7,7 @@ export function premium(deals) {
   let good = 0,
     bad = 0,
     overdue = 0,
+    missed = 0,
     first = null,
     late = 0,
     total = 0,
@@ -22,7 +23,18 @@ export function premium(deals) {
       receipts.push({ date: d.start, value: d.deposit, initial: true });
     for (const e of d.events)
       if (e.value > 0) receipts.push({ date: e.date, value: e.value });
+    const elapsed = d.elapsedDues ?? [];
+    for (const old of elapsed) {
+      const onTime = d.events.reduce(
+        (sum, e) => sum + (e.value > 0 && e.date <= old.date ? e.value : 0),
+        0,
+      );
+      if (onTime >= old.threshold) good++;
+      else missed++;
+    }
     for (const r of s.rows) {
+      // A partially paid row can remain at its old date after moving its balance.
+      if (elapsed.some((old) => old.date === r.date)) continue;
       if (!r.rest && r.value > 0) {
         if (r.completed && r.completed <= r.date) good++;
         else bad++;
@@ -34,7 +46,7 @@ export function premium(deals) {
   }
   rows.sort((a, b) => b.start.localeCompare(a.start));
   receipts.sort((a, b) => b.date.localeCompare(a.date));
-  const count = good + bad + overdue;
+  const count = good + bad + overdue + missed;
   return {
     rows,
     receipts,
@@ -48,6 +60,7 @@ export function premium(deals) {
     good,
     bad,
     overdue,
+    missed,
     count,
     score: count ? Math.round((100 * good) / count) : null,
   };
@@ -132,12 +145,10 @@ export function demoNetwork(stores, tag) {
       deposit: 0,
       parts: dates.map(() => 6000),
       dates,
-      events: dates
-        .slice(0, 10)
-        .map((date, i) => ({
-          date: i === 9 ? "2026-10-19" : date,
-          value: 6000,
-        })),
+      events: dates.slice(0, 10).map((date, i) => ({
+        date: i === 9 ? "2026-10-19" : date,
+        value: 6000,
+      })),
     });
   }
   return premium(

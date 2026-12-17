@@ -121,3 +121,62 @@ test("Паспорт • без номера можно отложить офо�
   });
   assert.equal(changed.clients[1].note, "Уточнить");
 });
+test("RB-26 • перенос не превращает четыре пропуска в своевременную оплату", () => {
+  let db = { deals: networkExample().map((d, i) => ({ ...d, id: i + 1 })) };
+  const revise = (value, date) =>
+    applyCommand(db, {
+      type: "revise",
+      data: {
+        id: 1,
+        input: {
+          mode: "count",
+          confirmed: true,
+          reason: "Перенос",
+          value,
+          date,
+        },
+      },
+    });
+  const snapshot = () => {
+    const p = premium(db.deals);
+    return [p.rest, p.late, p.good, p.count, p.score, p.missed, p.overdue];
+  };
+  db = revise(5, "2027-01-12");
+  assert.deepEqual(snapshot(), [28000, 0, 15, 27, 56, 4, 0]);
+  db = revise(6, "2027-02-12");
+  assert.deepEqual(snapshot(), [28000, 0, 15, 27, 56, 4, 0]);
+});
+test("RB-26 • частичный взнос, будущая дата и исправление до переноса", () => {
+  const original = { ...networkExample()[0], id: 1 };
+  original.events.unshift({ date: "2026-09-10", key: "partial", value: 2000 });
+  const revise = (d) =>
+    applyCommand(
+      { deals: [d] },
+      {
+        type: "revise",
+        data: {
+          id: 1,
+          input: {
+            mode: "count",
+            value: 5,
+            date: "2027-01-12",
+            confirmed: true,
+            reason: "Перенос",
+          },
+        },
+      },
+    ).deals[0];
+  const changed = revise(original);
+  assert.equal(premium([changed]).count, premium([original]).count);
+  assert.equal(premium([changed]).missed, 4);
+  changed.events[0].value = 5000;
+  assert.equal(premium([changed]).missed, 3);
+  assert.equal(premium([changed]).good, 3);
+  const future = {
+    ...original,
+    parts: [30000],
+    dates: ["2026-12-31"],
+    events: [],
+  };
+  assert.equal(premium([revise(future)]).count, 0);
+});

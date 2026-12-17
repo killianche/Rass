@@ -128,7 +128,6 @@ function log(db, entries) {
     ],
   };
 }
-// Price adjustments close only a verified, positive balance. Receipts stay intact.
 export function stopPayments(db, { id, action, reason, confirmed }) {
   const d = db.deals.find((d) => d.id === id);
   requireValue(
@@ -175,7 +174,11 @@ export function syncStops(before, after) {
         id: d.id,
         title: "Отметка снята автоматически",
         type: "Изменения",
-        reason: d.returned ? "Возврат" : "Нет текущей просрочки",
+        reason: d.returned
+          ? "Возврат"
+          : s.paid === summary(old).paid
+            ? "Изменены условия без нового платежа"
+            : "Нет текущей просрочки",
       });
       return next;
     }
@@ -189,6 +192,22 @@ export function syncStops(before, after) {
   const next = { ...after, deals };
   return entries.length ? log(next, entries) : next;
 }
+// Save only elapsed obligations displaced by a change of terms. Cumulative
+// thresholds let corrections re-evaluate the original dates from actual receipts.
+function keepElapsed(d, before, next) {
+  const saved = [...(d.elapsedDues ?? [])];
+  let threshold = 0;
+  for (const r of before.rows) {
+    threshold += r.value;
+    if (r.date >= day || !r.rest || saved.some((s) => s.date === r.date))
+      continue;
+    const index = next.dates.indexOf(r.date);
+    if (index >= 0 && next.parts[index] === r.value) continue;
+    saved.push({ date: r.date, threshold });
+  }
+  if (saved.length) next.elapsedDues = saved;
+}
+// Price adjustments close only a verified, positive balance. Receipts stay intact.
 export function settle(db, { id, reason, value, confirmed }) {
   const d = onlyOpen(db, id),
     before = summary(d);
@@ -223,6 +242,7 @@ export function settle(db, { id, reason, value, confirmed }) {
     parts: paidRows.map((r) => r.value - r.rest),
     dates: paidRows.map((r) => r.date),
   };
+  keepElapsed(d, before, next);
   const after = summary(next);
   requireValue(!after.rest && !after.late, "Обновите данные договора.");
   return log({ ...db, deals: db.deals.map((x) => (x === d ? next : x)) }, [
@@ -269,6 +289,7 @@ export function revise(db, id, a) {
   const d = onlyOpen(db, id);
   agreement(a);
   const { next, before, after } = propose(d, a);
+  keepElapsed(d, before, next);
   return log({ ...db, deals: db.deals.map((x) => (x === d ? next : x)) }, [
     {
       id,

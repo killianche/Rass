@@ -341,6 +341,9 @@ function Badge({ p, open }) {
           </T>
         ))}
       </Row>
+      {!!p.missed && (
+        <Small color={dim}>Пропущено до изменения условий · {p.missed}</Small>
+      )}
     </Wrap>
   );
 }
