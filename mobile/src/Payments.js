@@ -1,3 +1,4 @@
+import { ChangeReview } from "./ChangeReview";
 import { PaymentCheck, PendingRow } from "./Safety";
 import { submitCommand } from "./commands.mjs";
 import React, { useRef, useState } from "react";
@@ -383,7 +384,9 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         (message, latest) => {
           if (latest) {
             token.current = null;
-            showConflict({ prior: s.rest, message });
+            showConflict({ prior: summary(d).rest });
+            confirmSeparate(false);
+            msg("");
             open("conflict");
           } else msg(message);
         },
@@ -624,35 +627,35 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
       <Small center style={sale.gap}>
         Укажите сумму, которую магазин уже получил.
       </Small>
+      {dialog === "conflict" && conflict && (
+        <ChangeReview
+          deal={d}
+          prior={conflict.prior}
+          amount={value}
+          edit={!!route.params.edit}
+          close={close}
+          resume={close}
+          exit={() => {
+            close();
+            navigation.goBack();
+          }}
+        />
+      )}
       <Sheet
-        show={!!dialog}
+        show={dialog && dialog !== "conflict"}
         title={
-          dialog === "conflict"
-            ? "Остаток изменился"
-            : dialog === "memo"
-              ? "Заметка"
-              : similar
-                ? "Похожий платёж"
-                : "Всё верно?"
+          dialog === "memo"
+            ? "Заметка"
+            : similar
+              ? "Похожий платёж"
+              : "Всё верно?"
         }
         close={close}
       >
         <T b>
           {d.client} · {d.name}
         </T>
-        {dialog === "conflict" && conflict ? (
-          <>
-            <Problem message={conflict.message} />
-            <Pair label="Было" value={money(conflict.prior)} />
-            <Pair label="Новый остаток" value={money(s.rest)} />
-            <Pair label="Вы ввели" value={money(value)} />
-            <Small style={sale.gap}>
-              Взнос не учтён. Проверьте текущий остаток и сумму перед записью.
-            </Small>
-            <Button onPress={close}>Перепроверить сумму</Button>
-            <Link onPress={() => navigation.goBack()}>Не записывать</Link>
-          </>
-        ) : dialog === "memo" ? (
+        {dialog === "memo" ? (
           <>
             <Field
               multiline

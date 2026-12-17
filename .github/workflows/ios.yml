@@ -6,6 +6,10 @@ on:
         description: Use a backup Intel Mac when Apple Silicon runners are unavailable
         type: boolean
         default: false
+      notes:
+        description: Russian TestFlight testing instructions
+        type: string
+        default: ''
       testflight:
         description: Upload signed build to TestFlight
         required: true
@@ -20,6 +24,8 @@ jobs:
   ios:
     if: github.ref == 'refs/heads/main' && inputs.testflight
     runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
+    outputs:
+      build: ${{ steps.number.outputs.build }}
     timeout-minutes: 75
     env:
       EXPO_NO_TELEMETRY: '1'
@@ -44,8 +50,12 @@ jobs:
       - name: Select Xcode 26 on the backup Mac
         if: inputs.intel
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+      - name: Identify the signed build
+        id: number
+        run: echo "build=$((GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))" >> "$GITHUB_OUTPUT"
       - name: Prepare iOS archive
         run: |
+          node --test ../ci/external.test.mjs
           xcodebuild -version
           npm ci
           node --test ../server/test.mjs ../server/mobile.test.mjs
@@ -71,3 +81,24 @@ jobs:
           trap 'unlink "$key"' EXIT
           printf '%s' "${ASC_KEY_P8:?}" | base64 -D > "$key"
           xcrun altool --upload-app -f "$RUNNER_TEMP"/export/*.ipa -t ios --apiKey "${ASC_KEY_ID:?}" --apiIssuer "${ASC_ISSUER_ID:?}"
+
+  external:
+    needs: ios
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Confirm availability for external TestFlight testers
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          RASS_BUILD_NUMBER: ${{ needs.ios.outputs.build }}
+          RASS_NOTES: ${{ inputs.notes }}
+          RASS_EXTERNAL_GROUP_ID: ${{ vars.RASS_EXTERNAL_GROUP_ID }}
+        run: node ci/external.mjs

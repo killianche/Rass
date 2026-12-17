@@ -168,7 +168,13 @@ function WelcomePreview({ navigation, route }) {
 function ClosedPreview() {
   return <StaffNotice closed done={() => {}} />;
 }
+import {
+  ConflictPreview,
+  conflictScreens,
+  conflictData,
+} from "./src/conflictSamples";
 const demos = {
+  ...conflictScreens,
   timelineStop: ["Deal", { id: 124 }],
   timelinePaid: ["Deal", { id: 124 }],
   timelineView: ["ClientCard", { id: 1, premium: true }],
@@ -250,7 +256,7 @@ const extraScreens = {
   ArchiveList,
   ArchiveConfirm,
   ArchiveCard,
-  ...(preview ? { WelcomePreview, ClosedPreview } : {}),
+  ...(preview ? { WelcomePreview, ClosedPreview, ConflictPreview } : {}),
   Team,
   LoginCheck,
   TeamForm,
@@ -374,6 +380,8 @@ function Demo({ back }) {
         if (!alive) return;
         const data = loadStores(raw ? JSON.parse(raw) : null);
         if (preview) data.active = 0;
+        if (conflictScreens[preview])
+          data.shops[0] = conflictData(data.shops[0], preview);
         if (preview === "timelineShop")
           data.shops[0].shop = {
             ...shopInfo(data.shops[0]),

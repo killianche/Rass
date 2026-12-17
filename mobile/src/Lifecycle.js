@@ -1,3 +1,5 @@
+import { ChangeReview } from "./ChangeReview";
+import { Trail } from "./Timeline";
 import { submitCommand } from "./commands.mjs";
 import React, { useState, useRef } from "react";
 import { View } from "react-native";
@@ -13,6 +15,7 @@ import {
 } from "lucide-react-native";
 import {
   Page,
+  Sheet,
   Heading,
   Bar,
   Row,
@@ -926,22 +929,36 @@ export function Operation({ route, navigation }) {
   );
 }
 
-export function Settlement({ route, navigation }) {
+export function Settlement({
+  route,
+  navigation,
+  previewReason = "",
+  previewCheck = false,
+}) {
   const { db, commit, pending, pendingDeals } = useStore(),
     { id } = route.params,
     d = db.deals.find((x) => x.id === id);
   const s = summary(d);
   const [text, change] = useState(String(s.paid)),
-    [reason, why] = useState(""),
+    [reason, why] = useState(previewReason),
     [error, msg] = useState("");
   const version = useRef(dealVersion(d)),
     saved = useRef(false);
+  const [review, confirm] = useState(previewCheck),
+    [previous, conflict] = useState(null);
+  function recalculate() {
+    version.current = dealVersion(d);
+    change(String(s.paid));
+    msg("");
+    confirm(false);
+    conflict(null);
+  }
   const value = /^\d+$/.test(text) ? Number(text) : NaN;
   const issue =
     pending?.dealId === id || pendingDeals?.includes(id)
       ? "Сначала проверьте ожидающий платёж."
       : version.current !== dealVersion(d)
-        ? "Договор изменился. Откройте его заново."
+        ? "Договор изменился. Проверьте новый остаток."
         : !s.rest || !s.paid || d.refundRequest
           ? "Проверьте подтверждённую оплату и возвраты."
           : !Number.isSafeInteger(value)
@@ -952,7 +969,8 @@ export function Settlement({ route, navigation }) {
                 ? "Остаётся долг. Закрытие доступно по сумме оплаты."
                 : "";
   function save() {
-    if (issue || !reason.trim() || saved.current) return;
+    if (!review || issue || !reason.trim() || saved.current) return;
+    confirm(false);
     try {
       submitCommand(
         commit,
@@ -962,7 +980,11 @@ export function Settlement({ route, navigation }) {
           saved.current = true;
           navigation.replace("Settled", { id });
         },
-        msg,
+        (message, latest) => {
+          confirm(false);
+          if (latest) conflict(s.paid);
+          else msg(message);
+        },
       );
     } catch (e) {
       msg(e.message);
@@ -999,9 +1021,48 @@ export function Settlement({ route, navigation }) {
         Будущие требования и задачи закроются.
       </Small>
       <Problem message={issue || error} />
-      <Button disabled={!!issue || !reason.trim()} onPress={save}>
-        Изменить цену и закрыть
-      </Button>
+      {version.current !== dealVersion(d) && s.rest > 0 && !d.refundRequest ? (
+        <Button onPress={recalculate}>Пересчитать цену</Button>
+      ) : (
+        <Button
+          disabled={!!issue || !reason.trim()}
+          onPress={() => confirm(true)}
+        >
+          Проверить
+        </Button>
+      )}
+      <Sheet
+        show={review}
+        title="Закрыть рассрочку?"
+        close={() => confirm(false)}
+      >
+        <Buyer d={d} />
+        <Trail
+          rows={[
+            ["", "Исходная цена", money(d.total)],
+            ["", "Получено", money(s.paid)],
+            ["", "Новая цена", money(value), true],
+          ]}
+        />
+        <Pair label="Остаток" value={money(value - s.paid)} />
+        <Pair label="Новые поступления" value={money(0)} />
+        <T>{reason.trim()}</T>
+        <Problem message={issue} />
+        <Button disabled={!!issue} onPress={save}>
+          Изменить цену и закрыть
+        </Button>
+        <Link onPress={() => confirm(false)}>Отмена</Link>
+      </Sheet>
+      {previous !== null && (
+        <ChangeReview
+          price
+          deal={d}
+          prior={previous}
+          resume={recalculate}
+          close={() => conflict(null)}
+          exit={() => navigation.popTo("Deal", { id })}
+        />
+      )}
     </Page>
   );
 }
@@ -1040,8 +1101,14 @@ export function Settled({ route, navigation }) {
         value={money(change.delta)}
       />
       <T>{change.reason}</T>
+      <Pair label="Новые поступления" value={money(0)} />
       <Link onPress={() => navigation.push("Journal", { id: d.id })}>
-        Все изменения
+        Журнал рассрочки
+      </Link>
+      <Link
+        onPress={() => navigation.navigate("Отчёты", { screen: "Reports" })}
+      >
+        Отчёты
       </Link>
       <Button onPress={() => navigation.popToTop()}>К списку рассрочек</Button>
     </Page>

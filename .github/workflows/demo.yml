@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified, recheck, timeline]
+        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified, recheck, timeline, conflicts]
       intel:
         type: boolean
         default: false
@@ -66,6 +66,10 @@ jobs:
           fi
           if [[ "$TARGET" == safety ]]; then
             pages="safeHistory safeDetail safeEqual safeVoid safeWait safeHold safeDone safeMiss safeRetry safePlain"
+            signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
+          fi
+          if [[ "$TARGET" == conflicts ]]; then
+            pages="conflict1 conflict2 conflict3 conflict4 conflict5 conflict6 conflict7 conflict8 timelineSearch"
             signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
           fi
           if [[ "$TARGET" == timeline ]]; then
@@ -138,7 +142,7 @@ jobs:
             else
               sleep 12
             fi
-            if [[ "$TARGET" == safety || "$TARGET" == unified || "$TARGET" == recheck || "$TARGET" == timeline ]]; then
+            if [[ "$TARGET" == safety || "$TARGET" == unified || "$TARGET" == recheck || "$TARGET" == timeline || "$TARGET" == conflicts ]]; then
               # A ready signal from JS does not guarantee a visible native frame.
               frame="$RUNNER_TEMP/frame.png"
               for ((attempt=1; attempt<=12; attempt++)); do

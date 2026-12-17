@@ -388,7 +388,7 @@ export function Connected({ local, Workspace }) {
     lookup = false,
     onIssue,
     quiet = false,
-    payment = false,
+    reviewConflict = false,
   ) {
     if (lock.current || !alive.current) return;
     lock.current = true;
@@ -442,7 +442,7 @@ export function Connected({ local, Workspace }) {
             "Связь не восстановлена",
             "Проверим запись, когда появится связь.",
           );
-      } else if (e.status === 409 && payment && onIssue) {
+      } else if (e.status === 409 && reviewConflict && onIssue) {
         try {
           const latest = await api.current.read();
           if (permissionsChanged(latest)) {
@@ -664,7 +664,7 @@ export function Connected({ local, Workspace }) {
       false,
       onIssue,
       false,
-      command.type === "payment",
+      command.type === "payment" || command.type === "settle",
     );
   commit.verifyStaff = api.current.verifyStaff;
   commit.premium = (id, done) =>

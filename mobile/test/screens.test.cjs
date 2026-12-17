@@ -2042,8 +2042,8 @@ test("04 • при смене остатка нет автоматическо�
   type("Сумма в рублях", "7000");
   tap("Проверить запись");
   tap("Записать платёж");
-  assert(txt(tree.root).includes("Новый остаток"));
-  tap("Перепроверить сумму");
+  assert(txt(tree.root).includes("Осталось получить"));
+  tap("Вернуться к вводу");
   assert.equal(calls, 1);
 });
 
@@ -2208,6 +2208,7 @@ test("Редакция 04 • цена, журнал и сверка на дву
       assert.match(txt(tree.root), /переплат/);
       type("Новая итоговая цена", "30000");
       type("Причина изменения", "Согласовано");
+      tap("Проверить");
       tap("Изменить цену и закрыть");
       screen(...action);
       assert.match(txt(tree.root), /Рассрочка погашена/);
@@ -2995,3 +2996,111 @@ for (const platform of ["ios", "android"])
       assert.equal(db.deals.length, count + 1);
     },
   );
+
+test("5.2.1 • остаток изменился, ввод сохранён, закрытие требует нового решения", (t) => {
+  const saved = db;
+  t.after(() => {
+    db = saved;
+    accountTest = undefined;
+    act(() => tree?.unmount());
+    tree = null;
+  });
+  for (const kind of ["part", "paid", "price", "pricePaid"]) {
+    const price = kind.startsWith("price"),
+      closed = kind === "paid" || kind === "pricePaid";
+    db = o.workdayDemo();
+    const id = 124,
+      d = db.deals.find((x) => x.id === id);
+    Object.assign(d, {
+      total: 100000,
+      deposit: price ? 90000 : 70000,
+      parts: price ? [10000] : [10000, 10000, 10000],
+      dates: undefined,
+      events: [],
+    });
+    const calls = [];
+    accountTest = {
+      db,
+      commit: {
+        remote: (cmd, done, issue) => {
+          calls.push(cmd);
+          if (calls.length === 1) {
+            accountTest.db = o.record({ ...db, actingAs: "Диана" }, id, {
+              key: "other",
+              date: o.day,
+              value: closed ? o.summary(d).rest : price ? 2000 : 20000,
+              method: "Карта",
+            });
+            tree.update(
+              React.createElement(Wrapper, {
+                name: price ? "Settlement" : "Payment",
+                params: { id },
+              }),
+            );
+            issue("Договор изменился", accountTest.db);
+          } else done(accountTest.db);
+        },
+      },
+    };
+    screen(price ? "Settlement" : "Payment", { id });
+    if (price) {
+      type("Причина изменения", "Согласовано");
+      tap("Проверить");
+      tap("Отмена");
+      assert.equal(calls.length, 0);
+      tap("Проверить");
+      tap("Изменить цену и закрыть");
+    } else {
+      type("Сумма в рублях", "15000");
+      tap("Проверить запись");
+      tap("Записать платёж");
+    }
+    assert.equal(calls.length, 1);
+    assert(
+      txt(tree.root).includes(
+        closed
+          ? "Рассрочка погашена"
+          : price
+            ? "Получен платёж"
+            : "Сверх остатка",
+      ),
+      kind + " " + txt(tree.root).slice(-220),
+    );
+    tap("Последние платежи");
+    assert.match(txt(tree.root), /Диана/);
+    assert.match(txt(tree.root), /Карта/);
+    if (closed) {
+      tap("К рассрочке");
+      assert.equal(calls.length, 1);
+      continue;
+    }
+    if (price) {
+      tap("Пересчитать цену");
+      assert(
+        tree.root
+          .findAllByType("TextInput")
+          .some((x) => x.props.value === "Согласовано"),
+      );
+      tap("Проверить");
+      assert.match(txt(tree.root), /92.000/);
+      assert.equal(calls.length, 1);
+      tap("Изменить цену и закрыть");
+      assert.equal(calls[1].data.value, 92000);
+      assert.equal(calls[1].data.reason, "Согласовано");
+    } else {
+      tap("Вернуться к вводу");
+      assert(
+        tree.root
+          .findAllByType("TextInput")
+          .some((x) => x.props.value === "15000"),
+      );
+      assert.throws(() => tap("Проверить запись"));
+      type("Сумма в рублях", "10000");
+      tap("Проверить запись");
+      tap("Записать платёж");
+      assert.equal(calls[1].data.event.value, 10000);
+      assert.notEqual(calls[0].data.event.key, calls[1].data.event.key);
+    }
+    assert.equal(calls.length, 2);
+  }
+});

@@ -48,7 +48,7 @@ const surface = {
   gap: 10,
   marginVertical: 8,
 };
-function Trail({ rows, dark = false }) {
+export function Trail({ rows, dark = false }) {
   return (
     <View>
       {rows.map(([when, label, value, accent], i) => {
@@ -87,10 +87,16 @@ function Trail({ rows, dark = false }) {
               />
             </View>
             <Row adapt style={{ flex: 1, paddingVertical: 7, gap: 5 }}>
-              <T color={dark ? dim : sub} size={13} style={{ minWidth: 75 }}>
-                {when}
-              </T>
-              <T size={14} style={{ flexGrow: 1 }} color={dark ? white : ink}>
+              {!!when && (
+                <T color={dark ? dim : sub} size={13} style={{ minWidth: 75 }}>
+                  {when}
+                </T>
+              )}
+              <T
+                size={14}
+                style={{ flexGrow: 1, flexShrink: 1 }}
+                color={dark ? white : ink}
+              >
                 {label}
               </T>
               <T b color={color} size={15}>
@@ -853,24 +859,26 @@ export function PassportSearch({ navigation, route }) {
                 value={money(p.rest)}
               />
               <Pair label="Из него просрочено" value={money(p.late)} />
-              <Link onPress={() => open()}>Открыть Премиум</Link>
             </>
           )}
+          <Row adapt>
+            {p && <Link onPress={() => open()}>Открыть Премиум</Link>}
+            {client && !db.member && (
+              <Link
+                onPress={() =>
+                  navigation.push("ClientCard", {
+                    ...params,
+                    id: client.id,
+                    search: true,
+                  })
+                }
+              >
+                Открыть карточку
+              </Link>
+            )}
+          </Row>
           {client ? (
             <>
-              {!db.member && (
-                <Link
-                  onPress={() =>
-                    navigation.push("ClientCard", {
-                      ...params,
-                      id: client.id,
-                      search: true,
-                    })
-                  }
-                >
-                  Открыть карточку
-                </Link>
-              )}
               {db.member && !p && <T>{client.phone}</T>}
               {params.pick && (
                 <Button style={sale.gap} onPress={choose}>

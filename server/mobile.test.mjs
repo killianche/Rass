@@ -600,3 +600,87 @@ test("Timeline • точный поиск и изоляция паспорта 
     /0000/,
   );
 });
+
+test("5.2.1 • две сессии не могут повторно погасить остаток или сохранить устаревшую цену", async (t) => {
+  const server = makeServer({ path: ":memory:" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/v1";
+  function device() {
+    const vault = new Map();
+    return makeClient({
+      url,
+      uuid: randomUUID,
+      vault: {
+        getItemAsync: (k) => vault.get(k),
+        setItemAsync: (k, v) => vault.set(k, v),
+        deleteItemAsync: (k) => vault.delete(k),
+      },
+    });
+  }
+  const a = device(),
+    b = device(),
+    creds = {
+      phone: "+70000000095",
+      password: randomUUID(),
+      name: "Учебный",
+      owner: "Тест",
+    };
+  let state = await a.auth("register", creds);
+  const add = async (type, data) => {
+    state = await a.save(state, { type, data });
+  };
+  await add("item", {
+    name: "Товар",
+    unit: "шт.",
+    service: false,
+    variants: [["", 100000]],
+  });
+  await add("client", { name: "Тест", phone: "+70000000089" });
+  const sale = (deposit) =>
+    add("deal", {
+      key: randomUUID(),
+      item: 1,
+      qty: 1,
+      variant: 0,
+      clientId: 1,
+      months: 3,
+      pct: 0,
+      deposit,
+    });
+  await sale(70000);
+  const stale = await b.auth("login", creds);
+  const pay = (id, value) => ({
+    type: "payment",
+    data: {
+      id,
+      event: { key: randomUUID(), value, date: state.day, method: "Карта" },
+    },
+  });
+  const reject = (promise) => assert.rejects(promise, (e) => e.status === 409);
+  state = await a.save(state, pay(125, 20000));
+  await reject(b.save(stale, pay(125, 15000)));
+  const updated = await b.read();
+  assert.equal(updated.db.deals[0].events.length, 1);
+  await assert.rejects(b.save(updated, pay(125, 15000)));
+  state = await a.save(state, pay(125, 10000));
+  await reject(b.save(updated, pay(125, 10000)));
+  assert.equal((await b.read()).db.deals[0].events.length, 2);
+  await sale(90000);
+  const old = await b.read();
+  const settle = (value) => ({
+    type: "settle",
+    data: { id: 126, confirmed: true, reason: "Согласовано", value },
+  });
+  state = await a.save(state, pay(126, 2000));
+  await reject(b.save(old, settle(90000)));
+  const latest = await b.read();
+  const deal = (s) => s.db.deals.find((d) => d.id === 126);
+  assert.equal(deal(latest).total, 100000);
+  await assert.rejects(b.save(latest, settle(90000)));
+  const closed = await b.save(latest, settle(92000));
+  assert.equal(deal(closed).priceChange.delta, -8000);
+  assert.deepEqual(deal(closed).events, deal(latest).events);
+  await reject(a.save(state, settle(92000)));
+});
