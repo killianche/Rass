@@ -24,7 +24,7 @@ sys.exit(subprocess.run(command, timeout=900).returncode)
 PYTHON
 kill -INT "$recorder" || true
 wait "$recorder" || true
-for name in talk premiumScroll overview graph controls back;do
+for name in talk premiumScroll overview graph controls pinnedGraph restored back;do
   shot=$(find "$cli" "$PWD" "$HOME/.maestro" -name "Rass-$name.png" -print -quit 2>/dev/null || true)
   if [[ -n "$shot" && "$shot" != "$PWD/previews/Rass-$name.png" ]]; then
     cp "$shot" "previews/Rass-$name.png"

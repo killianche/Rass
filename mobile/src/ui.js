@@ -502,7 +502,7 @@ export function Bar({ back, children, dark, onBack, storeName }) {
   );
 }
 // Navigation owns the leading edge. All other pans are resolved by the
-// horizontal native pager and its vertical child scroll views.
+// horizontal native pager and its vertical parent.
 export function CardPage({ dark, children }) {
   const safe = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -545,33 +545,23 @@ export function CardPage({ dark, children }) {
   );
 }
 
-export function CardHeader({ bar, children }) {
-  const { width, height, fontScale } = useWindowDimensions();
-  const paddingHorizontal = width < 370 ? 16 : 22;
-  // Long profiles and large type must never push the tab strip off screen.
+export function CardHeader({ bar }) {
+  const { width } = useWindowDimensions();
   return (
-    <>
-      <View style={{ paddingHorizontal }}>{bar}</View>
-      {children && (
-        <ScrollView
-          style={{
-            flexGrow: 0,
-            maxHeight:
-              height * (height < 500 || fontScale > 1.35 ? 0.28 : 0.45),
-          }}
-          contentContainerStyle={{ paddingHorizontal }}
-          scrollsToTop={false}
-          alwaysBounceVertical={false}
-          contentInsetAdjustmentBehavior="never"
-        >
-          {children}
-        </ScrollView>
-      )}
-    </>
+    <View style={{ paddingHorizontal: width < 370 ? 16 : 22 }}>{bar}</View>
   );
 }
 
-export function CardTabs({ labels, index, set, dark, header, children }) {
+const pinnedStrip = [1];
+export function CardTabs({
+  labels,
+  index,
+  set,
+  dark,
+  header,
+  pinTabs = false,
+  children,
+}) {
   const { width: windowWidth } = useWindowDimensions();
   const safe = useSafeAreaInsets(),
     focused = useIsFocused();
@@ -649,24 +639,58 @@ export function CardTabs({ labels, index, set, dark, header, children }) {
     });
   }, [width, rtl]);
   const pad = windowWidth < 370 ? 16 : 22;
-  // A profile has one vertical viewport, including all the customer details.
-  // Measure the actual selected page so a shorter tab has no empty tail.
+  // The native ScrollView owns vertical movement, including docking the strip.
+  // Keep only the depth below a pinned strip per tab. The part of the product
+  // header still visible belongs to the entire deal, even during a short swipe.
   const outer = React.useRef(null);
   const offsets = React.useRef([]);
+  const collapse = React.useRef(0);
+  const pinY = React.useRef(0);
+  const [viewport, setViewport] = useState(0);
+  const [stripHeight, setStripHeight] = useState(0);
   const [heights, measurePages] = useState([]);
-  const shared = header != null;
-  const VerticalPage = shared ? View : ScrollView;
   React.useLayoutEffect(() => {
-    if (shared)
-      outer.current?.scrollTo({
-        y: offsets.current[index] ?? 0,
-        animated: false,
-      });
-  }, [index, shared]);
-  const content = (
-    <>
-      {shared && <View style={{ paddingHorizontal: pad }}>{header}</View>}
-      <View style={{ paddingHorizontal: pad }}>
+    const y =
+      pinTabs && collapse.current < pinY.current
+        ? collapse.current
+        : pinY.current + (offsets.current[index] ?? 0);
+    outer.current?.scrollTo({ y, animated: false });
+  }, [index, pinTabs]);
+  return (
+    <ScrollView
+      testID={pinTabs ? "deal-scroll" : "client-scroll"}
+      ref={outer}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ flexGrow: 1 }}
+      contentInsetAdjustmentBehavior="never"
+      directionalLockEnabled
+      scrollsToTop={focused}
+      stickyHeaderIndices={pinTabs ? pinnedStrip : undefined}
+      onLayout={
+        pinTabs ? (e) => setViewport(e.nativeEvent.layout.height) : undefined
+      }
+      scrollEventThrottle={16}
+      onScroll={(e) => {
+        const y = Math.max(0, e.nativeEvent.contentOffset.y);
+        collapse.current = Math.min(y, pinY.current);
+        offsets.current[index] = y - collapse.current;
+      }}
+    >
+      <View style={{ paddingHorizontal: pad }}>{header}</View>
+      <View
+        style={{
+          paddingHorizontal: pad,
+          backgroundColor: dark ? night : paper,
+        }}
+        onLayout={
+          pinTabs
+            ? ({ nativeEvent: { layout } }) => {
+                pinY.current = layout.y;
+                setStripHeight(layout.height);
+              }
+            : undefined
+        }
+      >
         <Tabs
           labels={labels}
           index={index}
@@ -682,20 +706,15 @@ export function CardTabs({ labels, index, set, dark, header, children }) {
         horizontal
         pagingEnabled
         directionalLockEnabled
-        style={
-          shared
-            ? {
-                flexGrow: 1,
-                flexShrink: 0,
-                height: heights[index],
-                direction: "ltr",
-              }
-            : { flex: 1, direction: "ltr" }
-        }
-        contentContainerStyle={{
+        style={{
+          flexGrow: 1,
+          flexShrink: 0,
+          height: heights[index],
+          // A short tab must allow the same amount of header collapse.
+          minHeight: pinTabs ? Math.max(0, viewport - stripHeight) : undefined,
           direction: "ltr",
-          alignItems: shared ? "flex-start" : "stretch",
         }}
+        contentContainerStyle={{ direction: "ltr", alignItems: "flex-start" }}
         alwaysBounceVertical={false}
         scrollsToTop={false}
         showsHorizontalScrollIndicator={false}
@@ -724,7 +743,7 @@ export function CardTabs({ labels, index, set, dark, header, children }) {
           const i = physical(slot),
             active = index === i;
           return (
-            <VerticalPage
+            <View
               key={i}
               testID={"card-page-" + i}
               style={{
@@ -733,26 +752,18 @@ export function CardTabs({ labels, index, set, dark, header, children }) {
                 flexShrink: 0,
                 direction: rtl ? "rtl" : "ltr",
               }}
-              {...(shared
-                ? {
-                    onLayout: ({
-                      nativeEvent: {
-                        layout: { height },
-                      },
-                    }) =>
-                      measurePages((prev) => {
-                        if (prev[i] === height) return prev;
-                        const next = prev.slice();
-                        next[i] = height;
-                        return next;
-                      }),
-                  }
-                : {
-                    contentInsetAdjustmentBehavior: "never",
-                    directionalLockEnabled: true,
-                    scrollsToTop: active && focused,
-                    nestedScrollEnabled: true,
-                  })}
+              onLayout={({
+                nativeEvent: {
+                  layout: { height },
+                },
+              }) =>
+                measurePages((prev) => {
+                  if (prev[i] === height) return prev;
+                  const next = prev.slice();
+                  next[i] = height;
+                  return next;
+                })
+              }
               accessibilityElementsHidden={!active}
               importantForAccessibility={
                 active ? "auto" : "no-hide-descendants"
@@ -769,30 +780,11 @@ export function CardTabs({ labels, index, set, dark, header, children }) {
                   {children(i, go)}
                 </InPager.Provider>
               </View>
-            </VerticalPage>
+            </View>
           );
         })}
       </Animated.ScrollView>
-    </>
-  );
-  return shared ? (
-    <ScrollView
-      testID="client-scroll"
-      ref={outer}
-      style={{ flex: 1 }}
-      contentContainerStyle={{ flexGrow: 1 }}
-      contentInsetAdjustmentBehavior="never"
-      directionalLockEnabled
-      scrollsToTop={focused}
-      scrollEventThrottle={16}
-      onScroll={(e) => {
-        offsets.current[index] = Math.max(0, e.nativeEvent.contentOffset.y);
-      }}
-    >
-      {content}
     </ScrollView>
-  ) : (
-    content
   );
 }
 

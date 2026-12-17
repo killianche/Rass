@@ -538,53 +538,63 @@ export function Deal({ route, navigation }) {
             />
           </Bar>
         }
-      >
-        {!!route.params.notice && !d.returned && (
-          <T
-            style={[sale.block, { backgroundColor: "#e5ede1", color: good }]}
-            accessibilityRole="alert"
-          >
-            {route.params.notice}
-          </T>
-        )}
-        <Tap label="Данные договора" onPress={() => show("details")}>
-          <Row style={{ justifyContent: "flex-start", marginBottom: 8 }}>
-            <Thumb item={d} size={70} />
-            <View style={flex}>
-              <Heading
-                size={titleSize}
-                style={{ marginVertical: 2, marginBottom: 5 }}
-              >
-                {d.name}
-              </Heading>
-              <Small>
-                {[d.spec, date(d.start, true)].filter(Boolean).join(" · ")}
-              </Small>
-            </View>
-          </Row>
-        </Tap>
-        <Tap
-          label={"Профиль · " + d.client}
-          onPress={() =>
-            navigation.push("ClientCard", { id: d.clientId, fromDeal: true })
-          }
-        >
-          <Row adapt style={{ marginBottom: 4 }}>
-            <Avatar client={{ id: d.clientId || 1, name: d.client }} />
-            <T b style={flex}>
-              {d.client}
-            </T>
-            <T b color={rust} size={15}>
-              Профиль
-            </T>
-          </Row>
-        </Tap>
-      </CardHeader>
+      />
       <CardTabs
         key={d.id}
         labels={["Обзор", "График", "История", "Товар"]}
         index={tab}
         set={select}
+        pinTabs
+        header={
+          <>
+            {!!route.params.notice && !d.returned && (
+              <T
+                style={[
+                  sale.block,
+                  { backgroundColor: "#e5ede1", color: good },
+                ]}
+                accessibilityRole="alert"
+              >
+                {route.params.notice}
+              </T>
+            )}
+            <Tap label="Данные договора" onPress={() => show("details")}>
+              <Row style={{ justifyContent: "flex-start", marginBottom: 8 }}>
+                <Thumb item={d} size={70} />
+                <View style={flex}>
+                  <Heading
+                    size={titleSize}
+                    style={{ marginVertical: 2, marginBottom: 5 }}
+                  >
+                    {d.name}
+                  </Heading>
+                  <Small>
+                    {[d.spec, date(d.start, true)].filter(Boolean).join(" · ")}
+                  </Small>
+                </View>
+              </Row>
+            </Tap>
+            <Tap
+              label={"Профиль · " + d.client}
+              onPress={() =>
+                navigation.push("ClientCard", {
+                  id: d.clientId,
+                  fromDeal: true,
+                })
+              }
+            >
+              <Row adapt style={{ marginBottom: 4 }}>
+                <Avatar client={{ id: d.clientId || 1, name: d.client }} />
+                <T b style={flex}>
+                  {d.client}
+                </T>
+                <T b color={rust} size={15}>
+                  Профиль
+                </T>
+              </Row>
+            </Tap>
+          </>
+        }
       >
         {(tab, go) => (
           <>

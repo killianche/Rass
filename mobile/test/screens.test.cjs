@@ -3345,19 +3345,20 @@ for (const platform of ["ios", "android"]) {
           .findAllByType("View")
           .some((n) => n.props.onMoveShouldSetResponderCapture),
       );
-      const lists = () =>
+      const pages = () =>
         tree.root
-          .findAllByType("ScrollView")
+          .findAllByType("View")
           .filter((n) => n.props.testID?.startsWith("card-page-"));
-      assert.equal(lists().length, 4);
-      const overview = lists()[0];
+      assert.equal(pages().length, 4);
+      const overview = pages()[0];
       drag(0.45, 0);
       assert.deepEqual(selected(), ["Обзор"]);
       drag(0.6, 1);
       assert.deepEqual(selected(), ["График"]);
-      assert.equal(lists()[0], overview);
-      assert(lists()[0].props.accessibilityElementsHidden);
-      assert.equal(lists()[1].props.scrollsToTop, true);
+      assert.equal(pages()[0], overview);
+      assert(pages()[0].props.accessibilityElementsHidden);
+      assert.equal(pages()[1].props.accessibilityElementsHidden, false);
+      assert.equal(tree.root.findByType("ScrollView").props.scrollsToTop, true);
       drag(1.4, 2);
       assert.deepEqual(selected(), ["История"]);
       drag(1.3, 1);
@@ -3366,12 +3367,10 @@ for (const platform of ["ios", "android"]) {
       drag(3, 3);
       assert.deepEqual(selected(), ["Товар"]);
       screen("ClientCard", { id: 1 });
-      assert.equal(lists().length, 0);
+      assert.equal(pages().length, 3);
       assert.equal(
-        tree.root
-          .findAllByType("View")
-          .filter((v) => v.props.testID?.startsWith("card-page-")).length,
-        3,
+        tree.root.findByType("ScrollView").props.stickyHeaderIndices,
+        undefined,
       );
       drag(0.5, 1);
       assert.deepEqual(selected(), ["Разговоры"]);
@@ -4325,3 +4324,88 @@ test("Профиль • прокрутка данных и Премиума п�
   tap("Премиум");
   assert.equal(scrolls.at(-1), 158);
 });
+
+for (const platform of ["ios", "android"])
+  test(
+    platform +
+      " • договор • товар и клиент уходят вверх, закрепляются только вкладки",
+    (t) => {
+      const old = db,
+        rn = mocks["react-native"],
+        os = rn.Platform.OS;
+      t.after(() => {
+        act(() => tree?.unmount());
+        tree = null;
+        db = old;
+        rn.Platform.OS = os;
+      });
+      rn.Platform.OS = platform;
+      db = o.workdayDemo();
+      const scrolls = [];
+      act(() => {
+        tree?.unmount();
+        tree = create(
+          React.createElement(Wrapper, {
+            name: "Deal",
+            params: { id: 124, fromClient: true },
+          }),
+          {
+            createNodeMock: ({ type }) =>
+              type === "ScrollView"
+                ? { scrollTo: ({ y }) => scrolls.push(y) }
+                : null,
+          },
+        );
+      });
+      const lists = tree.root
+        .findAllByType("ScrollView")
+        .filter((n) => !n.props.horizontal);
+      assert.equal(
+        lists.length,
+        1,
+        "Вся карточка должна прокручиваться одним жестом",
+      );
+      const list = lists[0],
+        [details, strip, pager] = list.children;
+      assert.match(txt(details), /iPhone 16.*Амир Алиев.*Профиль/);
+      assert.doesNotMatch(txt(list), /ИИ/);
+      assert.deepEqual(list.props.stickyHeaderIndices, [1]);
+      assert.equal(txt(strip), "ОбзорГрафикИсторияТовар");
+      assert.match(txt(pager), /Записать платёж/);
+      const measure = (n, y, height) =>
+        act(() =>
+          n.props.onLayout({
+            nativeEvent: { layout: { y, height, width: 393 } },
+          }),
+        );
+      const scroll = (y) =>
+        act(() =>
+          list.props.onScroll({ nativeEvent: { contentOffset: { y } } }),
+        );
+      measure(list, 0, 720);
+      measure(strip, 156, 62);
+      assert.equal(tree.root.findByType("Pager").props.style.minHeight, 658);
+      scroll(77);
+      tap("График");
+      assert.equal(scrolls.at(-1), 77);
+      scroll(403);
+      tap("Товар");
+      assert.equal(scrolls.at(-1), 156);
+      tap("График");
+      assert.equal(scrolls.at(-1), 403);
+      scroll(156);
+      tap("Обзор");
+      assert.equal(scrolls.at(-1), 156);
+      scroll(0);
+      tap("История");
+      assert.equal(scrolls.at(-1), 0);
+      measure(strip, 202, 110);
+      assert.equal(tree.root.findByType("Pager").props.style.minHeight, 610);
+      scroll(241);
+      tap("Товар");
+      assert.equal(scrolls.at(-1), 202);
+      tap("Профиль");
+      assert.equal(action[0], "ClientCard");
+      assert.equal(action[1].id, 1);
+    },
+  );

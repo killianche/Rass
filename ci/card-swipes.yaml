@@ -46,6 +46,7 @@ appId: app.rass.mobile
     duration: 490
 - assertVisible:
     id: "card-tab-0-active"
+- assertVisible: "Данные договора"
 - takeScreenshot: Rass-overview
 - swipe:
     start: 82%, 64%
@@ -72,15 +73,29 @@ appId: app.rass.mobile
     duration: 580
 - assertVisible:
     id: "record-conversation"
+- assertVisible:
+    id: "card-tab-0-active"
+- assertNotVisible: "Данные договора"
 - takeScreenshot: Rass-controls
 - tapOn:
     id: "card-tab-1"
 - assertVisible:
     id: "card-tab-1-active"
+- assertNotVisible: "Данные договора"
+- takeScreenshot: Rass-pinnedGraph
 - tapOn:
     id: "card-tab-0"
 - assertVisible:
     id: "record-conversation"
+- assertNotVisible: "Данные договора"
+- swipe:
+    start: 50%, 38%
+    end: 50%, 88%
+    duration: 620
+- assertVisible: "Данные договора"
+- assertVisible:
+    id: "card-tab-0-active"
+- takeScreenshot: Rass-restored
 - swipe:
     start: 1%, 66%
     end: 93%, 66%
