@@ -33,6 +33,23 @@ const out = {},
   };
 let holdExit = false,
   finishExit;
+let holdPage = false,
+  pageCommands = [];
+const pagerEvent = (x, width = 393) => ({
+  nativeEvent: { contentOffset: { x, y: 0 }, layoutMeasurement: { width } },
+});
+const MockPager = React.forwardRef(function MockPager(props, ref) {
+  React.useImperativeHandle(ref, () => ({
+    scrollTo: (cmd) => {
+      pageCommands.push(cmd);
+      if (!holdPage)
+        props.onMomentumScrollEnd(
+          pagerEvent(cmd.x, props.children[0].props.style.width),
+        );
+    },
+  }));
+  return React.createElement("Pager", props);
+});
 const mocks = {
   react: React,
   "react-native": {
@@ -61,7 +78,12 @@ const mocks = {
   "react-native-worklets": { scheduleOnRN: (fn) => fn() },
   "react-native-reanimated": {
     __esModule: true,
-    default: { View: "AnimatedView", createAnimatedComponent: (x) => x },
+    useAnimatedScrollHandler: (handler) => handler,
+    default: {
+      ScrollView: MockPager,
+      View: "AnimatedView",
+      createAnimatedComponent: (x) => x,
+    },
     Easing: { bezier: () => () => {} },
     ReduceMotion: { Never: "never" },
     useSharedValue: (init) =>
@@ -88,7 +110,7 @@ const mocks = {
     useIsFocused: () => true,
   },
   "react-native-safe-area-context": {
-    useSafeAreaInsets: () => ({ top: 59, bottom: 30 }),
+    useSafeAreaInsets: () => ({ top: 59, bottom: 30, left: 0, right: 0 }),
   },
   "expo-blur": { BlurView: "BlurView" },
   "expo-linear-gradient": { LinearGradient: "Gradient" },
@@ -140,7 +162,22 @@ function screen(name, params = {}) {
   });
   check();
 }
+function isHiddenPage(node) {
+  for (let a = node; a; a = a.parent)
+    if (
+      a.props.accessibilityElementsHidden &&
+      a.props.testID?.startsWith("card-page-")
+    )
+      return true;
+  return false;
+}
 function txt(n) {
+  if (
+    typeof n !== "string" &&
+    n.props.accessibilityElementsHidden &&
+    n.props.testID?.startsWith("card-page-")
+  )
+    return "";
   return typeof n === "string" ? n : n.children.map(txt).join("");
 }
 function check() {
@@ -154,7 +191,9 @@ function check() {
     });
 }
 function tap(t) {
-  const buttons = tree.root.findAllByType("Pressable");
+  const buttons = tree.root
+    .findAllByType("Pressable")
+    .filter((e) => !isHiddenPage(e));
   const b =
     buttons.findLast((e) => e.props.accessibilityLabel === t || txt(e) === t) ??
     buttons.findLast((e) => txt(e).includes(t));
@@ -526,7 +565,13 @@ test("Запись поступления • превышение, заметк
   tap("Сохранить исправление");
   assert.equal(o.summary(db.deals[0]).rest, 11000);
   screen("Deal", { id: 124 });
-  tap("Возврат товара");
+  assert.doesNotMatch(
+    txt(tree.root),
+    /Журнал|История взносов|Возврат товара|Последний разговор/,
+  );
+  tap("Действия");
+  screen(...action);
+  tap("Завершить договор");
   screen(...action);
   type("Основание", "Тест");
   tap("Расчёты завершены");
@@ -915,7 +960,8 @@ for (const os of ["ios", "android"]) {
       tap("Сохранить график");
       assert.equal(o.summary(db.deals[0]).next.value, 3000);
       screen("Deal", { id: 124 });
-      go("Журнал");
+      tap("История");
+      go("Журнал рассрочки");
       go("Новый график");
       assert(txt(tree.root).includes("До изменения"));
       screen("Deal", { id: 124 });
@@ -2622,7 +2668,10 @@ if (process.env.RASS_MATRIX === "1")
         tap("Сохранить график");
         screen("Deal", contract);
         if (n === 87) tap("График");
-        if (n >= 88) go("Журнал");
+        if (n >= 88) {
+          tap("История");
+          go("Журнал рассрочки");
+        }
         if (n === 89) go("Новый график");
         return;
       }
@@ -2804,7 +2853,8 @@ for (const os of ["ios", "android"]) {
     open();
     assert.match(txt(tree.root), /Оплачено 100%/);
     assert.doesNotMatch(txt(tree.root), /Записать платёж|Следующий взнос/);
-    tap("Журнал");
+    tap("История");
+    tap("Журнал рассрочки");
     assert.deepEqual(action, ["Journal", { id: d.id }]);
     d.returned = { paid: 45000 };
     open();
@@ -3220,49 +3270,74 @@ for (const platform of ["ios", "android"]) {
               e.props.accessibilityState.selected,
           )
           .map(txt);
-      const drag = (dx, dy = 1, start = 180, cancel = false) => {
-        const area = tree.root
-          .findAllByType("View")
-          .find((v) => v.props.onMoveShouldSetResponderCapture);
-        assert(area);
-        const p = area.props;
-        const ev = (x, y, end = false) => ({
-          nativeEvent: {
-            pageX: x + start,
-            pageY: 400 + y,
-            touches: end ? [] : [{}],
-          },
+      const pager = () => tree.root.findByType("Pager").props;
+      const drag = (position, end) => {
+        const p = pager();
+        act(() => {
+          p.onScrollBeginDrag(pagerEvent(position * 393));
+          p.onScroll({ contentOffset: { x: position * 393 } });
         });
         act(() => {
-          assert.equal(p.onStartShouldSetResponderCapture(ev(0, 0)), false);
-          if (!p.onMoveShouldSetResponderCapture(ev(dx, dy))) return;
-          p.onResponderMove(ev(dx, dy));
-          if (cancel) p.onResponderTerminate();
-          else p.onResponderRelease(ev(dx, dy, true));
+          p.onMomentumScrollEnd(pagerEvent(end * 393));
         });
       };
       screen("Deal", { id: 124 });
-      drag(115);
-      drag(-110, 3, 6);
-      drag(-90, 180);
-      drag(-22);
-      drag(-108, 0, 190, true);
+      assert(
+        pager().pagingEnabled &&
+          pager().horizontal &&
+          pager().directionalLockEnabled,
+      );
+      assert.equal(pager().bounces, false);
+      assert(
+        !tree.root
+          .findAllByType("View")
+          .some((n) => n.props.onMoveShouldSetResponderCapture),
+      );
+      const lists = () =>
+        tree.root
+          .findAllByType("ScrollView")
+          .filter((n) => n.props.testID?.startsWith("card-page-"));
+      assert.equal(lists().length, 4);
+      const overview = lists()[0];
+      drag(0.45, 0);
       assert.deepEqual(selected(), ["Обзор"]);
-      drag(-110);
+      drag(0.6, 1);
       assert.deepEqual(selected(), ["График"]);
-      drag(-100);
+      assert.equal(lists()[0], overview);
+      assert(lists()[0].props.accessibilityElementsHidden);
+      assert.equal(lists()[1].props.scrollsToTop, true);
+      drag(1.4, 2);
       assert.deepEqual(selected(), ["История"]);
-      drag(130);
+      drag(1.3, 1);
       assert.deepEqual(selected(), ["График"]);
       tap("Товар");
-      drag(-115);
+      drag(3, 3);
       assert.deepEqual(selected(), ["Товар"]);
       screen("ClientCard", { id: 1 });
-      drag(-110);
+      assert.equal(lists().length, 3);
+      drag(0.5, 1);
       assert.deepEqual(selected(), ["Разговоры"]);
-      drag(-110);
+      drag(1.5, 2);
       assert.deepEqual(selected(), ["Премиум"]);
-      drag(125);
+      drag(1.5, 1);
+      assert.deepEqual(selected(), ["Разговоры"]);
+      holdPage = true;
+      t.after(() => {
+        holdPage = false;
+      });
+      tap("Рассрочки");
+      tap("Премиум");
+      act(() => pager().onMomentumScrollEnd(pagerEvent(0)));
+      assert.deepEqual(selected(), ["Разговоры"]);
+      act(() => pager().onMomentumScrollEnd(pagerEvent(786)));
+      assert.deepEqual(selected(), ["Премиум"]);
+      tap("Рассрочки");
+      drag(1.6, 1);
+      assert.deepEqual(selected(), ["Разговоры"]);
+      act(() => pager().onLayout({ nativeEvent: { layout: { width: 320 } } }));
+      assert.equal(pageCommands.at(-1).x, 320);
+      assert.equal(pageCommands.at(-1).animated, false);
+      act(() => pager().onMomentumScrollEnd(pagerEvent(0, 393)));
       assert.deepEqual(selected(), ["Разговоры"]);
     },
   );
@@ -3331,6 +3406,7 @@ test("Жест вкладок • крупный шрифт, уменьшени�
         { value: { reduceMotion: true } },
         React.createElement(o.CardTabs, {
           labels: ["Обзор", "График", "История"],
+          children: (i) => React.createElement("Text", null, String(i)),
           index: 1,
           set: (i) => {
             selected = i;
@@ -3339,26 +3415,12 @@ test("Жест вкладок • крупный шрифт, уменьшени�
       ),
     );
   });
-  const p = tree.root
-    .findAllByType("View")
-    .find((v) => v.props.onMoveShouldSetResponderCapture).props;
-  const event = (pageX) => ({
-    nativeEvent: { pageX, pageY: 500, touches: [{}] },
-  });
-  p.onStartShouldSetResponderCapture(event(8));
-  assert(!p.onMoveShouldSetResponderCapture(event(130)));
-  p.onStartShouldSetResponderCapture(event(140));
-  assert(p.onMoveShouldSetResponderCapture(event(238)));
-  p.onResponderMove(event(238));
-  assert.equal(
-    tree.root.findByType("AnimatedView").props.style.transform[0].translateX,
-    0,
-  );
-  p.onResponderRelease(event(147));
+  const p = tree.root.findByType("Pager").props;
+  act(() => p.onMomentumScrollEnd(pagerEvent(320, 320)));
   assert.equal(selected, 1);
-  p.onStartShouldSetResponderCapture(event(180));
-  assert(p.onMoveShouldSetResponderCapture(event(70)));
-  p.onResponderRelease(event(70));
+  tap("История");
+  assert.equal(pageCommands.at(-1).animated, false);
+  assert.equal(pageCommands.at(-1).x, 640);
   assert.equal(selected, 2);
 });
 
@@ -3541,7 +3603,7 @@ test("Помощник • чужие суммы, двусмысленные з�
   for (const add of [
     { transferred: true },
     { related: 22 },
-    { previous: { key: "x" } },
+    { previous: { key: "x", value: 7000 } },
   ]) {
     assistantFixture();
     Object.assign(db.deals[0].events[0], add);
@@ -3672,4 +3734,43 @@ test("Помощник • редактируемые подсказки, при
   assert(tree.root.findByType("TextInput").props.value.includes("11:00"));
   tap("Закрыть");
   assert.equal(db, before);
+});
+test("Жест вкладок • движение индикатора до выбора, RTL и отмена на границе", (t) => {
+  const rn = mocks["react-native"];
+  const old = db;
+  t.after(() => {
+    delete rn.I18nManager;
+    db = old;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  db = o.workdayDemo();
+  rn.I18nManager = { isRTL: true };
+  screen("ClientCard", { id: 1, tab: 1 });
+  const pager = () => tree.root.findByType("Pager").props;
+  const headers = tree.root
+    .findAllByType("Pressable")
+    .filter((x) => x.props.accessibilityRole === "tab");
+  act(() =>
+    headers.forEach((b, i) =>
+      b.props.onLayout({
+        nativeEvent: {
+          layout: { x: 240 - i * 110, y: 0, width: 96, height: 48 },
+        },
+      }),
+    ),
+  );
+  const line = () =>
+    tree.root.findByType("AnimatedView").props.style[1].transform[0].translateX;
+  assert.equal(line(), 130);
+  const drag = (x) => act(() => pager().onScroll({ contentOffset: { x } }));
+  drag(393 / 2);
+  assert.equal(line(), 75);
+  assert(headers[1].props.accessibilityState.selected);
+  act(() => pager().onMomentumScrollEnd(pagerEvent(393)));
+  assert.equal(line(), 130);
+  act(() => pager().onScrollEndDrag(pagerEvent(0)));
+  assert(headers[2].props.accessibilityState.selected);
+  tap("Рассрочки");
+  assert.equal(pageCommands.at(-1).x, 786);
 });

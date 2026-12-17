@@ -1,5 +1,6 @@
 import React, { useContext, useState } from "react";
 import {
+  I18nManager,
   Keyboard,
   AccessibilityInfo,
   Text,
@@ -25,6 +26,7 @@ import Animated, {
   ReduceMotion,
   useAnimatedProps,
   useAnimatedStyle,
+  useAnimatedScrollHandler,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
@@ -420,94 +422,263 @@ export function Bar({ back, children, dark, onBack, storeName }) {
     </Row>
   );
 }
-// Only the selected panel mounts. A cancelled drag never loads another client's data.
-export function CardTabs({ labels, index, set, dark, children }) {
-  const { width } = useWindowDimensions();
-  const { reduceMotion } = useContext(Effects);
-  const start = React.useRef(null);
-  const previous = React.useRef(index);
-  const offset = useSharedValue(0);
-  const style = useAnimatedStyle(() => ({
-    opacity: 1 - Math.min(Math.abs(offset.get()) / 120, 0.45),
-    transform: [{ translateX: reduceMotion ? 0 : offset.get() }],
-  }));
-  function settle() {
-    offset.set(
-      withTiming(0, {
-        duration: reduceMotion ? 110 : 200,
-        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-      }),
-    );
-  }
-  React.useLayoutEffect(() => {
-    if (previous.current === index) return;
-    start.current = null;
-    offset.set(Math.sign(index - previous.current) * 36);
-    previous.current = index;
-    settle();
-  }, [index]);
-  function begin({ nativeEvent: e }) {
-    start.current =
-      e.touches.length === 1 && e.pageX > 32 && e.pageX < width - 32
-        ? { x: e.pageX, y: e.pageY }
-        : null;
-    return false;
-  }
-  function target(e, min) {
-    const origin = start.current;
-    if (!origin) return index;
-    const dx = e.pageX - origin.x,
-      dy = e.pageY - origin.y;
-    if (
-      e.touches.length > 1 ||
-      (Math.abs(dy) > 10 && Math.abs(dx) < 1.5 * Math.abs(dy))
-    ) {
-      start.current = null;
-      return index;
-    }
-    if (Math.abs(dx) < min || Math.abs(dx) < 1.5 * Math.abs(dy)) return index;
-    const next = index - Math.sign(dx);
-    return next >= 0 && next < labels.length ? next : index;
-  }
-  function cancel() {
-    start.current = null;
-    settle();
-  }
-  function finish({ nativeEvent: e }) {
-    const next = target(e, Math.min(76, width * 0.16));
-    if (next === index) return cancel();
-    start.current = null;
-    set(next);
-  }
+// Navigation owns the leading edge. All other pans are resolved by the
+// horizontal native pager and its vertical child scroll views.
+export function CardPage({ dark, children }) {
+  const safe = useSafeAreaInsets();
+  const focused = useIsFocused();
   return (
     <View
-      style={{ flexGrow: 1 }}
-      onStartShouldSetResponderCapture={begin}
-      onMoveShouldSetResponderCapture={({ nativeEvent: e }) =>
-        target(e, 12) !== index
-      }
-      onResponderMove={({ nativeEvent: e }) => {
-        const next = target(e, 1);
-        if (!reduceMotion)
-          offset.set(
-            next === index
-              ? 0
-              : Math.max(-50, Math.min(50, (e.pageX - start.current.x) * 0.42)),
-          );
+      style={{
+        flex: 1,
+        backgroundColor: dark ? night : paper,
+        paddingTop: safe.top + 5,
+        paddingLeft: safe.left,
+        paddingRight: safe.right,
       }}
-      onResponderStart={({ nativeEvent: e }) => {
-        if (e.touches.length > 1) cancel();
-      }}
-      onResponderTerminate={cancel}
-      onResponderRelease={finish}
     >
-      <Tabs labels={labels} index={index} set={set} dark={dark} stable />
-      <Animated.View style={style}>{children}</Animated.View>
+      {focused && (
+        <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
+      )}
+      <View
+        style={{ flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" }}
+      >
+        {children}
+      </View>
     </View>
   );
 }
-export function Tabs({ labels, index, set, dark, counts, style, stable }) {
+
+export function CardHeader({ bar, children }) {
+  const { width, height, fontScale } = useWindowDimensions();
+  const paddingHorizontal = width < 370 ? 16 : 22;
+  // Long profiles and large type must never push the tab strip off screen.
+  return (
+    <>
+      <View style={{ paddingHorizontal }}>{bar}</View>
+      <ScrollView
+        style={{
+          flexGrow: 0,
+          maxHeight: height * (height < 500 || fontScale > 1.35 ? 0.28 : 0.45),
+        }}
+        contentContainerStyle={{ paddingHorizontal }}
+        scrollsToTop={false}
+        alwaysBounceVertical={false}
+        contentInsetAdjustmentBehavior="never"
+      >
+        {children}
+      </ScrollView>
+    </>
+  );
+}
+
+export function CardTabs({ labels, index, set, dark, children }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const safe = useSafeAreaInsets(),
+    focused = useIsFocused();
+  const { reduceMotion } = useContext(Effects);
+  const [width, resize] = useState(
+    Math.min(640, windowWidth - safe.left - safe.right),
+  );
+  const pager = React.useRef(null);
+  const count = labels.length,
+    rtl = !!I18nManager?.isRTL;
+  const physical = (i) => (rtl ? count - 1 - i : i);
+  const initial = React.useRef({ x: physical(index) * width, y: 0 });
+  const pending = React.useRef(null);
+  const position = useSharedValue(index);
+  const target = useSharedValue(-1);
+  function finish(i) {
+    if (pending.current !== null && pending.current !== i) return;
+    pending.current = null;
+    target.set(-1);
+    if (index !== i) set(i);
+  }
+  const onScroll = useAnimatedScrollHandler((e) => {
+    const x = Math.max(0, Math.min(count - 1, e.contentOffset.x / width));
+    const p = rtl ? count - 1 - x : x;
+    position.set(p);
+    // Android may finish an imperative scroll without a momentum-end event.
+    if (target.get() >= 0 && Math.abs(p - target.get()) * width < 0.6) {
+      const i = target.get();
+      target.set(-1);
+      scheduleOnRN(finish, i);
+    }
+  });
+  function go(i) {
+    if (i < 0 || i >= count || !pager.current) return;
+    pending.current = i;
+    target.set(reduceMotion ? -1 : i);
+    pager.current.scrollTo({
+      x: physical(i) * width,
+      y: 0,
+      animated: !reduceMotion,
+    });
+    if (reduceMotion) {
+      position.set(i);
+      finish(i);
+    }
+  }
+  function settle({ nativeEvent: e }) {
+    if (Math.abs(e.layoutMeasurement.width - width) > 1) return;
+    const x = e.contentOffset.x;
+    const slot = Math.round(x / width);
+    if (slot < 0 || slot >= count || Math.abs(x - slot * width) > 1) return;
+    const i = physical(slot);
+    if (pending.current !== null && pending.current !== i) return;
+    position.set(i);
+    finish(i);
+  }
+  function begin() {
+    pending.current = null;
+    target.set(-1);
+  }
+  function layout({
+    nativeEvent: {
+      layout: { width: w },
+    },
+  }) {
+    if (w > 0 && Math.abs(w - width) > 0.25) resize(w);
+  }
+  React.useLayoutEffect(() => {
+    begin();
+    position.set(index);
+    pager.current?.scrollTo({
+      x: physical(index) * width,
+      y: 0,
+      animated: false,
+    });
+  }, [width, rtl]);
+  const pad = windowWidth < 370 ? 16 : 22;
+  return (
+    <>
+      <View style={{ paddingHorizontal: pad }}>
+        <Tabs
+          labels={labels}
+          index={index}
+          set={go}
+          dark={dark}
+          stable
+          position={position}
+        />
+      </View>
+      <Animated.ScrollView
+        ref={pager}
+        testID="card-pager"
+        horizontal
+        pagingEnabled
+        directionalLockEnabled
+        style={{ flex: 1, direction: "ltr" }}
+        contentContainerStyle={{ direction: "ltr" }}
+        scrollsToTop={false}
+        showsHorizontalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+        bounces={false}
+        overScrollMode="never"
+        removeClippedSubviews={false}
+        onLayout={layout}
+        contentOffset={initial.current}
+        scrollEventThrottle={16}
+        onScroll={onScroll}
+        onScrollBeginDrag={begin}
+        onScrollEndDrag={(e) => {
+          const n = e.nativeEvent;
+          if (
+            !n.velocity?.x &&
+            (!n.targetContentOffset ||
+              Math.abs(n.targetContentOffset.x - n.contentOffset.x) < 1)
+          )
+            settle(e);
+        }}
+        onMomentumScrollEnd={settle}
+      >
+        {labels.map((_, slot) => {
+          const i = physical(slot),
+            active = index === i;
+          return (
+            <ScrollView
+              key={i}
+              testID={"card-page-" + i}
+              style={{
+                width,
+                flexGrow: 0,
+                flexShrink: 0,
+                direction: rtl ? "rtl" : "ltr",
+              }}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingHorizontal: pad,
+                paddingBottom: Math.max(40, safe.bottom + 20),
+              }}
+              contentInsetAdjustmentBehavior="never"
+              directionalLockEnabled
+              scrollsToTop={active && focused}
+              nestedScrollEnabled
+              accessibilityElementsHidden={!active}
+              importantForAccessibility={
+                active ? "auto" : "no-hide-descendants"
+              }
+              pointerEvents={active ? "auto" : "none"}
+            >
+              {children(i, go)}
+            </ScrollView>
+          );
+        })}
+      </Animated.ScrollView>
+    </>
+  );
+}
+
+function TabLine({ position, frames, accent }) {
+  const style = useAnimatedStyle(() => {
+    const p = Math.max(0, Math.min(position.get(), frames.length - 1));
+    const i = Math.floor(p),
+      t = p - i;
+    const a = frames[i],
+      b = frames[Math.min(i + 1, frames.length - 1)];
+    // With large fonts labels may occupy two rows. Fade across the break.
+    const wrap = Math.abs(a.y - b.y) > 1;
+    const mix = wrap ? Math.round(t) : t;
+    return {
+      width: a.width + (b.width - a.width) * mix,
+      top: a.y + a.height - 2 + (b.y + b.height - a.y - a.height) * mix,
+      opacity: wrap ? Math.abs(2 * t - 1) : 1,
+      transform: [{ translateX: a.x + (b.x - a.x) * mix }],
+    };
+  });
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        { position: "absolute", left: 0, height: 2, backgroundColor: accent },
+        style,
+      ]}
+    />
+  );
+}
+export function Tabs({
+  labels,
+  index,
+  set,
+  dark,
+  counts,
+  style,
+  stable,
+  position,
+}) {
   const { width, fontScale } = useWindowDimensions();
+  const [frames, measure] = useState([]);
+  const ready = position && labels.every((_, i) => frames[i]);
+  function save(i, { nativeEvent: { layout } }) {
+    measure((old) => {
+      if (["x", "y", "width", "height"].every((k) => layout[k] === old[i]?.[k]))
+        return old;
+      const next = old.slice();
+      next[i] = layout;
+      return next;
+    });
+  }
   const accent = dark ? gold : rust;
   const wrap = width / fontScale < 345;
   return (
@@ -527,12 +698,18 @@ export function Tabs({ labels, index, set, dark, counts, style, stable }) {
       {labels.map((s, i) => (
         <Tap
           key={s}
+          testID={
+            position
+              ? "card-tab-" + i + (index === i ? "-active" : "")
+              : undefined
+          }
+          onLayout={position ? (e) => save(i, e) : undefined}
           accessibilityRole="tab"
           accessibilityState={{ selected: i === index }}
           onPress={() => set(i)}
           style={{
             borderBottomWidth: 2,
-            borderColor: i === index ? accent : "transparent",
+            borderColor: !ready && i === index ? accent : "transparent",
             minHeight: 48,
             paddingVertical: 8,
             marginBottom: -1,
@@ -548,6 +725,7 @@ export function Tabs({ labels, index, set, dark, counts, style, stable }) {
           </T>
         </Tap>
       ))}
+      {ready && <TabLine position={position} frames={frames} accent={accent} />}
     </Row>
   );
 }

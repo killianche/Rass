@@ -26,6 +26,8 @@ import {
   Field,
   Tap,
   CardTabs,
+  CardPage,
+  CardHeader,
   SearchBox,
   Thumb,
   useStore,
@@ -418,182 +420,193 @@ export function ClientCard({ navigation, route }) {
       </Page>
     );
   return (
-    <Page dark bg={night}>
-      <Bar
-        dark
-        back={p.fromDeal ? "Рассрочка" : p.search ? "Поиск" : "Клиенты"}
+    <CardPage dark>
+      <CardHeader
+        bar={
+          <Bar
+            dark
+            back={p.fromDeal ? "Рассрочка" : p.search ? "Поиск" : "Клиенты"}
+          >
+            {!p.pick && (
+              <Assistant
+                clientId={c.id}
+                navigation={navigation}
+                preview={p.assistant}
+              />
+            )}
+            <Link color={gold} onPress={() => navigation.push("ClientForm", p)}>
+              Изменить
+            </Link>
+            {p.pick && <CancelSale color={gold} />}
+          </Bar>
+        }
       >
-        {!p.pick && (
-          <Assistant
-            clientId={c.id}
-            navigation={navigation}
-            preview={p.assistant}
-          />
+        {recovery && (
+          <Small color={gold}>
+            {recovery.title} · {recovery.reason}
+          </Small>
         )}
-        <Link color={gold} onPress={() => navigation.push("ClientForm", p)}>
-          Изменить
-        </Link>
-        {p.pick && <CancelSale color={gold} />}
-      </Bar>
-      {recovery && (
-        <Small color={gold}>
-          {recovery.title} · {recovery.reason}
-        </Small>
-      )}
-      <Row style={sale.gap}>
-        <Avatar client={c} dark />
-        <View style={flex}>
-          <T title color={white} size={27}>
-            {c.name}
-          </T>
-          {[c.phone, c.other, c.note].filter(Boolean).map((x, i) => (
-            <Small key={i} color={dim}>
-              {x}
-            </Small>
-          ))}
-        </View>
-      </Row>
-      <View style={[sale.block, { backgroundColor: "#29292a" }]}>
-        {!rest ? (
-          <>
-            <T b color={white} size={19}>
-              {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
+        <Row style={sale.gap}>
+          <Avatar client={c} dark />
+          <View style={flex}>
+            <T title color={white} size={27}>
+              {c.name}
             </T>
-            <Small color={dim} style={{ marginTop: 8 }}>
-              Долга в нашем магазине нет
-            </Small>
-          </>
-        ) : (
-          <>
-            <Small color={dim}>Остаток в нашем магазине</Small>
-            <T b color={white} size={35}>
-              {money(rest)}
-            </T>
-            <Row style={{ marginTop: 16 }}>
-              <Small color={dim}>Из него просрочено</Small>
-              <T b color={gold}>
-                {money(late)}
+            {[c.phone, c.other, c.note].filter(Boolean).map((x, i) => (
+              <Small key={i} color={dim}>
+                {x}
+              </Small>
+            ))}
+          </View>
+        </Row>
+        <View style={[sale.block, { backgroundColor: "#29292a" }]}>
+          {!rest ? (
+            <>
+              <T b color={white} size={19}>
+                {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
               </T>
+              <Small color={dim} style={{ marginTop: 8 }}>
+                Долга в нашем магазине нет
+              </Small>
+            </>
+          ) : (
+            <>
+              <Small color={dim}>Остаток в нашем магазине</Small>
+              <T b color={white} size={35}>
+                {money(rest)}
+              </T>
+              <Row style={{ marginTop: 16 }}>
+                <Small color={dim}>Из него просрочено</Small>
+                <T b color={gold}>
+                  {money(late)}
+                </T>
+              </Row>
+            </>
+          )}
+        </View>
+        {[
+          ["Адрес", c.address],
+          [
+            "Документ",
+            [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
+              .filter(Boolean)
+              .join(" "),
+          ],
+          [
+            "Поручитель",
+            [c.guarantor, c.relation, c.guarantorPhone]
+              .filter(Boolean)
+              .join(" · "),
+          ],
+        ].map(([l, v]) =>
+          v ? (
+            <Row adapt key={l} style={{ paddingVertical: 10 }}>
+              <Small color={dim}>{l}</Small>
+              <T color={white}>{v}</T>
             </Row>
-          </>
+          ) : null,
         )}
-      </View>
-      {[
-        ["Адрес", c.address],
-        [
-          "Документ",
-          [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
-            .filter(Boolean)
-            .join(" "),
-        ],
-        [
-          "Поручитель",
-          [c.guarantor, c.relation, c.guarantorPhone]
-            .filter(Boolean)
-            .join(" · "),
-        ],
-      ].map(([l, v]) =>
-        v ? (
-          <Row adapt key={l} style={{ paddingVertical: 10 }}>
-            <Small color={dim}>{l}</Small>
-            <T color={white}>{v}</T>
-          </Row>
-        ) : null,
-      )}
-      <Tap
-        label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-        onPress={() => selectBuyer(navigation, p, p.id)}
-        style={[sale.block, { backgroundColor: paper }]}
-      >
-        <T b center>
-          {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-        </T>
-      </Tap>
+        <Tap
+          label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+          onPress={() => selectBuyer(navigation, p, p.id)}
+          style={[sale.block, { backgroundColor: paper }]}
+        >
+          <T b center>
+            {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+          </T>
+        </Tap>
+      </CardHeader>
       <CardTabs
+        key={c.id}
         dark
         labels={["Рассрочки", "Разговоры", "Премиум"]}
         index={tab}
         set={select}
       >
-        {tab === 2 ? (
-          <Premium id={p.id} navigation={navigation} />
-        ) : tab === 1 ? (
+        {(tab, go) => (
           <>
-            {!db.member &&
-              list
-                .filter((d) => !d.returned && summary(d).rest > 0)
-                .map((d) => (
-                  <Link
-                    key={d.id}
-                    color={gold}
-                    onPress={() =>
-                      navigation.push("Conversation", { id: d.id })
-                    }
-                  >
-                    Новая договорённость · № {d.id} · {d.name}
-                  </Link>
+            {tab === 2 ? (
+              <Premium id={p.id} navigation={navigation} />
+            ) : tab === 1 ? (
+              <>
+                {!db.member &&
+                  list
+                    .filter((d) => !d.returned && summary(d).rest > 0)
+                    .map((d) => (
+                      <Link
+                        key={d.id}
+                        color={gold}
+                        onPress={() =>
+                          navigation.push("Conversation", { id: d.id })
+                        }
+                      >
+                        Новая договорённость · № {d.id} · {d.name}
+                      </Link>
+                    ))}
+                {!notes.length && (
+                  <Small color={dim} style={sale.gap}>
+                    Разговоров пока нет
+                  </Small>
+                )}
+                {notes.map((e) => (
+                  <View key={e.key} style={sale.line}>
+                    <Small color={dim}>
+                      {date(e.date, true)} · {e.name} · № {e.dealId}
+                    </Small>
+                    <T color={white}>{e.note}</T>
+                  </View>
                 ))}
-            {!notes.length && (
-              <Small color={dim} style={sale.gap}>
-                Разговоров пока нет
-              </Small>
+              </>
+            ) : (
+              <>
+                {!list.length && <T color={dim}>Рассрочек пока нет</T>}
+                {list.map((d) => {
+                  const s = summary(d);
+                  return (
+                    <Tap
+                      key={d.id}
+                      testID={"client-contract-" + d.id}
+                      style={[sale.line, { borderColor: "#ffffff33" }]}
+                      onPress={() =>
+                        navigation.push("Deal", { id: d.id, fromClient: true })
+                      }
+                    >
+                      <Row adapt>
+                        <Row style={{ flexShrink: 1 }}>
+                          <Thumb item={d} size={48} />
+                          <View style={{ flexShrink: 1 }}>
+                            <T b color={white}>
+                              {d.name}
+                            </T>
+                            <Small color={dim}>{date(d.start, true)}</Small>
+                          </View>
+                        </Row>
+                        <View style={{ alignItems: "flex-end" }}>
+                          <T b color={white}>
+                            {money(s.rest ? s.due : d.total)}
+                          </T>
+                          <Small color={s.late ? gold : dim}>
+                            {d.returned
+                              ? d.returned.title || "Возврат"
+                              : s.late
+                                ? "Просрочено"
+                                : s.rest
+                                  ? "Открыта"
+                                  : "Закрыта"}
+                          </Small>
+                        </View>
+                      </Row>
+                    </Tap>
+                  );
+                })}
+              </>
             )}
-            {notes.map((e) => (
-              <View key={e.key} style={sale.line}>
-                <Small color={dim}>
-                  {date(e.date, true)} · {e.name} · № {e.dealId}
-                </Small>
-                <T color={white}>{e.note}</T>
-              </View>
-            ))}
+            {tab !== 2 && !p.pick && !p.search && (
+              <ArchiveLink kind="client" id={c.id} navigation={navigation} />
+            )}
           </>
-        ) : (
-          <>
-            {!list.length && <T color={dim}>Рассрочек пока нет</T>}
-            {list.map((d) => {
-              const s = summary(d);
-              return (
-                <Tap
-                  key={d.id}
-                  style={[sale.line, { borderColor: "#ffffff33" }]}
-                  onPress={() =>
-                    navigation.push("Deal", { id: d.id, fromClient: true })
-                  }
-                >
-                  <Row adapt>
-                    <Row style={{ flexShrink: 1 }}>
-                      <Thumb item={d} size={48} />
-                      <View style={{ flexShrink: 1 }}>
-                        <T b color={white}>
-                          {d.name}
-                        </T>
-                        <Small color={dim}>{date(d.start, true)}</Small>
-                      </View>
-                    </Row>
-                    <View style={{ alignItems: "flex-end" }}>
-                      <T b color={white}>
-                        {money(s.rest ? s.due : d.total)}
-                      </T>
-                      <Small color={s.late ? gold : dim}>
-                        {d.returned
-                          ? d.returned.title || "Возврат"
-                          : s.late
-                            ? "Просрочено"
-                            : s.rest
-                              ? "Открыта"
-                              : "Закрыта"}
-                      </Small>
-                    </View>
-                  </Row>
-                </Tap>
-              );
-            })}
-          </>
-        )}
-        {tab !== 2 && !p.pick && !p.search && (
-          <ArchiveLink kind="client" id={c.id} navigation={navigation} />
         )}
       </CardTabs>
-    </Page>
+    </CardPage>
   );
 }

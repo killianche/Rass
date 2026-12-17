@@ -1,0 +1,85 @@
+appId: app.rass.mobile
+---
+# Start from the installed simulator demo, with a real push onto the native stack.
+- assertVisible:
+    id: "card-tab-0-active"
+- swipe:
+    start: 83%, 76%
+    end: 14%, 76%
+    duration: 520
+- assertVisible:
+    id: "card-tab-1-active"
+- takeScreenshot: Rass-talk
+- swipe:
+    start: 86%, 76%
+    end: 18%, 76%
+    duration: 530
+- assertVisible:
+    id: "card-tab-2-active"
+- swipe:
+    start: 86%, 76%
+    end: 18%, 76%
+    duration: 450
+- assertVisible:
+    id: "card-tab-2-active"
+- swipe:
+    start: 13%, 77%
+    end: 87%, 77%
+    duration: 560
+- assertVisible:
+    id: "card-tab-1-active"
+- tapOn:
+    id: "card-tab-0"
+- tapOn:
+    id: "client-contract-124"
+- assertVisible:
+    id: "card-tab-3"
+- swipe:
+    start: 18%, 65%
+    end: 88%, 65%
+    duration: 490
+- assertVisible:
+    id: "card-tab-3"
+- swipe:
+    start: 82%, 64%
+    end: 15%, 64%
+    duration: 500
+- assertVisible:
+    id: "card-tab-1-active"
+- takeScreenshot: Rass-graph
+- swipe:
+    start: 62%, 63%
+    end: 54%, 63%
+    duration: 700
+- assertVisible:
+    id: "card-tab-1-active"
+- swipe:
+    start: 19%, 65%
+    end: 86%, 65%
+    duration: 480
+- assertVisible:
+    id: "card-tab-0-active"
+- swipe:
+    start: 54%, 88%
+    end: 49%, 42%
+    duration: 580
+- assertVisible:
+    id: "record-conversation"
+- takeScreenshot: Rass-controls
+- tapOn:
+    id: "card-tab-1"
+- assertVisible:
+    id: "card-tab-1-active"
+- tapOn:
+    id: "card-tab-0"
+- assertVisible:
+    id: "record-conversation"
+- swipe:
+    start: 1%, 66%
+    end: 93%, 66%
+    duration: 600
+- assertVisible:
+    id: "client-contract-124"
+- assertNotVisible:
+    id: "card-tab-3"
+- takeScreenshot: Rass-back

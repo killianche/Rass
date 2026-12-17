@@ -345,11 +345,14 @@ function group(first, Component) {
             name={name}
             component={screen}
             initialParams={sample?.[0] === name ? sample[1] : undefined}
-            options={
-              ["Profile", "ClientCard", "PremiumDetail"].includes(name)
+            options={{
+              ...(["Profile", "ClientCard", "PremiumDetail"].includes(name)
                 ? { contentStyle: { backgroundColor: night } }
-                : {}
-            }
+                : {}),
+              ...(["Deal", "ClientCard"].includes(name)
+                ? { gestureEnabled: true, fullScreenGestureEnabled: false }
+                : {}),
+            }}
           />
         ))}
       </Stack.Navigator>
