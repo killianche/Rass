@@ -36,6 +36,7 @@ jobs:
         run: |
           npm ci
           npm test
+          node --test scripts/preview-ready.test.cjs
           npx expo prebuild --platform ios --no-install
           cd ios
           pod install --repo-update
@@ -147,9 +148,13 @@ jobs:
               frame="$RUNNER_TEMP/frame.png"
               for ((attempt=1; attempt<=12; attempt++)); do
                 xcrun simctl io "$device" screenshot "$frame"
-                if node mobile/scripts/preview-ready.cjs "$frame"; then
+                if node mobile/scripts/preview-ready.cjs "$frame" "$page"; then
                   mv "$frame" "previews/Rass-$page.png"
                   break
+                fi
+                if [[ "$TARGET" == conflicts && "$attempt" == 6 ]]; then
+                  xcrun simctl launch --terminate-running-process "$device" app.rass.mobile -RassPreview "$page"
+                  sleep 8
                 fi
                 sleep 3
               done
