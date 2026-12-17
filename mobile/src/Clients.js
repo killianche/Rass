@@ -1,3 +1,4 @@
+import { Assistant } from "./Assistant";
 import { ArchiveLink, ArchiveNotice, ArchiveCard, dealCount } from "./Archive";
 import { Toggle } from "./Controls";
 import {
@@ -422,6 +423,13 @@ export function ClientCard({ navigation, route }) {
         dark
         back={p.fromDeal ? "Рассрочка" : p.search ? "Поиск" : "Клиенты"}
       >
+        {!p.pick && (
+          <Assistant
+            clientId={c.id}
+            navigation={navigation}
+            preview={p.assistant}
+          />
+        )}
         <Link color={gold} onPress={() => navigation.push("ClientForm", p)}>
           Изменить
         </Link>

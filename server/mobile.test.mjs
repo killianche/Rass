@@ -709,3 +709,89 @@ test("5.2.1 • две сессии не могут повторно погас�
   assert.equal(task.amount, 5000);
   assert.equal(task.key, key);
 });
+
+test("Помощник • две сессии, потеря ответа об отмене, повтор и звонок", async (t) => {
+  const { propose, callPrompt } = await import("../mobile/src/assistant.mjs");
+  const { summary, day } = await import("../mobile/src/store.mjs");
+  const server = makeServer({ path: ":memory:", today: () => day });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  let lose = false;
+  function device() {
+    const vault = new Map();
+    return makeClient({
+      url: "http://127.0.0.1:" + server.address().port + "/v1",
+      uuid: randomUUID,
+      request: async (url, init) => {
+        const res = await fetch(url, init);
+        if (lose && url.endsWith("/commands")) {
+          lose = false;
+          assert.equal(res.status, 200);
+          throw Error("lost");
+        }
+        return res;
+      },
+      vault: {
+        getItemAsync: (k) => vault.get(k),
+        setItemAsync: (k, v) => vault.set(k, v),
+        deleteItemAsync: (k) => vault.delete(k),
+      },
+    });
+  }
+  const a = device(),
+    b = device();
+  const credentials = {
+    phone: "+70000000005",
+    password: randomUUID(),
+    name: "Учебный",
+    owner: "Тест",
+  };
+  let state = await a.auth("register", credentials);
+  const add = async (type, data) => {
+    state = await a.save(state, { type, data });
+  };
+  await add("item", {
+    name: "Товар",
+    unit: "шт.",
+    service: false,
+    variants: [["", 100000]],
+  });
+  await add("client", { name: "Тест", phone: "+70000000089" });
+  await add("deal", {
+    key: randomUUID(),
+    item: 1,
+    qty: 1,
+    variant: 0,
+    clientId: 1,
+    months: 3,
+    pct: 0,
+    deposit: 70000,
+  });
+  const id = state.db.deals[0].id;
+  await add("payment", {
+    id,
+    event: { key: randomUUID(), value: 7000, method: "Наличные", date: day },
+  });
+  const previous = await b.auth("login", credentials);
+  const prompt = "Последние 7000 клиент не оплачивал. Пересчитай остаток";
+  assert.throws(() => propose(previous.db, 2, id, prompt));
+  const { type, data } = propose(state.db, 1, id, prompt);
+  const stale = propose(previous.db, 1, id, prompt);
+  lose = true;
+  await add(type, data);
+  assert.equal(lose, false);
+  assert.equal(summary(state.db.deals[0]).rest, 30000);
+  const repeated = await b.save(previous, { type, data });
+  assert.equal(repeated.version, state.version);
+  assert.equal(repeated.db.deals[0].events[0].previous.value, 7000);
+  await assert.rejects(
+    b.save(previous, { type, data: stale.data }),
+    (e) => e.status === 409,
+  );
+  const call = propose(state.db, 1, id, callPrompt);
+  await add(call.type, call.data);
+  const current = await b.read();
+  assert.equal(current.db.deals[0].task.time, "11:00");
+  assert.equal(summary(current.db.deals[0]).rest, 30000);
+});

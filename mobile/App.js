@@ -192,6 +192,8 @@ const demos = {
   tabOwner: ["WelcomePreview", { step: "phone", ownerSms: false, phone: "" }],
   tabTalk: ["ClientCard", { id: 1, fromDeal: true, tab: 1 }],
   tabPremium: ["ClientCard", { id: 1, fromDeal: true, premium: true }],
+  assistantDeal: ["Deal", { id: 124, assistant: true }],
+  assistantProfile: ["ClientCard", { id: 1, assistant: true }],
   practiceEnd: ["PracticeDay", { step: 9 }],
   practiceCash: ["StoreCash", {}],
   uPlan: ["Deal", { id: 124, tab: 1 }],
@@ -719,7 +721,13 @@ function StaffStack({ value }) {
 function Workspace({ value }) {
   const insets = useSafeAreaInsets();
   const [dark, theme] = useState(
-    ["profile", "uClient", "tabTalk", "tabPremium"].includes(preview),
+    [
+      "profile",
+      "uClient",
+      "tabTalk",
+      "tabPremium",
+      "assistantProfile",
+    ].includes(preview),
   );
   if (value.db.member) return <StaffStack value={value} />;
   const base = dark ? DarkTheme : DefaultTheme;

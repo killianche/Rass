@@ -96,6 +96,7 @@ const mocks = {
   "@react-native-community/slider": "Slider",
   "lucide-react-native": new Proxy({}, { get: (o, k) => k }),
   "expo-image-picker": {},
+  "expo-audio": {},
   "expo-print": { printAsync: async () => {} },
   "@react-native-community/datetimepicker": "DatePicker",
   "expo-file-system": {},
@@ -3457,4 +3458,212 @@ test("5.3 • учебные переходы не меняют доступ и 
   open("Сменить учебный пароль");
   assert.match(txt(tree.root), /Пароль обновлён/);
   assert.equal(JSON.stringify(db), before);
+});
+
+function assistantFixture() {
+  db = o.initial();
+  db.deals[0] = {
+    ...db.deals[0],
+    total: 100000,
+    deposit: 70000,
+    parts: [10000, 10000, 10000],
+    dates: ["2026-12-10", "2027-01-10", "2027-02-10"],
+    events: [{ date: o.day, key: "last", value: 7000, method: "Наличные" }],
+  };
+  return db;
+}
+const promptCancel =
+  "Последние 7 000 ₽ клиент не оплачивал. Пересчитай остаток.";
+test("Помощник • проверка трёх сумм, редактирование и одна отмена без выдачи", () => {
+  const before = assistantFixture();
+  screen("Deal", { id: 124 });
+  tap("ИИ");
+  type("Напишите задачу", promptCancel);
+  tap("Отправить");
+  for (const n of [23000, 30000, 3000, 10000, 77000, 70000])
+    assert(txt(tree.root.findByType("Modal")).includes(o.money(n)));
+  tap("Изменить запрос");
+  assert.equal(before, db);
+  tap("Отправить");
+  const cancel = tree.root
+    .findAllByType("Pressable")
+    .find((e) => txt(e).startsWith("Отменить запись на"));
+  act(() => {
+    cancel.props.onPress();
+    cancel.props.onPress();
+  });
+  assert(txt(tree.root).includes("Запись отменена"));
+  const s = o.summary(db.deals[0]);
+  assert.deepEqual([s.rest, s.late, s.paid], [30000, 10000, 70000]);
+  assert.equal(db.deals[0].events[0].previous.key, "last");
+  assert.deepEqual(db.deals.slice(1), before.deals.slice(1));
+  tap("История взносов");
+  assert.deepEqual(action, ["ReceiptHistory", { id: 124 }]);
+});
+test("Помощник • из профиля выбор договора, остаток и подтверждение звонка", () => {
+  const start = assistantFixture();
+  screen("ClientCard", { id: 1 });
+  tap("ИИ");
+  tap("№ 124");
+  type("Напишите задачу", "Покажи остаток");
+  tap("Отправить");
+  assert(txt(tree.root.findByType("Modal")).includes(o.money(23000)));
+  tap("Изменить запрос");
+  type("Напишите задачу", "Напомни завтра в 14:35 позвонить клиенту");
+  tap("Отправить");
+  assert.equal(start, db);
+  tap("Создать задачу");
+  assert.equal(db.deals[0].task.time, "14:35");
+  assert.equal(db.deals[0].task.date, "2026-12-17");
+  assert.deepEqual(db.deals.slice(1), start.deals.slice(1));
+});
+test("Помощник • чужие суммы, двусмысленные запросы, перенос, активная задача и сотрудник", () => {
+  const start = assistantFixture();
+  screen("Deal", { id: 124 });
+  tap("ИИ");
+  for (const q of [
+    promptCancel.replace("7 000", "8 000"),
+    promptCancel + " Другой клиент",
+    "Напомни завтра в 25:00 позвонить клиенту",
+    "Не отменяй последний взнос",
+  ]) {
+    type("Напишите задачу", q);
+    tap("Отправить");
+    assert(!/Отменить запись на|Создать задачу/.test(txt(tree.root)));
+  }
+  assert.equal(start, db);
+  for (const add of [
+    { transferred: true },
+    { related: 22 },
+    { previous: { key: "x" } },
+  ]) {
+    assistantFixture();
+    Object.assign(db.deals[0].events[0], add);
+    screen("Deal", { id: 124 });
+    tap("ИИ");
+    tap("Проверить последний взнос");
+    assert(!txt(tree.root).includes("Отменить запись на"));
+  }
+  db = o.workdayDemo();
+  screen("Deal", { id: 124 });
+  tap("ИИ");
+  tap("Напомнить о звонке");
+  tap("Отправить");
+  assert(!txt(tree.root).includes("Создать задачу"));
+  db = { ...db, member: { rights: [] } };
+  screen("Deal", { id: 124 });
+  assert(!txt(tree.root).includes("ИИ"));
+});
+test("Помощник • повтор, потеря ответа, блокировка и отсутствие текста в команде", async () => {
+  const before = assistantFixture(),
+    calls = [];
+  const commit = {
+    remote: async (c) => {
+      calls.push(c);
+    },
+  };
+  try {
+    accountTest = { commit };
+    screen("Deal", { id: 124 });
+    tap("ИИ");
+    type("Напишите задачу", promptCancel);
+    tap("Отправить");
+    const button = tree.root
+      .findAllByType("Pressable")
+      .find((e) => txt(e).startsWith("Отменить запись на"));
+    await act(async () => {
+      button.props.onPress();
+      button.props.onPress();
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].data.event.replaces, "last");
+    assert.equal(calls[0].data.event.value, 0);
+    assert(!JSON.stringify(calls).includes(promptCancel));
+    assert(!txt(tree.root).includes("Запись отменена"));
+    assert.equal(before, db);
+    accountTest = { pendingDeals: [124] };
+    screen("Deal", { id: 124 });
+    tap("ИИ");
+    assert(!txt(tree.root).includes("Проверить последний взнос"));
+  } finally {
+    accountTest = undefined;
+  }
+});
+test("Помощник • не применяет предварительный расчёт к изменённым данным", () => {
+  assistantFixture();
+  screen("Deal", { id: 124 });
+  tap("ИИ");
+  tap("Проверить последний взнос");
+  tap("Отправить");
+  const before = { ...db, shop: { name: "Другой магазин" } };
+  db = before;
+  tap("Отменить запись на");
+  assert.equal(db, before);
+  assert(!txt(tree.root).includes("Запись отменена"));
+});
+test("Помощник • микрофон по нажатию, отказ, остановка, воспроизведение и очистка", async () => {
+  const before = assistantFixture(),
+    calls = [];
+  let allowed = false;
+  const audio = mocks["expo-audio"];
+  const rec = {
+    prepareToRecordAsync: async () => {},
+    uri: "file:///voice.m4a",
+    record: (opts) => calls.push(opts.forDuration),
+    stop: async () => calls.push("stop"),
+  };
+  Object.assign(audio, {
+    useAudioRecorder: () => rec,
+    RecordingPresets: { HIGH_QUALITY: {} },
+    useAudioRecorderState: () => ({ durationMillis: 6000 }),
+    setAudioModeAsync: async () => {},
+    requestRecordingPermissionsAsync: async () => {
+      calls.push("ask");
+      return { granted: allowed };
+    },
+    useAudioPlayer: () => ({
+      seekTo: async () => {},
+      play: () => calls.push("play"),
+    }),
+  });
+  mocks["expo-file-system"].File = class {
+    delete() {
+      calls.push("delete");
+    }
+    get exists() {
+      return true;
+    }
+  };
+  screen("Deal", { id: 124 });
+  tap("ИИ");
+  assert.deepEqual(calls, []);
+  await act(async () => tap("Голос"));
+  assert(txt(tree.root).includes("доступ к микрофону"));
+  allowed = true;
+  await act(async () => tap("Голос"));
+  assert(txt(tree.root).includes("00:06"));
+  await act(async () => tap("Остановить"));
+  await act(async () => tap("Прослушать"));
+  tap("Закрыть");
+  assert.deepEqual(calls, ["ask", "ask", 60, "stop", "play", "delete"]);
+  assert.equal(db, before);
+});
+test("Помощник • редактируемые подсказки, пример без знака рубля и отмена окна", () => {
+  const before = assistantFixture();
+  screen("Deal", { id: 124 });
+  tap("ИИ");
+  tap("Проверить последний взнос");
+  assert(tree.root.findByType("TextInput").props.value.includes("7 000"));
+  type(
+    "Напишите задачу",
+    "Последние 7000 клиент не оплачивал. Пересчитай остаток",
+  );
+  tap("Отправить");
+  assert(txt(tree.root).includes("Отменить запись на"));
+  tap("Закрыть");
+  tap("ИИ");
+  tap("Напомнить о звонке");
+  assert(tree.root.findByType("TextInput").props.value.includes("11:00"));
+  tap("Закрыть");
+  assert.equal(db, before);
 });

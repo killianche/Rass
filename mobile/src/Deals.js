@@ -1,3 +1,4 @@
+import { Assistant } from "./Assistant";
 import { DealTimeline } from "./Timeline";
 import { pricingLabels } from "./store.mjs";
 import { DraftsLink } from "./Drafts";
@@ -487,7 +488,14 @@ export function Deal({ route, navigation }) {
               ? "Клиент"
               : "Рассрочки"
         }
-      ></Bar>
+      >
+        <Assistant
+          clientId={d.clientId}
+          id={d.id}
+          navigation={navigation}
+          preview={route.params.assistant}
+        />
+      </Bar>
       {!!route.params.notice && !d.returned && (
         <T
           style={[sale.block, { backgroundColor: "#e5ede1", color: good }]}
