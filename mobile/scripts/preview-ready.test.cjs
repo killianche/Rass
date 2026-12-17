@@ -35,3 +35,23 @@ test("a conflict sheet needs both a dimmed backdrop and visible content", () => 
   fill(110, 112, [25, 21, 14]);
   assert.equal(hasContent(image, "conflict2"), true);
 });
+
+test("Deal screenshots require a lifted strip on both tabs and a restored header", () => {
+  const { checkDealTabs } = require("./preview-ready.cjs");
+  const frame = (top) => {
+    const data = Buffer.alloc(400 * 850 * 4, 250);
+    if (top) {
+      for (let y = top; y < top + 54; ++y) {
+        const start = (y * 400 + 105) * 4;
+        data.fill(Buffer.from([238, 235, 227, 255]), start, start + 255 * 4);
+      }
+    }
+    return {width:400, height:850, data};
+  };
+  const start = frame(261), pinned = frame(127);
+  assert.deepEqual(checkDealTabs(start, pinned, pinned, start), [261,127,127,261]);
+  assert.throws(() => checkDealTabs(start, start, start, start), /lift/);
+  assert.throws(() => checkDealTabs(start, pinned, start, start), /position/);
+  assert.throws(() => checkDealTabs(start, pinned, pinned, pinned), /position/);
+  assert.throws(() => checkDealTabs(start, frame(0), pinned, start), /missing/);
+});

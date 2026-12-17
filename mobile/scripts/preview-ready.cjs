@@ -25,10 +25,41 @@ function hasContent({ data, width, height }, page = "") {
   }
   return ink > (end - first) * width * 0.002;
 }
-module.exports = { hasContent };
+// A clipped product button can still appear in the iOS accessibility tree.
+// Measure the wide unselected portion of the four-segment track in the
+// fixed light simulator fixture. The selected segment can move independently.
+function stripTop({ width, height, data }) {
+  const band = Math.ceil(height * 0.008);
+  let run = 0;
+  for (let y = Math.floor(height * 0.1); y < height * 0.47; y++) {
+    let pixels = 0;
+    for (let i = y * width * 4; i < (y + 1) * width * 4; i += 4) {
+      if (Math.abs(data[i] - 238) <= 4 &&
+          Math.abs(data[i + 1] - 235) <= 4 &&
+          Math.abs(data[i + 2] - 227) <= 4) pixels++;
+    }
+    run = pixels > width * 0.45 ? run + 1 : 0;
+    if (run === band) return y - band + 1;
+  }
+  throw Error("Deal tab strip missing");
+}
+function checkDealTabs(...frames) {
+  const positions = frames.map(stripTop);
+  const [top, pinned, graph, restored] = positions;
+  const { height } = frames[0];
+  if (top - pinned < height * 0.1) throw Error("Deal tabs did not lift");
+  if (Math.abs(graph - pinned) > height * 0.005 ||
+      Math.abs(restored - top) > height * 0.005)
+    throw Error("Unexpected deal tab position " + positions.join(", "));
+  return positions;
+}
+module.exports = { hasContent, checkDealTabs };
 
 if (require.main === module) {
   const { readFileSync } = require("node:fs");
   const { PNG } = require("pngjs");
-  if (!hasContent(PNG.sync.read(readFileSync(process.argv[2])), process.argv[3])) process.exitCode = 1;
+  const read = path => PNG.sync.read(readFileSync(path));
+  if (process.argv[2] === "--deal-tabs") {
+    console.log("Deal tabs (px)", checkDealTabs(...process.argv.slice(3).map(read)));
+  } else if (!hasContent(read(process.argv[2]), process.argv[3])) process.exitCode = 1;
 }

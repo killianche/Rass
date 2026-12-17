@@ -31,4 +31,7 @@ for name in talk premiumScroll overview graph controls pinnedGraph restored back
   fi
 done
 xcrun simctl io "$device" screenshot previews/Rass-last.png
+if [[ "$result" == 0 ]]; then
+  node mobile/scripts/preview-ready.cjs --deal-tabs previews/Rass-{overview,controls,pinnedGraph,restored}.png
+fi
 exit "$result"

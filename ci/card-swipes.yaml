@@ -75,19 +75,16 @@ appId: app.rass.mobile
     id: "record-conversation"
 - assertVisible:
     id: "card-tab-0-active"
-- assertNotVisible: "Данные договора"
 - takeScreenshot: Rass-controls
 - tapOn:
     id: "card-tab-1"
 - assertVisible:
     id: "card-tab-1-active"
-- assertNotVisible: "Данные договора"
 - takeScreenshot: Rass-pinnedGraph
 - tapOn:
     id: "card-tab-0"
 - assertVisible:
     id: "record-conversation"
-- assertNotVisible: "Данные договора"
 - swipe:
     start: 50%, 38%
     end: 50%, 88%
