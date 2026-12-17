@@ -294,6 +294,11 @@ export function Account({ navigation }) {
         Выйти из аккаунта
       </Link>
       <MenuRow title="Сотрудники" onPress={() => navigation.push("Team")} />
+      {!commit.remote && (
+        <Link onPress={() => navigation.push("PracticeAccess")}>
+          Учебные сценарии доступа
+        </Link>
+      )}
       <MenuRow
         title="Настройки"
         onPress={() => navigation.push("Section", { i: 7 })}
@@ -708,6 +713,137 @@ export function PlanForm({ navigation, route }) {
             : "Наценка за весь срок начисляется на остаток после первого взноса."}{" "}
         Уже оформленные договоры сохраняют свои условия.
       </Small>
+    </Page>
+  );
+}
+
+// These proposed policies are illustrated only in the local training store.
+const examples = {
+  start: [
+    "Доступ и данные",
+    "Выберите ситуацию для проверки.",
+    ["lost", "first", "revoked", "phone", "handoff", "delete"],
+  ],
+  lost: [
+    "Восстановить доступ",
+    "Старый номер недоступен. Поддержка проверяет личность владельца. После смены номера прежние сеансы закрываются.",
+    [["Создать учебную заявку", "request"]],
+  ],
+  request: ["Заявка создана", "До проверки владельца доступ не меняется."],
+  first: [
+    "Первый вход",
+    "Для примера придумайте вымышленный пароль от 12 символов.",
+  ],
+  updated: [
+    "Пароль обновлён",
+    "В этом примере временный пароль больше не действует. Другие сеансы завершены.",
+  ],
+  revoked: [
+    "Доступ отозван",
+    "Права изменились до сохранения. Взнос 5 000 ₽ не записан. Передайте сверку владельцу.",
+  ],
+  phone: [
+    "Проверка клиента",
+    "Амир Алиев · Действующий · •• 0001\nАлия Алиева · В архиве · •• 0021\n\nОбщий телефон и последние цифры паспорта не подтверждают совпадение.",
+    [["Паспорт заменён", "replaced"]],
+  ],
+  replaced: [
+    "Замена документа",
+    "Сначала подтвердите личность владельца документа. Прежние договоры остаются в той же карточке.",
+  ],
+  handoff: [
+    "Передача магазина",
+    "Владелец подтверждает передачу. Мария Громова принимает магазин. Договоры сохраняются.",
+    [["Передать на подтверждение", "waiting"]],
+  ],
+  waiting: [
+    "Ожидаем ответа",
+    "До принятия магазина новым владельцем управление сохраняется за вами. Удаление приостановлено.",
+  ],
+  delete: [
+    "Удалить аккаунт",
+    "Если есть открытые долги, сначала передайте магазин. Срок хранения истории пока не утверждён.",
+    [
+      ["Проверить передачу", "handoff"],
+      ["Магазин уже передан", "confirm"],
+    ],
+  ],
+  confirm: [
+    "Подтвердите удаление",
+    "В этом примере после проверки доступ закрывается. Отменить завершённое удаление нельзя.",
+    [["Запросить удаление", "received"]],
+  ],
+  received: ["Запрос на удаление", "Учебная заявка принята."],
+};
+export function PracticeAccess({ route, navigation }) {
+  const { commit, remote } = useStore();
+  const [a, first] = useState(""),
+    [b, second] = useState(""),
+    [error, msg] = useState("");
+  const page = route.params?.page || "start";
+  const [title, hint, links = []] = examples[page];
+  const open = (to) => navigation.push("PracticeAccess", { page: to });
+  if (remote || commit.remote)
+    return (
+      <Page>
+        <Bar back="Назад" />
+        <T>Пример доступен в локальной демоверсии.</T>
+      </Page>
+    );
+  return (
+    <Page>
+      <Bar back="Назад" />
+      <Heading>{title}</Heading>
+      <Small style={sale.gap}>
+        Учебный пример · Данные и права не изменятся
+      </Small>
+      <T>{hint}</T>
+      {links.map((link) => {
+        const [label, to] =
+          typeof link === "string" ? [examples[link][0], link] : link;
+        return (
+          <Link key={to} onPress={() => open(to)}>
+            {label}
+          </Link>
+        );
+      })}
+      {page === "first" && (
+        <>
+          <Input
+            label="Новый пароль"
+            value={a}
+            set={first}
+            secureTextEntry
+            autoComplete="off"
+            textContentType="none"
+          />
+          <Input
+            label="Повторите пароль"
+            value={b}
+            set={second}
+            secureTextEntry
+            autoComplete="off"
+            textContentType="none"
+          />
+          <Problem message={error} />
+          <Button
+            style={sale.gap}
+            onPress={() => {
+              if (a.trim().length < 12 || a !== b)
+                return msg("Проверьте длину и совпадение паролей.");
+              first("");
+              second("");
+              msg("");
+              open("updated");
+            }}
+          >
+            Сменить учебный пароль
+          </Button>
+        </>
+      )}
+      {page !== "start" && (
+        <Link onPress={() => navigation.popTo("Account")}>К аккаунту</Link>
+      )}
     </Page>
   );
 }

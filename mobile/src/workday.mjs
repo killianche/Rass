@@ -281,3 +281,71 @@ export function workdayDemo() {
   }
   return db;
 }
+
+export function dayTotals(db, iso) {
+  const r = report(db, 0);
+  const movements = r.movements.filter((m) => m.date === iso);
+  const net = sum(movements, (m) => m.value);
+  const byMethod = (method) =>
+    sum(
+      movements.filter((m) => m.method === method),
+      (m) => m.value,
+    );
+  const refunds = sum(movements, (m) => Math.max(0, -m.value));
+  return {
+    movements,
+    net,
+    gross: net + refunds,
+    refunds,
+    debt: r.debt,
+    cash: byMethod("Наличные"),
+    card: byMethod("Карта"),
+    transfer: byMethod("Перевод"),
+    other: byMethod("Другое"),
+    adjustment: sum(
+      (db.operations || []).filter(
+        (e) => e.date === iso && e.title === "Изменение цены",
+      ),
+      (e) => e.value,
+    ),
+    unknown: movements.some(
+      (m) => m.method === "Первый взнос" || (m.value < 0 && !m.knownMethod),
+    ),
+  };
+}
+
+export function postpone(db, { id, key, from, date }) {
+  const d = db.deals.find((d) => d.id === id);
+  const t = d && taskFor(d);
+  if (
+    db.member ||
+    db.actingAs ||
+    !t ||
+    t.done ||
+    !t.amount ||
+    t.key !== key ||
+    from !== t.date ||
+    !validDate(date) ||
+    date <= from ||
+    date < day
+  )
+    throw Error("Проверьте обещание и новый срок.");
+  const task = { ...d.task, date };
+  return {
+    ...db,
+    deals: db.deals.map((x) => (x === d ? { ...d, task } : x)),
+    operations: [
+      {
+        key: "postpone-" + key + "-" + date,
+        id,
+        date: day,
+        loggedAt: Date.now(),
+        actor: db.shop?.owner || "Владелец",
+        title: "Перенос обещания",
+        type: "Условия",
+        reason: from + " → " + date + " · Без платежа",
+      },
+      ...(db.operations || []),
+    ],
+  };
+}

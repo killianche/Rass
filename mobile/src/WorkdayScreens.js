@@ -1,4 +1,6 @@
 import { Input } from "./Controls";
+import { journal } from "./lifecycle.mjs";
+import { practiceDay, steps } from "./practice.mjs";
 import { weekday } from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
 import React, { useMemo, useState } from "react";
@@ -53,6 +55,7 @@ import { Avatar, Choices, PickDate, Problem, sale } from "./SaleUI";
 import { day, date, money, key, summary, dayAfterMonths } from "./store.mjs";
 import {
   report,
+  dayTotals,
   sum,
   shift,
   onDay,
@@ -1050,6 +1053,9 @@ export function TaskDetail({ navigation, route }) {
           </Tap>
         </>
       )}
+      {!!t?.left && !t.done && !db.member && (
+        <Postpone key={t.key + t.date} task={t} />
+      )}
       {t && !t.done && (
         <Link
           onPress={() => {
@@ -1238,19 +1244,269 @@ export function Conversation({ route, navigation }) {
   );
 }
 
+function DaySummary({ r, training = false, showDebt = true }) {
+  return (
+    <>
+      <View style={sale.block}>
+        <Small>{training ? "Остаток в кассе" : "Наличные по журналу"}</Small>
+        <T b size={32}>
+          {money(r.cash)}
+        </T>
+        <Pair label="Поступило" value={money(r.gross)} />
+        <Pair label="Выдано" value={money(r.refunds)} />
+        {showDebt && <Pair label="Долг клиентов" value={money(r.debt)} />}
+      </View>
+      <Pair label="По карте" value={money(r.card)} />
+      <Pair label="Переводом" value={money(r.transfer)} />
+      {!!r.other && <Pair label="Другое" value={money(r.other)} />}
+      <Pair b label="Чистый приток" value={money(r.net)} />
+      {!!r.adjustment && (
+        <Pair
+          label="Изменение цены без поступления"
+          value={money(r.adjustment)}
+        />
+      )}
+    </>
+  );
+}
+function DayEvents({ rows }) {
+  return rows.map(([title, detail, value], i) => (
+    <View key={i} style={{ paddingLeft: 20 }}>
+      <View
+        style={{
+          position: "absolute",
+          left: 5,
+          width: 1,
+          top: i === 0 ? "50%" : 0,
+          bottom: i === rows.length - 1 ? "50%" : 0,
+          backgroundColor: border,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: 1,
+          width: 9,
+          height: 9,
+          borderRadius: 5,
+          top: "50%",
+          marginTop: -4,
+          backgroundColor: rust,
+        }}
+      />
+      <Row adapt style={S.line}>
+        <View style={flex}>
+          <T b>{title}</T>
+          <Small>{detail}</Small>
+        </View>
+        <T b>{value == null ? "—" : money(value)}</T>
+      </Row>
+    </View>
+  ));
+}
+export function DayJournal({ route }) {
+  const { db } = useStore();
+  const iso = route.params.date;
+  const entries = journal(db).filter((e) => e.date === iso || e.actual === iso);
+  return (
+    <Page>
+      <Bar back="Сверка" />
+      <Heading>Журнал дня</Heading>
+      <Small style={sale.gap}>{date(iso, true)}</Small>
+      {!entries.length && <Small>Записей за этот день нет</Small>}
+      <DayEvents
+        rows={entries.map((e) => [
+          e.title,
+          [
+            e.loggedAt
+              ? new Date(e.loggedAt).toLocaleTimeString("ru-RU", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: db.shop?.timeZone || "Europe/Moscow",
+                })
+              : null,
+            e.actor,
+            e.id && "№ " + e.id,
+            e.method,
+            e.date !== iso && "Записано " + date(e.date, true),
+            e.actual && e.actual !== iso && "За " + date(e.actual, true),
+            e.reason,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          e.value && ["Расторжение", "Полный возврат"].includes(e.title)
+            ? -e.value
+            : e.value,
+        ])}
+      />
+    </Page>
+  );
+}
+export function PracticeChange({ navigation }) {
+  const [stage, next] = useState(0);
+  const received = 15000,
+    debt = 10000,
+    extra = received - debt,
+    done = stage === 2;
+  return (
+    <Page>
+      <Bar
+        back="Сверка кассы"
+        onBack={stage === 1 ? () => next(0) : undefined}
+      />
+      <Heading>
+        {["Сверх остатка", "Вернуть излишек", "Сверка завершена"][stage]}
+      </Heading>
+      <Small style={sale.gap}>Учебный пример · Амир Алиев · № 115</Small>
+      <View style={sale.block}>
+        <Small>{done ? "Осталось вернуть" : "Излишек"}</Small>
+        <T b size={32}>
+          {money(done ? 0 : extra)}
+        </T>
+        <Pair label="Получено наличными" value={money(received)} />
+        <Pair label="Долг до оплаты" value={money(debt)} />
+        <Pair label={done ? "Зачтено" : "К зачёту"} value={money(debt)} />
+      </View>
+      {done ? (
+        <>
+          <DayEvents
+            rows={[
+              ["Принято", "Наличные", received],
+              ["Возвращено", "Наличные", -extra],
+              ["Остаток по договору", "Закрыт", 0],
+            ]}
+          />
+          <Button style={sale.gap} onPress={() => navigation.goBack()}>
+            К сверке кассы
+          </Button>
+        </>
+      ) : (
+        <>
+          <Small style={sale.gap}>
+            {stage
+              ? "Подтвердите только после выдачи денег клиенту."
+              : "Излишек учитываем отдельно до возврата."}
+          </Small>
+          <Button onPress={() => next(stage + 1)}>
+            {stage
+              ? "Выдал " + money(extra) + " наличными"
+              : "Проверить возврат"}
+          </Button>
+          {stage === 1 && <Link onPress={() => next(0)}>Назад к сверке</Link>}
+        </>
+      )}
+      <Small style={sale.gap}>
+        Пример не меняет кассу и договоры магазина.
+      </Small>
+    </Page>
+  );
+}
+
+export function PracticeDay({ route }) {
+  const [n, step] = useState(route.params?.step ?? 0);
+  const [detail, open] = useState(false);
+  const r = useMemo(() => practiceDay(n), [n]);
+  const done = n === steps.length,
+    rows = steps
+      .slice(0, n)
+      .reverse()
+      .slice(0, detail ? n : 2);
+  return (
+    <Page key={detail ? "log" : "summary"}>
+      <Bar
+        back={detail ? "Сверка" : "Отчёты"}
+        onBack={detail ? () => open(false) : undefined}
+      />
+      <Heading>
+        {detail ? "Журнал дня" : done ? "Сверка дня" : "Контрольный день"}
+      </Heading>
+      <Small style={sale.gap}>
+        Учебный магазин «Север» · {n} из {steps.length}
+      </Small>
+      {!detail && <DaySummary r={r} training />}
+      <DayEvents
+        rows={rows.map(([time, title, actor, value]) => [
+          title,
+          time + " · " + actor,
+          value,
+        ])}
+      />
+      {detail ? (
+        <Button style={sale.gap} onPress={() => open(false)}>
+          К сверке
+        </Button>
+      ) : (
+        <>
+          {!done && (
+            <>
+              <Small style={sale.gap}>
+                Далее · {steps[n][0]} · {steps[n][1]}
+              </Small>
+              <Button onPress={() => step(n + 1)}>Следующий шаг</Button>
+            </>
+          )}
+          {!!n && (
+            <Button style={sale.gap} onPress={() => open(true)}>
+              Журнал дня
+            </Button>
+          )}
+          {!!n && <Link onPress={() => step(0)}>Начать заново</Link>}
+          <Small>
+            Вымышленные данные. Записи вашего магазина не изменятся.
+          </Small>
+        </>
+      )}
+    </Page>
+  );
+}
+
+function Postpone({ task }) {
+  const { commit } = useStore();
+  const min = task.date < day ? day : shift(task.date, 1);
+  const [when, pick] = useState(min),
+    [open, show] = useState(false),
+    [error, msg] = useState("");
+  const close = () => {
+    show(false);
+    msg("");
+    pick(min);
+  };
+  function save() {
+    try {
+      submitCommand(
+        commit,
+        "postpone",
+        { id: task.deal.id, key: task.key, from: task.date, date: when },
+        close,
+        msg,
+      );
+    } catch (e) {
+      msg(e.message);
+    }
+  }
+  return (
+    <>
+      <Link onPress={() => show(true)}>Перенести срок</Link>
+      <Sheet show={open} close={close} title="Новый срок">
+        <Pair label="Осталось по обещанию" value={money(task.left)} />
+        <PickDate label="Новая дата" value={when} set={pick} min={min} />
+        <Small style={sale.gap}>
+          Меняется только срок обещания. Сумма долга и график сохранятся.
+        </Small>
+        <Problem message={error} />
+        <Button onPress={save}>Сохранить новый срок</Button>
+      </Sheet>
+    </>
+  );
+}
+
 export function StoreCash({ navigation }) {
   const { db, commit, pending } = useStore(),
     [iso, select] = useState(day),
     [text, type] = useState(""),
     [error, msg] = useState("");
-  const rows = report(db).movements.filter((m) => m.date === iso);
-  const expected = sum(
-    rows.filter((m) => m.method === "Наличные"),
-    (m) => m.value,
-  );
-  const unknown = rows.some(
-    (m) => m.method === "Первый взнос" || (m.value < 0 && !m.knownMethod),
-  );
+  const r = useMemo(() => dayTotals(db, iso), [db, iso]);
+  const { cash: expected, unknown } = r;
   const value = /^\d+$/.test(text) ? Number(text) : NaN;
   const valid = Number.isSafeInteger(value) && iso <= day && !pending;
   const past = (db.operations || []).filter(
@@ -1276,8 +1532,21 @@ export function StoreCash({ navigation }) {
     <Page>
       <Bar back="Отчёты" />
       <Heading>Сверка кассы</Heading>
-      <PickDate label="Дата сверки" value={iso} set={select} max={day} />
-      <Pair label="Наличные по журналу" value={money(expected)} />
+      <PickDate
+        label="Дата сверки"
+        value={iso}
+        set={(v) => {
+          select(v);
+          type("");
+          msg("");
+        }}
+        max={day}
+      />
+      <DaySummary r={r} showDebt={iso === day} />
+      <Small>Наличные за день без остатка на начало смены.</Small>
+      <Link onPress={() => navigation.push("DayJournal", { date: iso })}>
+        Журнал дня
+      </Link>
       {unknown && (
         <Small color={rust}>
           Есть записи без способа оплаты. Они исключены из сверки. Сверьте их
@@ -1301,6 +1570,12 @@ export function StoreCash({ navigation }) {
       <Button disabled={!valid} onPress={save}>
         Сохранить сверку
       </Button>
+      <Link onPress={() => navigation.push("PracticeDay")}>
+        Контрольный день
+      </Link>
+      <Link onPress={() => navigation.push("PracticeChange")}>
+        Пример переплаты
+      </Link>
       {past.map((o) => (
         <View key={o.key} style={sale.block}>
           <T b>

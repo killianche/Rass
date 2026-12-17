@@ -445,6 +445,7 @@ export function closeDeal(db, id, a) {
         id,
         type: "Исправления",
         title: returned.title,
+        method: returned.method,
         value: paid,
         reason: returned.reason,
       },
@@ -493,6 +494,7 @@ export function journal(db, id) {
         loggedAt: d.loggedAt,
         type: "Платежи",
         title: "Первый взнос",
+        method: d.depositMethod,
         value: d.deposit,
         actor: d.actor,
       });

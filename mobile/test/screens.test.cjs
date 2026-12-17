@@ -3360,3 +3360,101 @@ test("Жест вкладок • крупный шрифт, уменьшени�
   p.onResponderRelease(event(70));
   assert.equal(selected, 2);
 });
+
+for (const platform of ["ios", "android"])
+  test(platform + " • 5.5 • сверка дня и перенос обещания", (t) => {
+    const old = db,
+      rn = mocks["react-native"],
+      os = rn.Platform.OS;
+    t.after(() => {
+      db = old;
+      rn.Platform.OS = os;
+      act(() => tree.unmount());
+      tree = null;
+    });
+    rn.Platform.OS = platform;
+    db = o.workdayDemo();
+    const before = JSON.stringify(db);
+    screen("StoreCash");
+    assert.match(txt(tree.root), /Чистый приток/);
+    tap("Журнал дня");
+    screen(...action);
+    assert.match(txt(tree.root), /Журнал дня/);
+    screen("StoreCash");
+    tap("Контрольный день");
+    screen(...action);
+    for (let i = 0; i < 9; i++) tap("Следующий шаг");
+    for (const value of [93000, 3000, 20000, 15000, 55000, 90000])
+      assert(txt(tree.root).includes(o.money(value)));
+    tap("Журнал дня");
+    assert.match(txt(tree.root), /Платёж найден/);
+    tap("К сверке");
+    tap("Начать заново");
+    assert.equal(JSON.stringify(db), before);
+    const id = db.deals[0].id;
+    db = o.conversation(db, id, {
+      kind: "Обещал заплатить",
+      key: "promise",
+      date: o.day,
+      amount: 5000,
+      time: "16:00",
+    });
+    screen("TaskDetail", { id });
+    tap("Перенести срок");
+    tap("Сохранить новый срок");
+    assert.equal(db.deals[0].task.date, o.shift(o.day, 1));
+    assert.equal(o.taskFor(db.deals[0]).left, 5000);
+  });
+
+test("5.5 • учебный излишек отдельно до явной выдачи", (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  const before = JSON.stringify(db);
+  screen("StoreCash");
+  tap("Пример переплаты");
+  screen(...action);
+  assert.match(txt(tree.root), /К зачёту/);
+  tap("Проверить возврат");
+  tap("Назад к сверке");
+  assert.match(txt(tree.root), /К зачёту/);
+  tap("Проверить возврат");
+  tap("Выдал " + o.money(5000) + " наличными");
+  assert.match(txt(tree.root), /Сверка завершена/);
+  assert.match(txt(tree.root), /Осталось вернуть0/);
+  assert.equal(JSON.stringify(db), before);
+});
+
+test("5.3 • учебные переходы не меняют доступ и не удаляют магазин", (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  const before = JSON.stringify(db);
+  const open = (label) => {
+    tap(label);
+    screen(...action);
+  };
+  screen("Account");
+  open("Учебные сценарии доступа");
+  open("Удалить аккаунт");
+  assert.doesNotMatch(txt(tree.root), /Запросить удаление/);
+  open("Проверить передачу");
+  open("Передать на подтверждение");
+  assert.match(txt(tree.root), /Ожидаем ответа/);
+  screen("PracticeAccess");
+  open("Удалить аккаунт");
+  open("Магазин уже передан");
+  open("Запросить удаление");
+  assert.match(txt(tree.root), /Учебная заявка/);
+  screen("PracticeAccess");
+  open("Первый вход");
+  tap("Сменить учебный пароль");
+  assert.match(txt(tree.root), /Проверьте длину/);
+  type("Новый пароль", "пример-пароля");
+  type("Повторите пароль", "пример-пароля");
+  open("Сменить учебный пароль");
+  assert.match(txt(tree.root), /Пароль обновлён/);
+  assert.equal(JSON.stringify(db), before);
+});

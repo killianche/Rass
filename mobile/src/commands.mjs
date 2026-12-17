@@ -12,7 +12,7 @@ import {
   saveItem,
 } from "./store.mjs";
 import { editShop, savePlan, templates } from "./shops.mjs";
-import { conversation, finish } from "./workday.mjs";
+import { conversation, finish, postpone } from "./workday.mjs";
 import {
   requestRefund,
   stopPayments,
@@ -98,6 +98,8 @@ function executeCommand(db, { type, data: x }) {
       return record(db, x.id, x.event);
     case "conversation":
       return conversation(db, x.id, x.input);
+    case "postpone":
+      return postpone(db, x);
     case "finish":
       if (!db.deals.find((d) => d.id === x.id)?.task)
         throw Error("Задача не найдена.");

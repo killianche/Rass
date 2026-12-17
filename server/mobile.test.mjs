@@ -683,4 +683,29 @@ test("5.2.1 • две сессии не могут повторно погас�
   assert.equal(deal(closed).priceChange.delta, -8000);
   assert.deepEqual(deal(closed).events, deal(latest).events);
   await reject(a.save(state, settle(92000)));
+  state = await a.read();
+  await sale(0);
+  const id = state.db.deals[0].id,
+    key = randomUUID();
+  await add("conversation", {
+    id,
+    input: {
+      kind: "Обещал заплатить",
+      key,
+      date: state.day,
+      time: "15:00",
+      amount: 5000,
+    },
+  });
+  const pending = await b.read();
+  const deadline = new Date(Date.parse(state.day) + 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const move = { id, key, from: state.day, date: deadline };
+  await add("postpone", move);
+  await reject(b.save(pending, { type: "postpone", data: move }));
+  const task = (await b.read()).db.deals[0].task;
+  assert.equal(task.date, deadline);
+  assert.equal(task.amount, 5000);
+  assert.equal(task.key, key);
 });

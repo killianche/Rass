@@ -671,6 +671,23 @@ export function Closure({ navigation, route }) {
     <Page>
       <Bar back="Назад" />
       <Heading>{review ? "Проверка" : "Завершение"}</Heading>
+      {!review && !req && (
+        <>
+          <Small>
+            Если деньги не поступали, отмените ошибочный взнос в истории.
+            Договор останется открытым.
+          </Small>
+          <Link onPress={() => navigation.push("ReceiptHistory", { id })}>
+            Исправить ошибочный взнос
+          </Link>
+          {d.unit === "услуга" && (
+            <Small>
+              Для отмены услуги выберите «Расторжение» и укажите фактическую
+              выдачу.
+            </Small>
+          )}
+        </>
+      )}
       <Buyer d={d} />
       {review ? (
         <>

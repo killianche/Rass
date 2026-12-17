@@ -372,11 +372,20 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
             route.params.fromTask ? "TaskDetail" : "Deal",
             {
               id: d.id,
-              notice: old
-                ? value
-                  ? "Платёж исправлен"
-                  : "Запись отменена"
-                : "Платёж записан",
+              notice:
+                old && value < old.value && !summary(d).rest
+                  ? "Долг восстановлен · " +
+                    money(old.value - value) +
+                    (db.clients?.some(
+                      (c) => c.id === d.clientId && c.archivedAt,
+                    )
+                      ? " · Клиент активен"
+                      : "")
+                  : old
+                    ? value
+                      ? "Платёж исправлен"
+                      : "Запись отменена"
+                    : "Платёж записан",
             },
             { merge: true },
           );

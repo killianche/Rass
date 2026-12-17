@@ -138,6 +138,9 @@ export function execute(db, cmd, media) {
       fields(x, "id value confirmed reason");
       check(x.confirmed === true);
       break;
+    case "postpone":
+      fields(x, "id key from date");
+      break;
     case "cashCheck":
       fields(x, "date value");
       break;

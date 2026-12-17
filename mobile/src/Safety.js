@@ -25,11 +25,14 @@ import {
 import { sale } from "./SaleUI";
 import { money, date, day, summary } from "./store.mjs";
 
-const pad = (n) => String(n).padStart(2, "0");
-function byline(e, full = false) {
-  // Use the shop's Moscow business day, even when the phone is travelling.
-  const at = e.loggedAt ? new Date(e.loggedAt + 3 * 3600000) : null;
-  const time = at && pad(at.getUTCHours()) + ":" + pad(at.getUTCMinutes());
+function byline(e, db, full = false) {
+  const time = e.loggedAt
+    ? new Date(e.loggedAt).toLocaleTimeString("ru-RU", {
+        timeZone: db.shop?.timeZone || "Europe/Moscow",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
   const who = e.actor || "Автор не указан";
   return (
     full
@@ -55,7 +58,7 @@ function Header({ d }) {
     </Row>
   );
 }
-function Amount({ title, value, event, late, voided }) {
+function Amount({ title, value, event, late, voided, balance }) {
   return (
     <View style={[sale.block, { gap: 9, marginTop: 0 }]}>
       <Small color={ink}>{title}</Small>
@@ -67,6 +70,9 @@ function Amount({ title, value, event, late, voided }) {
       >
         {money(value)}
       </T>
+      {balance != null && (
+        <Pair small label="Остаток до проверки" value={money(balance)} />
+      )}
       {!!late && <Pair small label="Из них просрочено" value={money(late)} />}
       {!!event && (
         <Pair
@@ -175,7 +181,7 @@ export function ReceiptHistory({ navigation, route }) {
                 {money(e.value || e.previous?.value || 0)}
               </T>
             </Row>
-            <Small size={14}>{byline(e)}</Small>
+            <Small size={14}>{byline(e, db)}</Small>
             {!!e.previous && (
               <View
                 style={{
@@ -290,7 +296,7 @@ export function ReceiptDetail({ navigation, route }) {
               backgroundColor: r === e ? rust : "#b8b1a5",
             }}
           />
-          <Small size={14}>{byline(r, true)}</Small>
+          <Small size={14}>{byline(r, db, true)}</Small>
           <T b size={16}>
             {describe(r)}
           </T>
@@ -437,6 +443,7 @@ export function PaymentCheck({ navigation, route }) {
       <Header d={d} />
       <Amount
         title={missing ? "Взнос" : "Ожидает проверки"}
+        balance={d && !missing ? summary(d).rest : undefined}
         value={event.value}
         event={event}
       />
