@@ -5,7 +5,7 @@ on:
       target:
         type: choice
         default: both
-        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified, recheck, timeline, conflicts, tabs, day55, assistant, swipes]
+        options: [both, ios, android, sheet, workday, team, welcome, review, employee, archive, safety, unified, recheck, timeline, conflicts, tabs, day55, assistant, swipes, entry]
       intel:
         type: boolean
         default: false
@@ -67,6 +67,10 @@ jobs:
           fi
           if [[ "$TARGET" == safety ]]; then
             pages="safeHistory safeDetail safeEqual safeVoid safeWait safeHold safeDone safeMiss safeRetry safePlain"
+            signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
+          fi
+          if [[ "$TARGET" == entry ]]; then
+            pages="welcome returning quickList more timelineShop account team"
             signals="$(xcrun simctl get_app_container "$device" app.rass.mobile data)/Documents"
           fi
           if [[ "$TARGET" == swipes ]]; then
@@ -159,7 +163,7 @@ jobs:
             else
               sleep 12
             fi
-            if [[ "$TARGET" == safety || "$TARGET" == unified || "$TARGET" == recheck || "$TARGET" == timeline || "$TARGET" == conflicts || "$TARGET" == tabs || "$TARGET" == day55 || "$TARGET" == assistant || "$TARGET" == swipes ]]; then
+            if [[ "$TARGET" == safety || "$TARGET" == unified || "$TARGET" == recheck || "$TARGET" == timeline || "$TARGET" == conflicts || "$TARGET" == tabs || "$TARGET" == day55 || "$TARGET" == assistant || "$TARGET" == swipes || "$TARGET" == entry ]]; then
               # A ready signal from JS does not guarantee a visible native frame.
               frame="$RUNNER_TEMP/frame.png"
               for ((attempt=1; attempt<=12; attempt++)); do

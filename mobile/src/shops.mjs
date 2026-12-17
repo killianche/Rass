@@ -53,6 +53,18 @@ export function loadStores(raw) {
   }
   return saved;
 }
+// The shortcut never resumes a local account or a staff session.
+export function quickDemoStores(raw) {
+  if (
+    raw !== null &&
+    (raw?.shops?.length !== 1 ||
+      raw.shops[0]?.demo !== true ||
+      raw.shops[0].member)
+  ) {
+    throw Error("Не удалось загрузить демоверсию");
+  }
+  return { ...loadStores(raw), active: 0 };
+}
 export function businessDate(zone = "Europe/Moscow", now = Date.now()) {
   if (typeof zone !== "string" || zone.length > 80 || !zone.trim())
     throw Error("Укажите часовой пояс магазина.");

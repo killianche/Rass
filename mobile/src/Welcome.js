@@ -22,6 +22,7 @@ import {
   styles,
   ink,
   white,
+  border,
   gold,
   rust,
   sub,
@@ -153,14 +154,35 @@ function checkSms(client) {
   smsChecks.set(client, check);
   return check;
 }
-export function Welcome({ navigation, returning, error, client }) {
+export function Welcome({ navigation, returning, error, client, openDemo }) {
   useEffect(() => {
     if (client) checkSms(client);
   }, [client]);
   const go = (mode) => navigation.push("AccountAccess", { mode });
   return (
     <Page>
-      <Brand />
+      <Row adapt>
+        <View style={{ flexShrink: 1 }}>
+          <Brand />
+        </View>
+        {openDemo && (
+          <Tap
+            label="Открыть демоверсию"
+            onPress={openDemo}
+            style={{
+              paddingHorizontal: 12,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: border,
+              backgroundColor: "#fff",
+            }}
+          >
+            <T color={rust} center b size={15}>
+              Демоверсия
+            </T>
+          </Tap>
+        )}
+      </Row>
       {!returning && <Example />}
       <Heading
         style={returning ? { marginTop: 60 } : undefined}

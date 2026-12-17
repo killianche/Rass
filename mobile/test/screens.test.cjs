@@ -1036,9 +1036,9 @@ for (const os of ["ios", "android"])
       go("Новая рассрочка");
       assert(txt(tree.root).includes("Новый клиент"));
       screen("Account");
-      go("Телефон для входа");
+      tap("Изменить номер для входа");
       type("Новый номер для входа", "+70000000090");
-      go("Продолжить");
+      tap("Продолжить");
       type("Код", "1624");
       tap("Изменить номер");
       all = o.loadStores(JSON.parse(JSON.stringify({ ...all, active: null })));
@@ -1150,6 +1150,7 @@ test("Подключение приложения • вход, создание
   };
   await post("register", creds);
   const storage = new Map();
+  let loginMode, demoMode;
   const updatedMocks = {
     ...mocks,
     "expo-crypto": { randomUUID },
@@ -1172,7 +1173,7 @@ test("Подключение приложения • вход, создание
       createNativeStackNavigator: () => ({
         Navigator: ({ children }) => children,
         Screen: ({ children }) =>
-          children({ route: { params: { mode: "login" } }, navigation: nav }),
+          children({ route: { params: { mode: loginMode } }, navigation: nav }),
       }),
     },
   };
@@ -1215,7 +1216,28 @@ test("Подключение приложения • вход, создание
     server.close();
   });
   await act(async () => {
-    tree = create(React.createElement(components.Connected, { Workspace }));
+    tree = create(
+      React.createElement(components.Connected, {
+        Workspace,
+        local: (mode) => {
+          demoMode = mode;
+        },
+      }),
+    );
+  });
+  tap("Открыть демоверсию");
+  assert.equal(demoMode, "quick");
+  assert(!storage.has("rass.session.v2"));
+  loginMode = "login";
+  await act(async () => {
+    tree.update(
+      React.createElement(components.Connected, {
+        Workspace,
+        local: (mode) => {
+          demoMode = mode;
+        },
+      }),
+    );
   });
   type("Телефон для входа", creds.phone);
   type("Пароль", creds.password);
@@ -1230,6 +1252,12 @@ test("Подключение приложения • вход, создание
   }
   await click("Войти");
   assert(value.remote);
+  const sessionBefore = storage.get("rass.session.v2");
+  assert.ok(sessionBefore);
+  demoMode = null;
+  act(() => value.openDemo());
+  assert.equal(demoMode, "quick");
+  assert.equal(storage.get("rass.session.v2"), sessionBefore);
   type("Имя и фамилия", "Ирина");
   type("Телефон", "+70000000087");
   await click("Сохранить");
@@ -2704,11 +2732,15 @@ if (process.env.RASS_MATRIX === "1")
       }
       if (n === 101) return screen("Shop");
       if (n === 102) return screen("Account");
-      if (n < 105)
-        return screen(
-          "PhoneChange",
-          n === 104 ? { phone: "+70000000089" } : {},
-        );
+      if (n < 105) {
+        screen("Account");
+        tap("Изменить номер для входа");
+        if (n === 104) {
+          type("Новый номер для входа", "+70000000089");
+          tap("Продолжить");
+        }
+        return;
+      }
       if (n <= 109)
         return screen("Examples", { state: n === 108 ? "empty" : "loading" });
       if (n <= 111)
@@ -3505,7 +3537,7 @@ test("5.3 • учебные переходы не меняют доступ и 
     tap(label);
     screen(...action);
   };
-  screen("Account");
+  screen("More");
   open("Учебные сценарии доступа");
   open("Удалить аккаунт");
   assert.doesNotMatch(txt(tree.root), /Запросить удаление/);
@@ -3773,4 +3805,126 @@ test("Жест вкладок • движение индикатора до в�
   assert(headers[2].props.accessibilityState.selected);
   tap("Рассрочки");
   assert.equal(pageCommands.at(-1).x, 786);
+});
+
+for (const platform of ["ios", "android"]) {
+  test(
+    platform + " • Ещё без вложенных разделов и смена номера на месте",
+    (t) => {
+      const previous = nav.goBack,
+        old = db;
+      const os = mocks["react-native"].Platform.OS;
+      mocks["react-native"].Platform.OS = platform;
+      db = o.workdayDemo();
+      let backs = 0;
+      nav.goBack = () => backs++;
+      t.after(() => {
+        nav.goBack = previous;
+        db = old;
+        mocks["react-native"].Platform.OS = os;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      for (const [label, route] of [
+        ["Мой магазин", "Shop"],
+        ["Мой аккаунт", "Account"],
+        ["Сотрудники", "Team"],
+        ["Настройки", "Section"],
+      ]) {
+        screen("More");
+        tap(label);
+        assert.equal(action[0], route);
+        screen(...action);
+        action = null;
+        if (route === "Shop")
+          assert.doesNotMatch(txt(tree.root), /Перейти в аккаунт|ВЛАДЕЛЕЦ/);
+        if (route === "Account") {
+          assert.doesNotMatch(
+            txt(tree.root),
+            /Настройки|Сотрудники|Учебные сценарии доступа/,
+          );
+          type("Имя владельца", "Тест");
+          tap("Изменить номер для входа");
+          type("Новый номер для входа", "+70000000090");
+          tap("Продолжить");
+          type("Код", "0000");
+          tap("Изменить номер");
+          assert.match(txt(tree.root), /Проверьте учебный код/);
+          tap("Отменить смену номера");
+          assert.equal(action, null);
+          assert.ok(
+            tree.root
+              .findAllByType("TextInput")
+              .some((e) => e.props.value === "Тест"),
+          );
+        }
+        tap(route === "Shop" ? "Отмена" : "Ещё");
+      }
+      assert.equal(backs, 4);
+    },
+  );
+  test(
+    platform + " • быстрый вход в демоверсию и выход без регистрации",
+    (t) => {
+      const old = db,
+        os = mocks["react-native"].Platform.OS;
+      mocks["react-native"].Platform.OS = platform;
+      let entries = 0,
+        exits = 0;
+      t.after(() => {
+        db = old;
+        mocks["react-native"].Platform.OS = os;
+        accountTest = undefined;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      for (const returning of [false, true]) {
+        act(() => {
+          tree?.unmount();
+          tree = create(
+            React.createElement(o.Welcome, {
+              navigation: nav,
+              returning,
+              openDemo: () => entries++,
+            }),
+          );
+        });
+        action = null;
+        tap("Открыть демоверсию");
+        assert.equal(action, null);
+      }
+      assert.equal(entries, 2);
+      db = o.quickDemoStores(null).shops[0];
+      accountTest = { quickDemo: true, logout: () => exits++ };
+      screen("Deals");
+      assert.match(txt(tree.root), /Демоверсия/);
+      screen("More");
+      tap("Выйти из демоверсии");
+      assert.equal(exits, 1);
+      accountTest = { remote: true };
+      screen("More");
+      assert.doesNotMatch(
+        txt(tree.root),
+        /Выйти из демоверсии|Учебные сценарии доступа/,
+      );
+    },
+  );
+}
+test("Изоляция быстрой демоверсии • только один учебный магазин", () => {
+  const sample = o.quickDemoStores(null);
+  assert.equal(sample.active, 0);
+  assert.ok(sample.shops[0].deals.length > 0);
+  sample.shops[0].shop = { name: "Учебный" };
+  sample.active = null;
+  assert.equal(o.quickDemoStores(sample).shops[0].shop.name, "Учебный");
+  assert.equal(o.quickDemoStores(sample).active, 0);
+  assert.throws(() =>
+    o.quickDemoStores({
+      ...sample,
+      shops: [{ ...sample.shops[0], demo: false }],
+    }),
+  );
+  assert.throws(() =>
+    o.quickDemoStores({ ...sample, shops: [...sample.shops, ...sample.shops] }),
+  );
 });

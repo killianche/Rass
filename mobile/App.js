@@ -113,13 +113,17 @@ import {
   gold,
   dim,
 } from "./src/ui";
-import { shopInfo, loadStores, updateActive } from "./src/shops.mjs";
+import {
+  shopInfo,
+  loadStores,
+  updateActive,
+  quickDemoStores,
+} from "./src/shops.mjs";
 import {
   Access,
   Shop,
   Account,
   PracticeAccess,
-  PhoneChange,
   Pricing,
   Plans,
   PlanForm,
@@ -160,7 +164,13 @@ import { Welcome, OwnerStart } from "./src/Welcome";
 function WelcomePreview({ navigation, route }) {
   const params = route.params;
   if (!params.step)
-    return <Welcome navigation={navigation} returning={params.returning} />;
+    return (
+      <Welcome
+        navigation={navigation}
+        returning={params.returning}
+        openDemo={() => navigation.replace("List")}
+      />
+    );
   return (
     <OwnerStart
       navigation={navigation}
@@ -187,6 +197,7 @@ const demos = {
   timelineHistory: ["PremiumDetail", { id: 1, example: true, mode: "history" }],
   timelineSearch: ["PassportSearch", { pick: true, preview: 1 }],
   timelineOther: ["PassportSearch", { pick: true, preview: 2 }],
+  account: ["Account", {}],
   timelineShop: ["Shop", {}],
   ...archiveScreens,
   tabOwner: ["WelcomePreview", { step: "phone", ownerSms: false, phone: "" }],
@@ -275,7 +286,6 @@ const extraScreens = {
   Shop,
   Account,
   PracticeAccess,
-  PhoneChange,
   Pricing,
   Plans,
   PlanForm,
@@ -360,7 +370,7 @@ function group(first, Component) {
   };
 }
 const groups = tabs.map(([, name, c]) => group(name, c));
-const storageKey = "rass.local.sample.v1";
+
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -380,12 +390,20 @@ function Root() {
   if (fontError) return <T>Не удалось загрузить шрифты.</T>;
   if (!ready) return <ActivityIndicator color={rust} />;
   return local ? (
-    <Demo back={() => setLocal(false)} />
+    <Demo
+      quickDemo={local === "quick" || preview === "quickList"}
+      back={() => setLocal(false)}
+    />
   ) : (
-    <Connected Workspace={Workspace} local={() => setLocal(true)} />
+    <Connected
+      Workspace={Workspace}
+      local={(mode) => setLocal(mode === "quick" ? "quick" : true)}
+    />
   );
 }
-function Demo({ back }) {
+function Demo({ back, quickDemo }) {
+  const storageKey = quickDemo ? "rass.quick-demo.v1" : "rass.local.sample.v1";
+  const read = quickDemo ? quickDemoStores : loadStores;
   const proofs = useRef(new Map());
   const [all, set] = useState(null),
     current = useRef(null),
@@ -396,7 +414,7 @@ function Demo({ back }) {
     AsyncStorage.getItem(storageKey)
       .then((raw) => {
         if (!alive) return;
-        const data = loadStores(raw ? JSON.parse(raw) : null);
+        const data = read(raw ? JSON.parse(raw) : null);
         if (preview) data.active = 0;
         if (conflictScreens[preview])
           data.shops[0] = conflictData(data.shops[0], preview);
@@ -503,6 +521,7 @@ function Demo({ back }) {
         {error ? (
           <>
             <T>Не удалось загрузить демоданные.</T>
+            <Button onPress={back}>Назад</Button>
             {error && (
               <Button
                 onPress={() =>
@@ -514,7 +533,11 @@ function Demo({ back }) {
                       {
                         text: "Сбросить",
                         onPress: () => {
-                          session(() => loadStores(initial()));
+                          session(() =>
+                            quickDemo
+                              ? quickDemoStores(null)
+                              : loadStores(initial()),
+                          );
                           show(false);
                         },
                       },
@@ -578,6 +601,7 @@ function Demo({ back }) {
   };
   function logout() {
     proofs.current.clear();
+    if (quickDemo) return back();
     session((old) => ({ ...old, active: null }));
   }
   if (safetyScreens[preview])
@@ -595,7 +619,7 @@ function Demo({ back }) {
         }}
       />
     );
-  return <Workspace value={{ db, commit, logout }} />;
+  return <Workspace value={{ db, commit, logout, quickDemo }} />;
 }
 const staffSections = {
   deals: [StaffDeals, "Рассрочки", "book", BookOpen],

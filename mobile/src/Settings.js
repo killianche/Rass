@@ -8,7 +8,6 @@ import { View, Alert } from "react-native";
 import {
   Store as StoreIcon,
   UserRound,
-  Phone,
   ChevronRight,
 } from "lucide-react-native";
 import {
@@ -235,26 +234,29 @@ export function Access({ navigation, route }) {
   );
 }
 export function Account({ navigation }) {
-  const { db, commit, logout } = useStore(),
+  const { db, commit, logout, quickDemo } = useStore(),
     s = shopInfo(db);
   const { values, bind, submit, error } = useForm(s);
+  const [changing, change] = useState(false);
   return (
     <Page>
       <Bar back="Ещё">
-        <Link
-          onPress={() =>
-            submit(() => {
-              submitCommand(
-                commit,
-                "shop",
-                { owner: values.owner.trim() },
-                () => navigation.goBack(),
-              );
-            })
-          }
-        >
-          Сохранить
-        </Link>
+        {!changing && (
+          <Link
+            onPress={() =>
+              submit(() => {
+                submitCommand(
+                  commit,
+                  "shop",
+                  { owner: values.owner.trim() },
+                  () => navigation.goBack(),
+                );
+              })
+            }
+          >
+            Сохранить
+          </Link>
+        )}
       </Bar>
       <Heading>Мой аккаунт</Heading>
       <Row style={sale.block}>
@@ -264,69 +266,66 @@ export function Account({ navigation }) {
           <Small>Владелец · {s.name}</Small>
         </View>
       </Row>
-      <Input label="Имя владельца" {...bind("owner")} />
-      <Problem message={error} />
-      {s.smsOnly ? (
-        <Pair label="Телефон для входа" value={s.login} />
+      {changing ? (
+        <PhoneChange close={() => change(false)} />
       ) : (
-        <MenuRow
-          title="Телефон для входа"
-          detail={s.login}
-          icon={Phone}
-          onPress={() => navigation.push("PhoneChange")}
-        />
+        <>
+          <Input label="Имя владельца" {...bind("owner")} />
+          <Problem message={error} />
+          <Pair label="Телефон для входа" value={s.login} />
+          {!s.smsOnly && (
+            <Link onPress={() => change(true)}>Изменить номер для входа</Link>
+          )}
+          <Small style={sale.gap}>
+            {commit.remote
+              ? s.smsOnly
+                ? "Данные хранятся на сервере. Для входа понадобится код из СМС."
+                : "Данные хранятся на сервере. После выхода понадобится номер и пароль."
+              : quickDemo
+                ? "Демоверсия. Здесь используются только учебные данные на устройстве."
+                : "После выхода записи останутся на этом устройстве. Вход моделируется учебным кодом."}
+          </Small>
+          {quickDemo ? (
+            <Link onPress={logout}>Выйти из демоверсии</Link>
+          ) : (
+            <Link
+              onPress={() =>
+                Alert.alert(
+                  "Выйти из аккаунта?",
+                  "Записи магазина сохранятся.",
+                  [
+                    { text: "Отмена", style: "cancel" },
+                    { text: "Выйти", onPress: logout },
+                  ],
+                )
+              }
+            >
+              Выйти из аккаунта
+            </Link>
+          )}
+        </>
       )}
-      <Small style={sale.gap}>
-        {commit.remote
-          ? s.smsOnly
-            ? "Данные хранятся на сервере. Для входа понадобится код из СМС."
-            : "Данные хранятся на сервере. После выхода понадобится номер и пароль."
-          : "После выхода записи останутся на этом устройстве. Вход моделируется учебным кодом."}
-      </Small>
-      <Link
-        onPress={() =>
-          Alert.alert("Выйти из аккаунта?", "Записи магазина сохранятся.", [
-            { text: "Отмена", style: "cancel" },
-            { text: "Выйти", onPress: logout },
-          ])
-        }
-      >
-        Выйти из аккаунта
-      </Link>
-      <MenuRow title="Сотрудники" onPress={() => navigation.push("Team")} />
-      {!commit.remote && (
-        <Link onPress={() => navigation.push("PracticeAccess")}>
-          Учебные сценарии доступа
-        </Link>
-      )}
-      <MenuRow
-        title="Настройки"
-        onPress={() => navigation.push("Section", { i: 7 })}
-      />
     </Page>
   );
 }
-export function PhoneChange({ navigation, route }) {
+function PhoneChange({ close }) {
   const { db, commit } = useStore(),
-    phone = route.params?.phone;
+    [phone, confirm] = useState("");
   const { values: v, bind, submit, error } = useForm({ code: "", phone: "" });
   function next() {
     if (!phone) {
       if (!validPhone(v.phone)) throw Error("Проверьте номер телефона.");
-      return navigation.push("PhoneChange", { phone: v.phone });
+      return confirm(v.phone);
     }
     if (commit.remote)
-      return commit.changePhone({ phone, password: v.code }, () =>
-        navigation.popTo("Account"),
-      );
+      return commit.changePhone({ phone, password: v.code }, close);
     if (v.code !== "1624") throw Error("Проверьте учебный код.");
     commit((old) => editShop(old, { login: phone }));
-    navigation.popTo("Account");
+    close();
   }
   return (
-    <Page>
-      <Bar back="Назад" />
-      <Heading>{phone ? "Подтверждение" : "Смена номера"}</Heading>
+    <View>
+      <T b>{phone ? "Подтверждение" : "Смена номера"}</T>
       <Pair
         label={phone ? "Новый номер" : "Сейчас"}
         value={phone || shopInfo(db).login}
@@ -356,7 +355,8 @@ export function PhoneChange({ navigation, route }) {
         {phone ? "Изменить номер" : "Продолжить"}
       </Button>
       <Small>Контактный телефон магазина останется прежним.</Small>
-    </Page>
+      <Link onPress={close}>Отменить смену номера</Link>
+    </View>
   );
 }
 export function Shop({ navigation, route }) {
@@ -440,15 +440,9 @@ export function Shop({ navigation, route }) {
         </>
       )}
       <Small style={sale.gap}>
-        Этот телефон служит для связи с магазином. Номер для входа меняется в
-        аккаунте.
+        Телефон магазина нужен для связи. Номер для входа можно изменить в
+        разделе «Ещё» → «Мой аккаунт».
       </Small>
-      <Small>ВЛАДЕЛЕЦ</Small>
-      <MenuRow
-        title={s.owner}
-        detail="Перейти в аккаунт"
-        onPress={() => navigation.push("Account")}
-      />
     </Page>
   );
 }
@@ -782,7 +776,7 @@ export function PracticeAccess({ route, navigation }) {
     [error, msg] = useState("");
   const page = route.params?.page || "start";
   const [title, hint, links = []] = examples[page];
-  const open = (to) => navigation.push("PracticeAccess", { page: to });
+  const open = (to) => navigation.replace("PracticeAccess", { page: to });
   if (remote || commit.remote)
     return (
       <Page>
@@ -842,7 +836,7 @@ export function PracticeAccess({ route, navigation }) {
         </>
       )}
       {page !== "start" && (
-        <Link onPress={() => navigation.popTo("Account")}>К аккаунту</Link>
+        <Link onPress={() => open("start")}>К учебным сценариям</Link>
       )}
     </Page>
   );

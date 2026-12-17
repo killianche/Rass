@@ -87,7 +87,8 @@ const orders = [
 ];
 const orderLabels = orders.map(({ label }) => label);
 export function Deals({ navigation }) {
-  const { db, remote } = useStore();
+  const { db, remote, quickDemo } = useStore();
+  const storeTitle = quickDemo ? "Демоверсия" : shopInfo(db).name;
   const [index, tab] = useState(0),
     [query, set] = useState(""),
     [sort, order] = useState(0),
@@ -95,7 +96,7 @@ export function Deals({ navigation }) {
   if (!db.deals.length)
     return (
       <Page refresh>
-        <Bar storeName={shopInfo(db).name}>
+        <Bar storeName={storeTitle}>
           <Link onPress={() => navigation.push("Clients")}>Клиенты</Link>
         </Bar>
         <Heading>Рассрочки</Heading>
@@ -144,7 +145,7 @@ export function Deals({ navigation }) {
   if (compare) list.sort(compare);
   return (
     <Page refresh>
-      <Bar storeName={shopInfo(db).name}>
+      <Bar storeName={storeTitle}>
         <Row style={{ flexShrink: 1, gap: 5 }}>
           <Link icon={UsersRound} onPress={() => navigation.push("Clients")}>
             Клиенты
@@ -620,7 +621,8 @@ export function Deal({ route, navigation }) {
                           flexBasis: "auto",
                           paddingHorizontal: 10,
                           paddingVertical: 9,
-                          borderRadius: 10,
+                          backgroundColor: "#fff",
+                          borderRadius: 8,
                           borderWidth: 1,
                           borderColor: border,
                         }}

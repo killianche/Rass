@@ -7,6 +7,7 @@ import {
   UsersRound,
   BookOpen,
   Box,
+  Settings,
   SlidersHorizontal,
   UserRound,
   Banknote,
@@ -136,7 +137,7 @@ function Results({ query, clear, navigation }) {
   );
 }
 export function More({ navigation }) {
-  const { db, remote } = useStore(),
+  const { db, remote, quickDemo, logout, openDemo } = useStore(),
     store = shopInfo(db),
     [q, set] = useState(""),
     { width, fontScale } = useWindowDimensions();
@@ -181,6 +182,8 @@ export function More({ navigation }) {
         <Results query={q} clear={() => set("")} navigation={navigation} />
       ) : (
         <>
+          {quickDemo && <Link onPress={logout}>Выйти из демоверсии</Link>}
+          {openDemo && <Link onPress={openDemo}>Открыть демоверсию</Link>}
           <Tap
             style={{ backgroundColor: ink, borderRadius: 20, padding: 16 }}
             onPress={() => navigation.push("Shop")}
@@ -247,14 +250,20 @@ export function More({ navigation }) {
             icon={UserRound}
             onPress={() => navigation.push("Account")}
           />
-          {remote ? (
-            <Small center>Данные магазина хранятся на сервере.</Small>
-          ) : (
+          <MenuRow
+            title="Настройки"
+            icon={Settings}
+            detail={remote ? "Данные на сервере" : "Данные на этом устройстве"}
+            onPress={() => navigation.push("Section", { i: 7 })}
+          />
+          {!remote && (
             <>
               <Link onPress={() => navigation.push("Examples")}>
                 Состояния экрана · демо
               </Link>
-              <Small center>Данные хранятся на этом устройстве.</Small>
+              <Link onPress={() => navigation.push("PracticeAccess")}>
+                Учебные сценарии доступа
+              </Link>
             </>
           )}
         </>

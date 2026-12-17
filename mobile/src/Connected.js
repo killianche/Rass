@@ -88,6 +88,7 @@ function AccessForm({
         navigation={navigation}
         client={client}
         returning={returning}
+        openDemo={() => local("quick")}
         error={error}
       />
     );
@@ -239,7 +240,7 @@ function AccessForm({
         </>
       )}
       {mode === "login" && (
-        <Link disabled={busy} onPress={local}>
+        <Link disabled={busy} onPress={() => local()}>
           Локальная демоверсия
         </Link>
       )}
@@ -603,6 +604,11 @@ export function Connected({ local, Workspace }) {
       sub.remove();
     };
   }, [state]);
+  function openLocal(mode) {
+    if (lock.current || !alive.current) return;
+    setBusinessDay(demoDay);
+    local(mode);
+  }
   if (loading)
     return (
       <View style={[styles.center, { flex: 1, backgroundColor: paper }]}>
@@ -639,10 +645,7 @@ export function Connected({ local, Workspace }) {
                   ownerRequest={ownerRequest}
                   client={api.current}
                   returning={returning}
-                  local={() => {
-                    setBusinessDay(demoDay);
-                    local();
-                  }}
+                  local={openLocal}
                   code={state?.recovery}
                   finish={() => update({ ...state, recovery: undefined })}
                   error={error}
@@ -694,6 +697,10 @@ export function Connected({ local, Workspace }) {
           remote: true,
           imageSource: api.current.image,
           logout: exit,
+          openDemo:
+            !state.db.member && !busy && !state.pending
+              ? () => openLocal("quick")
+              : undefined,
           pending: state.pending,
           pendingDeals: state.pendingDeals,
           verified: state.receipt,
