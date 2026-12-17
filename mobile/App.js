@@ -5,6 +5,13 @@ import {
   quote,
   schedule,
 } from "./src/store.mjs";
+import { demoNetwork, networkExample } from "./src/timeline.mjs";
+import {
+  PassportSearch,
+  PremiumDetail,
+  StopPayments,
+  Stopped,
+} from "./src/Timeline";
 import { Drafts } from "./src/Drafts";
 import {
   CashCheck,
@@ -103,7 +110,7 @@ import {
   gold,
   dim,
 } from "./src/ui";
-import { loadStores, updateActive } from "./src/shops.mjs";
+import { shopInfo, loadStores, updateActive } from "./src/shops.mjs";
 import {
   Access,
   Shop,
@@ -162,6 +169,15 @@ function ClosedPreview() {
   return <StaffNotice closed done={() => {}} />;
 }
 const demos = {
+  timelineStop: ["Deal", { id: 124 }],
+  timelinePaid: ["Deal", { id: 124 }],
+  timelineView: ["ClientCard", { id: 1, premium: true }],
+  timelineNetwork: ["PremiumDetail", { id: 1, example: true }],
+  timelineScore: ["PremiumDetail", { id: 1, example: true, mode: "score" }],
+  timelineHistory: ["PremiumDetail", { id: 1, example: true, mode: "history" }],
+  timelineSearch: ["PassportSearch", { pick: true, preview: 1 }],
+  timelineOther: ["PassportSearch", { pick: true, preview: 2 }],
+  timelineShop: ["Shop", {}],
   ...archiveScreens,
   uPlan: ["Deal", { id: 124, tab: 1 }],
   uHistory: ["Deal", { id: 124, tab: 2 }],
@@ -222,6 +238,10 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  PassportSearch,
+  PremiumDetail,
+  StopPayments,
+  Stopped,
   Drafts,
   CashCheck,
   ReceiptDetail,
@@ -305,7 +325,7 @@ function group(first, Component) {
             component={screen}
             initialParams={sample?.[0] === name ? sample[1] : undefined}
             options={
-              ["Profile", "ClientCard"].includes(name)
+              ["Profile", "ClientCard", "PremiumDetail"].includes(name)
                 ? { contentStyle: { backgroundColor: night } }
                 : {}
             }
@@ -354,6 +374,19 @@ function Demo({ back }) {
         if (!alive) return;
         const data = loadStores(raw ? JSON.parse(raw) : null);
         if (preview) data.active = 0;
+        if (preview === "timelineShop")
+          data.shops[0].shop = {
+            ...shopInfo(data.shops[0]),
+            passportRequired: true,
+          };
+        if (["timelineStop", "timelinePaid"].includes(preview)) {
+          const d = data.shops[0].deals.find((d) => d.id === 124);
+          const check = preview === "timelinePaid";
+          Object.assign(d, networkExample()[0], {
+            stop: { date: "2026-12-14", reason: "Платежи проверены", check },
+          });
+          if (check) d.events.unshift({ date: businessDate, value: 5000 });
+        }
         if (preview === "uCash")
           data.shops[0] = safetySample(data.shops[0], "safePlain").db;
         if (preview === "uDraft") {
@@ -500,6 +533,7 @@ function Demo({ back }) {
       return updateActive(old, fn);
     }).shops[all.active];
   }
+  commit.demoNetwork = (tag) => demoNetwork(all.shops, tag);
   const proofKey = (m) => JSON.stringify([all.active, m.id, m.login]);
   const proof = (salt, password) =>
     digestStringAsync(CryptoDigestAlgorithm.SHA256, salt + password);
@@ -612,6 +646,9 @@ function StaffStack({ value }) {
   }, [receipt]);
   const has = (k) => value.db.member.rights.includes(k);
   const staffScreens = {
+    ...(has("sales") || has("clients")
+      ? { PassportSearch, PremiumDetail }
+      : {}),
     StaffRoot,
     ...(has("payments") ? { PaymentCheck } : {}),
     ...(has("payments") || value.rightsUpdated ? { StaffPayment } : {}),
@@ -681,7 +718,7 @@ function Workspace({ value }) {
           while (state?.routes[state.index]?.state)
             state = state.routes[state.index].state;
           theme(
-            ["Profile", "ClientCard"].includes(
+            ["Profile", "ClientCard", "PremiumDetail"].includes(
               state?.routes[state.index]?.name,
             ),
           );

@@ -38,7 +38,16 @@ function fields(obj, names) {
       ].includes(k)
     )
       check(typeof v === "number" && Number.isFinite(v));
-    else if (["service", "manual", "main", "confirmed"].includes(k))
+    else if (
+      [
+        "service",
+        "manual",
+        "main",
+        "confirmed",
+        "passportRequired",
+        "shareDemo",
+      ].includes(k)
+    )
       check(typeof v === "boolean");
     else if (k === "id")
       check(
@@ -83,9 +92,10 @@ export function execute(db, cmd, media) {
     case "client":
       fields(
         x,
-        "id name phone other note address documentType documentDigits guarantor guarantorPhone relation",
+        "id name phone other note address documentType documentDigits guarantor guarantorPhone relation shareDemo",
       );
       check(!x.id || Number.isInteger(x.id));
+      if (media?.verifiedPassport) x.hasPassport = true;
       break;
     case "item":
       fields(x, "id name desc unit service variants photo icon");
@@ -136,7 +146,10 @@ export function execute(db, cmd, media) {
       check(Array.isArray(x.enabled));
       break;
     case "shop":
-      fields(x, "owner name phone address timeZone");
+      fields(x, "owner name phone address timeZone passportRequired");
+      break;
+    case "stop":
+      fields(x, "id action reason confirmed");
       break;
     case "plan":
       fields(x, "main plan");

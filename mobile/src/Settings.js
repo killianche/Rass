@@ -371,6 +371,7 @@ export function Shop({ navigation, route }) {
         "shop",
         {
           name: values.name.trim(),
+          passportRequired: !!values.passportRequired,
           timeZone: values.timeZone.trim(),
           phone: values.phone,
           address: values.address.trim(),
@@ -404,6 +405,18 @@ export function Shop({ navigation, route }) {
         {...bind("phone")}
       />
       <Input label="Адрес" {...bind("address")} />
+      {!demo && (
+        <>
+          <Toggle
+            label="Требовать паспорт"
+            value={!!values.passportRequired}
+            set={bind("passportRequired").set}
+          />
+          <Small>
+            Для новых клиентов и выдачи рассрочек. Приём платежей без паспорта.
+          </Small>
+        </>
+      )}
       <Problem message={error} />
       {!!demo && (
         <>

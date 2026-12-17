@@ -220,8 +220,15 @@ export function saveClient(db, c) {
     !c.id || db.clients.some((x) => x.id === c.id),
     "Клиент не найден.",
   );
+  const previous = db.clients.find((x) => x.id === c.id);
+  const hasPassport = !!(c.hasPassport || previous?.hasPassport);
+  requireValue(
+    !db.shop?.passportRequired || previous || hasPassport,
+    "Укажите серию и номер паспорта в разделе «Контакты».",
+  );
   const client = {
     ...c,
+    ...(hasPassport ? { hasPassport: true } : {}),
     id: c.id ?? Math.max(0, ...db.clients.map((x) => x.id)) + 1,
     name,
     phone,
@@ -650,6 +657,10 @@ export function create(db, a) {
     requireValue(previous.signature === JSON.stringify(a), "Расчёт изменился.");
     return db;
   }
+  requireValue(
+    !db.shop?.passportRequired || buyer?.hasPassport,
+    "Добавьте паспорт клиента перед оформлением.",
+  );
   const draft = db.drafts?.find((x) => x.key === a.key);
   if (a.draftKey || draft) {
     requireValue(

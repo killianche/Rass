@@ -1,3 +1,4 @@
+import { DealTimeline } from "./Timeline";
 import { pricingLabels } from "./store.mjs";
 import { DraftsLink } from "./Drafts";
 import { PendingRow, PaymentSummary } from "./Safety";
@@ -17,7 +18,6 @@ import {
 } from "lucide-react-native";
 import {
   T,
-  counted,
   white,
   Small,
   Row,
@@ -357,7 +357,7 @@ function PaymentSteps({ deal, rows, open }) {
     </Tap>
   );
 }
-function DealOverview({ deal, s, open }) {
+function DealOverview({ deal, s, open, review }) {
   if (deal.returned) {
     const r = deal.returned;
     return (
@@ -376,11 +376,7 @@ function DealOverview({ deal, s, open }) {
   }
   const progress = s.rest ? (100 * s.paid) / deal.total : 100;
   const percent = s.rest ? Math.min(99, Math.round(progress)) : 100;
-  const first = s.overdue[0],
-    upcoming = s.rows.find((r) => r.rest && r.date >= day);
-  const days = first
-    ? (Date.parse(day) - Date.parse(first.date)) / 86400000
-    : 0;
+  const upcoming = s.rows.find((r) => r.rest && r.date >= day);
   return (
     <>
       <View
@@ -431,38 +427,7 @@ function DealOverview({ deal, s, open }) {
           <Small>из {money(deal.total)}</Small>
         </Row>
       </View>
-      {!!first && (
-        <Tap
-          onPress={open}
-          style={{
-            padding: 12,
-            backgroundColor: "#f4f4f4",
-            borderRadius: 12,
-            marginBottom: 4,
-          }}
-        >
-          <Row adapt>
-            <Row style={{ flexShrink: 1 }}>
-              <CircleAlert size={20} color={rust} />
-              <View style={{ flexShrink: 1, gap: 4 }}>
-                <T b color={rust} size={16}>
-                  Просрочено {counted(days, "день", "дня", "дней")}
-                </T>
-                <T color={rust} size={14}>
-                  {s.overdue.length === 1
-                    ? "Взнос за "
-                    : counted(s.overdue.length, "взнос", "взноса", "взносов") +
-                      " · с "}
-                  {date(first.date, first.date.slice(0, 4) !== day.slice(0, 4))}
-                </T>
-              </View>
-            </Row>
-            <T b color={rust}>
-              {money(s.late)}
-            </T>
-          </Row>
-        </Tap>
-      )}
+      <DealTimeline deal={deal} open={open} review={review} />
       <PaymentSteps deal={deal} rows={s.rows} open={open} />
       {upcoming && (
         <Tap onPress={open} style={{ ...styles.line, paddingVertical: 8 }}>
@@ -573,7 +538,12 @@ export function Deal({ route, navigation }) {
       />
       {tab === 0 && (
         <>
-          <DealOverview deal={d} s={s} open={() => select(1)} />
+          <DealOverview
+            deal={d}
+            s={s}
+            open={() => select(1)}
+            review={() => navigation.push("StopPayments", { id: d.id })}
+          />
           {d.priceChange && !d.returned && (
             <>
               <Pair label="При оформлении" value={money(d.originalTotal)} />

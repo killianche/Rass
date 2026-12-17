@@ -479,3 +479,124 @@ test("05 • паузы автоматической проверки увели
     [12000, 24000, 48000, 60000, 60000, 60000],
   );
 });
+
+test("Timeline • точный поиск и изоляция паспорта по магазину", async (t) => {
+  const server = makeServer({ path: ":memory:" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/v1";
+  const device = () => {
+    const store = new Map();
+    return makeClient({
+      url,
+      uuid: randomUUID,
+      vault: {
+        getItemAsync: (k) => store.get(k),
+        setItemAsync: (k, x) => store.set(k, x),
+        deleteItemAsync: (k) => store.delete(k),
+      },
+    });
+  };
+  const a = device(),
+    b = device(),
+    seller = device();
+  const start = (api, phone) =>
+    api.auth("register", {
+      phone,
+      name: "Тест",
+      owner: "Владелец",
+      password: randomUUID(),
+    });
+  let state = await start(a, "+70000000053");
+  await start(b, "+70000000054");
+  const save = (type, data) => a.save(state, { type, data });
+  state = await save("shop", { passportRequired: true });
+  const client = { name: "Условный", phone: "+70000000055" },
+    passport = "0000112233";
+  await assert.rejects(save("client", client));
+  await assert.rejects(save("client", { ...client, passport: "123" }));
+  state = await save("client", { ...client, passport, shareDemo: true });
+  assert(!JSON.stringify(state).includes(passport));
+  assert.equal(state.db.clients[0].hasPassport, true);
+  assert.equal((await a.passport(passport)).id, 1);
+  assert.equal((await b.passport(passport)).id, null);
+  await assert.rejects(
+    save("client", { ...client, phone: "+70000000056", passport }),
+  );
+  await assert.rejects(
+    save("client", { ...client, phone: "+70000000056", hasPassport: true }),
+  );
+  const credentials = { login: "test.sales", password: randomUUID() };
+  state = await save("staff", {
+    ...credentials,
+    name: "Продавец",
+    rights: ["sales"],
+  });
+  const staff = await seller.auth("employee", credentials);
+  assert.equal((await seller.passport(passport)).id, 1);
+  await assert.rejects(
+    seller.save(staff, {
+      type: "stop",
+      data: { id: 1, action: "mark", confirmed: true, reason: "Тест" },
+    }),
+    (e) => e.status === 403,
+  );
+  assert(!JSON.stringify(staff).includes(passport));
+  state = await save("item", {
+    name: "Телефон",
+    unit: "шт.",
+    service: false,
+    variants: [["", 15000]],
+  });
+  const issue = {
+    key: randomUUID(),
+    item: 1,
+    variant: 0,
+    qty: 1,
+    clientId: 1,
+    months: 3,
+    pct: 0,
+    deposit: 0,
+  };
+  await a.passport("0000112234");
+  await assert.rejects(save("deal", issue), /Сверьте паспорт/);
+  await a.passport(passport);
+  state = await save("deal", issue);
+  assert.equal(state.db.deals.length, 1);
+  const network = await b.passport(passport);
+  assert.equal(network.id, null);
+  assert.equal(network.history.rest, 15000);
+  assert(!JSON.stringify(network).includes(client.name));
+  const local = await seller.passport(passport);
+  assert(!local.all);
+  assert.equal(local.history.rest, 15000);
+  await assert.rejects(
+    save("deal", { ...issue, key: randomUUID() }),
+    /Сверьте паспорт/,
+  );
+  state = await save("payment", {
+    id: state.db.deals[0].id,
+    event: {
+      value: 100,
+      method: "Наличные",
+      date: state.day,
+      key: randomUUID(),
+    },
+  });
+  assert.equal(state.db.deals[0].events[0].value, 100);
+  assert.equal((await a.premium(1)).history.rest, 14900);
+  await assert.rejects(seller.premium(1), (e) => e.status === 403);
+  state = await save("client", { ...client, id: 1, shareDemo: false });
+  assert.deepEqual(await b.passport(passport), { id: null });
+  assert.equal((await a.passport(passport)).id, 1);
+  await assert.rejects(
+    save("client", {
+      ...client,
+      id: 1,
+      passport: "1234000001",
+      shareDemo: true,
+    }),
+    /0000/,
+  );
+});

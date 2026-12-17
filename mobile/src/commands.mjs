@@ -15,6 +15,8 @@ import { editShop, savePlan, templates } from "./shops.mjs";
 import { conversation, finish } from "./workday.mjs";
 import {
   requestRefund,
+  stopPayments,
+  syncStops,
   settle,
   cashCheck,
   closeDeal,
@@ -23,7 +25,11 @@ import {
 } from "./lifecycle.mjs";
 
 // Both modes use the same domain operations. The API never accepts a replacement database.
-export function applyCommand(db, { type, data: x }) {
+export function applyCommand(db, command) {
+  if (command.type === "stop") return stopPayments(db, command.data);
+  return syncStops(db, executeCommand(db, command));
+}
+function executeCommand(db, { type, data: x }) {
   if (
     ["payment", "transfer", "revise", "settle"].includes(type) &&
     db.deals.some(

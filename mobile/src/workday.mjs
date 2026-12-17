@@ -199,6 +199,7 @@ export function workdayDemo() {
   ].map((name, i) => ({
     id: i + 1,
     name,
+    ...(i === 0 ? { hasPassport: true, demoPassport: "sample-one" } : {}),
     phone: "+7 000 000 00 " + String(i < 6 ? i + 1 : i + 5).padStart(2, "0"),
   }));
   // Customer, product, monthly amount, paid periods, contract date, markup.

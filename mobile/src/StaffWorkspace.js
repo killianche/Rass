@@ -456,6 +456,16 @@ function People({ navigation, pick, params }) {
         </>
       )}
       <SearchBox text={q} set={set} placeholder="Имя или телефон" />
+      <Link
+        onPress={() =>
+          navigation.push("PassportSearch", {
+            pick,
+            estimate: params?.estimate,
+          })
+        }
+      >
+        Поиск по паспорту
+      </Link>
       {list.map((c) => (
         <Line
           key={c.id}

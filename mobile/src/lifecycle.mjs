@@ -129,6 +129,66 @@ function log(db, entries) {
   };
 }
 // Price adjustments close only a verified, positive balance. Receipts stay intact.
+export function stopPayments(db, { id, action, reason, confirmed }) {
+  const d = db.deals.find((d) => d.id === id);
+  requireValue(
+    !db.member && !db.actingAs && d && !d.returned && summary(d).late,
+    "Только владелец может изменить отметку при просрочке.",
+  );
+  requireValue(
+    ["mark", "remove", "keep"].includes(action) &&
+      !!d.stop === (action !== "mark") &&
+      (action !== "keep" || d.stop.check),
+    "Обновите карточку.",
+  );
+  requireValue(
+    confirmed === true && reason?.trim() && reason.length <= 500,
+    "Укажите причину и подтвердите проверку.",
+  );
+  const next = { ...d };
+  if (action === "remove") delete next.stop;
+  else if (action === "mark") next.stop = { date: day, reason: reason.trim() };
+  else next.stop = { ...d.stop, check: false };
+  const title = {
+    mark: "Платежи прекращены",
+    remove: "Отметка снята",
+    keep: "Отметка сохранена",
+  }[action];
+  return log({ ...db, deals: db.deals.map((x) => (x === d ? next : x)) }, [
+    { id, title, type: "Изменения", reason: reason.trim() },
+  ]);
+}
+export function syncStops(before, after) {
+  if (after.deals === before.deals) return after;
+  const entries = [];
+  let changed = false;
+  const deals = after.deals.map((d) => {
+    if (!d.stop) return d;
+    const old = before.deals.find((x) => x.id === d.id);
+    if (!old || old === d) return d;
+    const s = summary(d);
+    if (!s.late) {
+      const next = { ...d };
+      delete next.stop;
+      changed = true;
+      entries.push({
+        id: d.id,
+        title: "Отметка снята автоматически",
+        type: "Изменения",
+        reason: d.returned ? "Возврат" : "Нет текущей просрочки",
+      });
+      return next;
+    }
+    if (s.paid !== summary(old).paid) {
+      changed = true;
+      return { ...d, stop: { ...d.stop, check: true } };
+    }
+    return d;
+  });
+  if (!changed) return after;
+  const next = { ...after, deals };
+  return entries.length ? log(next, entries) : next;
+}
 export function settle(db, { id, reason, value, confirmed }) {
   const d = onlyOpen(db, id),
     before = summary(d);

@@ -1,3 +1,4 @@
+import { premium } from "../mobile/src/timeline.mjs";
 import { ownerAccess } from "./owner.mjs";
 import {
   normalizeLogin,
@@ -11,6 +12,7 @@ import {
   randomInt,
   randomBytes,
   createHash,
+  createHmac,
   scrypt,
   timingSafeEqual,
 } from "node:crypto";
@@ -137,6 +139,11 @@ export function makeServer({ path, today = businessDate, sendCode }) {
  CREATE TABLE IF NOT EXISTS request_actors(shop INTEGER NOT NULL,id TEXT NOT NULL,actor INTEGER NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(shop,id),FOREIGN KEY(shop,id) REFERENCES requests(shop,id));
  CREATE TABLE IF NOT EXISTS payment_intents(shop INTEGER NOT NULL REFERENCES shops(id),intent TEXT NOT NULL,actor INTEGER NOT NULL,fingerprint TEXT NOT NULL,PRIMARY KEY(shop,intent));
  CREATE TABLE IF NOT EXISTS payment_attempts(shop INTEGER NOT NULL REFERENCES shops(id),id TEXT NOT NULL,actor INTEGER NOT NULL,applied INTEGER NOT NULL,PRIMARY KEY(shop,id));
+ CREATE TABLE IF NOT EXISTS training_network(shop INTEGER NOT NULL REFERENCES shops(id),client INTEGER NOT NULL,tag TEXT NOT NULL,PRIMARY KEY(shop,client));
+ CREATE INDEX IF NOT EXISTS training_tags ON training_network(tag);
+ CREATE TABLE IF NOT EXISTS network_key(id INTEGER PRIMARY KEY,secret BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS passport_keys(shop INTEGER PRIMARY KEY REFERENCES shops(id),secret BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS passport_index(shop INTEGER NOT NULL REFERENCES shops(id),client INTEGER NOT NULL,tag TEXT NOT NULL,PRIMARY KEY(shop,client),UNIQUE(shop,tag));
  CREATE TABLE IF NOT EXISTS images(shop INTEGER NOT NULL REFERENCES shops(id), id TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(shop,id));`);
   const get = (q, ...args) => sql.prepare(q).get(...args);
   const run = (q, ...args) => sql.prepare(q).run(...args);
@@ -443,6 +450,56 @@ export function makeServer({ path, today = businessDate, sendCode }) {
       return snapshot(id);
     });
   }
+  function passportTag(shop, number) {
+    requireThat(
+      typeof number === "string" && /^\d{10}$/.test(number),
+      422,
+      "Проверьте серию и номер паспорта.",
+    );
+    let row = get("SELECT secret FROM passport_keys WHERE shop=?", shop);
+    if (!row) {
+      row = { secret: randomBytes(32) };
+      run("INSERT INTO passport_keys VALUES(?,?)", shop, row.secret);
+    }
+    return createHmac("sha256", row.secret).update(number).digest("hex");
+  }
+  run("INSERT OR IGNORE INTO network_key VALUES(1,?)", randomBytes(32));
+  const networkKey = get("SELECT secret FROM network_key WHERE id=1").secret;
+  // The pilot network accepts only explicitly shared fictional series 0000.
+  const trainingTag = (number) =>
+    typeof number === "string" && /^0000[0-9]{6}$/.test(number)
+      ? createHmac("sha256", networkKey).update(number).digest("hex")
+      : null;
+  const passportAttempts = new Map(),
+    proofs = new Map();
+  function verify(hash, client, version) {
+    const until = Date.now() + 15 * 60 * 1000;
+    for (const [k, p] of proofs) if (p.until <= Date.now()) proofs.delete(k);
+    proofs.set(hash, { client, version, until });
+  }
+  function aggregate(state, client, tag) {
+    const deals = client
+      ? state.db.deals.filter((d) => d.clientId === client.id)
+      : [];
+    let shared = false;
+    for (const row of sql
+      .prepare(
+        "SELECT shop,client FROM training_network WHERE tag=? AND shop<>?",
+      )
+      .all(tag, state.shopId)) {
+      const { db } = snapshot(row.shop);
+      if (
+        !db.clients.some(
+          (c) => c.id === row.client && !c.archivedAt && c.shareDemo,
+        )
+      )
+        continue;
+      shared = true;
+      deals.push(...db.deals.filter((d) => d.clientId === row.client));
+    }
+    setBusinessDay(state.day);
+    return shared || client ? { history: premium(deals), all: true } : {};
+  }
   async function command(shop, c, memberId, hash) {
     requireThat(
       typeof c.id === "string" &&
@@ -452,6 +509,15 @@ export function makeServer({ path, today = businessDate, sendCode }) {
     let credentials;
     // Never store a fast password digest in the replay table.
     let replay = c;
+    let passport, network;
+    if (c.type === "client" && c.data?.shareDemo !== undefined)
+      requireThat(!memberId, 403, "Только для владельца.");
+    if (c.type === "client" && c.data && Object.hasOwn(c.data, "passport")) {
+      passport = passportTag(shop, c.data.passport);
+      network = trainingTag(c.data.passport);
+      delete c.data.passport;
+      replay = { ...c, data: { ...c.data, passport } };
+    }
     if (c.type === "staff") {
       requireThat(!memberId, 403, "Только для администратора.");
       if (c.data?.password !== undefined) {
@@ -575,9 +641,21 @@ export function makeServer({ path, today = businessDate, sendCode }) {
           403,
           "Доступно только исправление своего платежа за первые 24 часа. Обратитесь к владельцу.",
         );
+      if (c.type === "deal" && state.db.shop.passportRequired) {
+        const p = proofs.get(hash);
+        requireThat(
+          p &&
+            p.client === c.data?.clientId &&
+            p.version === state.version &&
+            p.until > Date.now(),
+          422,
+          "Сверьте паспорт покупателя перед оформлением.",
+        );
+      }
       let next;
       try {
         next = execute({ ...state.db, actingAs: member?.name }, c, {
+          verifiedPassport: !!passport,
           exists: (id) =>
             (!member ||
               project(state, member).db.items.some(
@@ -601,6 +679,56 @@ export function makeServer({ path, today = businessDate, sendCode }) {
             ? e.message
             : "Проверьте параметры операции.",
         );
+      }
+      if (passport) {
+        const id = c.data.id ?? next.clients[0].id;
+        requireThat(
+          !get(
+            "SELECT client FROM passport_index WHERE shop=? AND tag=? AND client<>?",
+            shop,
+            passport,
+            id,
+          ),
+          422,
+          "Этот паспорт уже есть в магазине. Проверьте клиентов и архив.",
+        );
+        run(
+          "INSERT INTO passport_index VALUES(?,?,?) ON CONFLICT(shop,client) DO UPDATE SET tag=excluded.tag",
+          shop,
+          id,
+          passport,
+        );
+      }
+      if (c.type === "client") {
+        const id = c.data.id ?? next.clients[0].id;
+        if (!c.data.shareDemo)
+          run(
+            "DELETE FROM training_network WHERE shop=? AND client=?",
+            shop,
+            id,
+          );
+        else if (passport) {
+          requireThat(
+            network,
+            422,
+            "Для учебной сети нужна вымышленная серия 0000.",
+          );
+          run(
+            "INSERT INTO training_network VALUES(?,?,?) ON CONFLICT(shop,client) DO UPDATE SET tag=excluded.tag",
+            shop,
+            id,
+            network,
+          );
+        } else
+          requireThat(
+            get(
+              "SELECT tag FROM training_network WHERE shop=? AND client=?",
+              shop,
+              id,
+            ),
+            422,
+            "Повторно введите учебный паспорт.",
+          );
       }
       delete next.actingAs;
       if (member && payment) {
@@ -635,6 +763,8 @@ export function makeServer({ path, today = businessDate, sendCode }) {
         shop,
       );
       remember();
+      if (passport)
+        verify(hash, c.data.id ?? next.clients[0].id, state.version + 1);
       return project(snapshot(shop), member);
     });
   }
@@ -703,6 +833,70 @@ export function makeServer({ path, today = businessDate, sendCode }) {
           return project(state, resolve(state, memberId));
         }
         if (!post && route === "state") return send(visible());
+        if (post && route === "premium") {
+          requireThat(!memberId, 403, "Только для владельца.");
+          const state = snapshot(shop),
+            client = state.db.clients.find(
+              (c) => c.id === data.clientId && !c.archivedAt && c.shareDemo,
+            );
+          requireThat(client, 404, "Проверьте карточку клиента.");
+          const row = get(
+            "SELECT tag FROM training_network WHERE shop=? AND client=?",
+            shop,
+            client.id,
+          );
+          requireThat(row, 404, "Нет данных учебной сети.");
+          return send(aggregate(state, client, row.tag));
+        }
+        if (post && route === "passport") {
+          proofs.delete(hash);
+          const state = snapshot(shop),
+            member = resolve(state, memberId);
+          requireThat(
+            !member ||
+              member.rights.includes("sales") ||
+              member.rights.includes("clients"),
+            403,
+            "Недостаточно прав.",
+          );
+          const actor = shop + "/" + (memberId ?? 0);
+          const attempts = (passportAttempts.get(actor) || []).filter(
+            (t) => t > Date.now() - 60000,
+          );
+          requireThat(
+            attempts.length < 20,
+            429,
+            "Слишком много попыток. Повторите через минуту.",
+          );
+          passportAttempts.set(actor, [...attempts, Date.now()]);
+          const found = get(
+            "SELECT client FROM passport_index WHERE shop=? AND tag=?",
+            shop,
+            passportTag(shop, data.passport),
+          );
+          const client = state.db.clients.find(
+            (c) => c.id === found?.client && !c.archivedAt,
+          );
+          if (client) verify(hash, client.id, state.version);
+          const tag = !member && trainingTag(data.passport);
+          if (tag)
+            return send({
+              id: client?.id ?? null,
+              ...aggregate(state, client, tag),
+            });
+          if (!client) return send({ id: null });
+          setBusinessDay(state.day);
+          return send({
+            id: client.id,
+            ...(member?.rights.includes("sales")
+              ? {
+                  history: premium(
+                    state.db.deals.filter((d) => d.clientId === client.id),
+                  ),
+                }
+              : {}),
+          });
+        }
         if (!post && /^lookup\/\d{1,12}$/.test(route)) {
           const state = snapshot(shop);
           const member = resolve(state, memberId);

@@ -667,6 +667,10 @@ export function Connected({ local, Workspace }) {
       command.type === "payment",
     );
   commit.verifyStaff = api.current.verifyStaff;
+  commit.premium = (id, done) =>
+    run(() => api.current.premium(id), done, false, true);
+  commit.passport = (number, done) =>
+    run(() => api.current.passport(number), done, false, true);
   commit.lookup = (number, done) =>
     run(() => api.current.lookup(number), done, false, true);
   commit.imageSource = api.current.image;

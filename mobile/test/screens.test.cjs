@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./src/Timeline";export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -99,6 +99,11 @@ const mocks = {
   "expo-print": { printAsync: async () => {} },
   "@react-native-community/datetimepicker": "DatePicker",
   "expo-file-system": {},
+  "expo-crypto": {
+    CryptoDigestAlgorithm: { SHA256: "sha256" },
+    digestStringAsync: async (alg, v) =>
+      require("node:crypto").createHash(alg).update(v).digest("hex"),
+  },
 };
 new Function("module", "require", code)(out, (x) => {
   if (!mocks[x]) throw Error(x);
@@ -2777,7 +2782,7 @@ for (const os of ["ios", "android"]) {
       open = () => screen("Deal", { id: d.id });
     open();
     assert.match(txt(tree.root), /Оплачено 67%/);
-    assert.match(txt(tree.root), /Просрочено 6 днейВзнос за 10 декабря/);
+    assert.match(txt(tree.root), /10 дек.*Просрочка6 дней/);
     assert(txt(tree.root).includes("Внесено " + o.money(30000)));
     assert(
       txt(tree.root).includes("10 января 2027Следующий взнос" + o.money(5000)),
@@ -2785,7 +2790,7 @@ for (const os of ["ios", "android"]) {
     tap("Все даты");
     assert.match(txt(tree.root), /Первый взнос/);
     tap("Обзор");
-    tap("Просрочено 6 дней");
+    tap("Просрочка6 дней");
     assert.match(txt(tree.root), /Первый взнос/);
     d.events.unshift({ value: 6500, date: o.day });
     open();
@@ -2816,7 +2821,7 @@ for (const os of ["ios", "android"]) {
       d.dates = d.parts.map((_, i) => o.shift(o.day, i - 12));
       d.events = [{ value: 9000, date: o.day }];
       screen("Deal", { id: d.id });
-      assert.match(txt(tree.root), /Просрочено 3 дня3 взноса · с 13 декабря/);
+      assert.match(txt(tree.root), /13 дек.*Просрочка3 дня/);
       assert.doesNotMatch(txt(tree.root), /Следующий взнос/);
       assert.match(
         txt(tree.root),
@@ -2890,3 +2895,103 @@ test("UX 02 • переходы на четырёх ширинах и при к
       assert.deepEqual(action, ["Calendar", { back: "Отчёты" }]);
     }
 });
+for (const platform of ["ios", "android"])
+  test(
+    platform + " • Timeline • обзор, вкладка, расчёт, снятие и паспорт",
+    () => {
+      mocks["react-native"].Platform.OS = platform;
+      db = o.workdayDemo();
+      screen("Deal", { id: 124 });
+      tap("Действия");
+      screen(...action);
+      tap("Отметить прекращение платежей");
+      screen(...action);
+      type("Причина", "Нет ответа");
+      tap("Платежи проверены");
+      tap("Отметить прекращение платежей");
+      assert(db.deals[0].stop);
+      screen("Deal", { id: 124 });
+      tap("Платежи прекращены");
+      screen(...action);
+      type("Причина снятия", "Уточнили даты");
+      tap("Платежи проверены");
+      tap("Снять отметку");
+      assert(!db.deals[0].stop);
+      screen("ClientCard", { id: 1 });
+      tap("Премиум");
+      tap("Пример по сети");
+      screen(...action);
+      assert(txt(tree.root).includes(o.money(28000)));
+      tap("Расчёт");
+      screen(...action);
+      assert.match(txt(tree.root), /15 ÷ 27 × 100 ≈ 56/);
+      screen("Clients");
+      tap("Поиск по паспорту");
+      screen(...action);
+      type("Паспорт · серия и номер", "12");
+      tap("Найти клиента");
+      assert.match(txt(tree.root), /4 цифры/);
+      screen("Shop");
+      tap("Требовать паспорт");
+      tap("Сохранить");
+      assert(db.shop.passportRequired);
+    },
+  );
+for (const platform of ["ios", "android"])
+  test(
+    platform + " • Паспорт • три результата и сверка на выдаче",
+    async () => {
+      mocks["react-native"].Platform.OS = platform;
+      db = o.workdayDemo();
+      const label = "Паспорт · серия и номер";
+      const lookup = async (n) => {
+        screen("PassportSearch", { pick: true });
+        type(label, "0000 00000" + n);
+        await act(async () => tap("Найти клиента"));
+        assert(!JSON.stringify(action).includes("000000000" + n));
+        assert.equal(tree.root.findByType("TextInput").props.value, "");
+      };
+      await lookup(1);
+      assert.match(txt(tree.root), /Амир Алиев/);
+      assert.match(txt(tree.root), /15 из 27/);
+      tap("Паспорт сверен · К товарам");
+      assert.equal(action[0], "Catalog");
+      await lookup(2);
+      assert.match(txt(tree.root), /9 из 10/);
+      tap("Добавить клиента");
+      assert(!JSON.stringify(action).includes("0000000002"));
+      screen(...action);
+      assert(
+        tree.root
+          .findAllByType("TextInput")
+          .some((x) => x.props.value === "0000 000002"),
+      );
+      await lookup(3);
+      tap("Новый клиент");
+      screen(...action);
+      type("Имя и фамилия", "Учебный клиент");
+      type("Телефон", "+70000000085");
+      await act(async () => tap("Сохранить"));
+      assert(db.clients[0].hasPassport);
+      assert(!JSON.stringify(db).includes("0000000003"));
+      db = o.workdayDemo();
+      screen("Shop");
+      tap("Требовать паспорт");
+      tap("Сохранить");
+      const count = db.deals.length;
+      screen("Checkout", { clientId: 1, item: 2, qty: 1, variant: 0 });
+      tap("Сохранить и выйти");
+      screen("Drafts");
+      tap("Продолжить");
+      screen(...action);
+      tap("Записать рассрочку");
+      type(label, "0000 000002");
+      await act(async () => tap("Сверить паспорт"));
+      assert.match(txt(tree.root), /Паспорт не совпадает/);
+      assert.equal(db.deals.length, count);
+      type(label, "0000 000001");
+      await act(async () => tap("Сверить паспорт"));
+      tap("Записать рассрочку");
+      assert.equal(db.deals.length, count + 1);
+    },
+  );

@@ -102,6 +102,11 @@ export function Actions({ navigation, route }) {
       )}
       {!d.refundRequest && !d.returned && summary(d).rest > 0 && (
         <>
+          {!!summary(d).late && !db.member && (
+            <Link onPress={() => go("StopPayments")}>
+              {d.stop ? "Проверить отметку" : "Отметить прекращение платежей"}
+            </Link>
+          )}
           <Small style={sale.label}>УСЛОВИЯ</Small>
           {pending?.dealId === id || pendingDeals?.includes(id) ? (
             <Link

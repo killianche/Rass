@@ -225,6 +225,8 @@ export function makeClient({
   return {
     read,
     forget,
+    premium: (clientId) => call("premium", { clientId }),
+    passport: (passport) => call("passport", { passport }),
     async health() {
       const result = await call("health", undefined, false);
       if (result.ok !== true) throw Error("Проверьте адрес сервера Rass.");

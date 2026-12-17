@@ -1,4 +1,14 @@
 import { ArchiveLink, ArchiveNotice, ArchiveCard, dealCount } from "./Archive";
+import { Toggle } from "./Controls";
+import {
+  PassportFields,
+  Premium,
+  demoTag,
+  passportError,
+  transferred,
+  confirmPassport,
+  selectBuyer,
+} from "./Timeline";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
@@ -29,13 +39,6 @@ import {
 import { summary, duplicateClient, phoneKey, date, money } from "./store.mjs";
 import { sale, Problem, Step, Avatar, CancelSale, Choices } from "./SaleUI";
 
-function selectBuyer(navigation, p, id) {
-  if (p.review)
-    return navigation.popTo("Review", { clientId: id }, { merge: true });
-  if (p.product)
-    return navigation.push("Checkout", { ...p.product, clientId: id });
-  navigation.push("Catalog", { clientId: id });
-}
 function balance(deals) {
   return deals.reduce(
     (acc, d) => {
@@ -100,6 +103,9 @@ export function Clients({ navigation, route }) {
         restoreFilters={() => set(query)}
       />
       <SearchBox text={query} set={set} placeholder="Имя или телефон" />
+      <Link onPress={() => navigation.push("PassportSearch", p)}>
+        Поиск по паспорту
+      </Link>
       {p.pick && (
         <Link
           style={{ alignSelf: "flex-start" }}
@@ -177,19 +183,41 @@ export function ClientForm({ navigation, route }) {
     ),
     [error, msg] = useState("");
   const [section, switchSection] = useState("Контакты");
+  const [digits, setDigits] = useState(() => transferred(db, p.ticket));
   const duplicate = duplicateClient(db, c);
   function open(id) {
     navigation.replace("ClientCard", { ...p, id });
   }
-  function save() {
+  async function save() {
     try {
-      submitCommand(commit, "client", c, (next) => {
+      const data = { ...c };
+      if (commit.remote) delete data.hasPassport;
+      if (digits || (!c.id && db.shop?.passportRequired)) {
+        const problem = passportError(digits, commit.remote);
+        if (problem) {
+          switchSection("Контакты");
+          msg(problem);
+          return;
+        }
+        if (commit.remote) data.passport = digits;
+        else {
+          const tag = await demoTag(digits);
+          if (db.clients.some((x) => x.id !== c.id && x.demoPassport === tag))
+            throw Error("Этот паспорт уже есть в магазине.");
+          data.demoPassport = tag;
+          data.hasPassport = true;
+        }
+      }
+      submitCommand(commit, "client", data, (next) => {
+        if (digits) confirmPassport(next, c.id ?? next.clients[0].id);
         if (next.member && p.staffPick)
           navigation.replace("StaffItems", {
             clientId: next.clients[0].id,
             estimate: p.estimate,
           });
         else if (c.id || next.member) navigation.goBack();
+        else if (p.pick && p.ticket)
+          selectBuyer(navigation, p, next.clients[0].id);
         else if (p.firstSale)
           navigation.replace("Catalog", { clientId: next.clients[0].id });
         else open(next.clients[0].id);
@@ -258,6 +286,38 @@ export function ClientForm({ navigation, route }) {
                 set({ ...c, [k]: v });
               }}
             />
+            {k === "phone" && (
+              <>
+                <PassportFields
+                  digits={digits}
+                  set={(v) => {
+                    msg("");
+                    setDigits(v);
+                  }}
+                />
+                {c.hasPassport && (
+                  <Small>
+                    Паспорт добавлен. Оставьте поле пустым, чтобы сохранить его.
+                  </Small>
+                )}
+                {commit.remote &&
+                  !db.member &&
+                  (digits.startsWith("0000") || c.shareDemo) && (
+                    <>
+                      <Toggle
+                        label="Участвовать в учебной сети"
+                        value={!!c.shareDemo}
+                        set={(shareDemo) => set({ ...c, shareDemo })}
+                      />
+                      <Small>
+                        Только вымышленные данные серии 0000. Владельцы других
+                        магазинов увидят суммы, сроки и историю взносов без
+                        контактов.
+                      </Small>
+                    </>
+                  )}
+              </>
+            )}
             {duplicate && k === "phone" && (
               <View style={sale.block}>
                 <T b color={rust}>
@@ -313,9 +373,11 @@ export function ClientForm({ navigation, route }) {
       })}
       <Problem message={error} />
       <Small style={sale.gap}>
-        {section === "Контакты"
-          ? "Для нового клиента достаточно имени и телефона."
-          : "Эти сведения необязательны."}{" "}
+        {!c.id && db.shop?.passportRequired && section !== "Поручитель"
+          ? "Для нового клиента паспорт обязателен."
+          : section === "Контакты"
+            ? "Для нового клиента достаточно имени и телефона."
+            : "Эти сведения необязательны."}{" "}
         {!commit.remote && "Используйте только вымышленные данные."}
       </Small>
     </Page>
@@ -325,7 +387,7 @@ export function ClientCard({ navigation, route }) {
   const { db } = useStore(),
     p = route.params,
     c = db.clients.find((x) => x.id === p.id);
-  const [tab, select] = useState(0);
+  const [tab, select] = useState(p.premium ? 2 : 0);
   const list = db.deals.filter((x) => x.clientId === p.id),
     { rest, late } = balance(list);
   const recovery = db.operations?.find(
@@ -383,70 +445,82 @@ export function ClientCard({ navigation, route }) {
           ))}
         </View>
       </Row>
-      <View style={[sale.block, { backgroundColor: "#29292a" }]}>
-        {!rest ? (
-          <>
-            <T b color={white} size={19}>
-              {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
+      {tab !== 2 && (
+        <>
+          <View style={[sale.block, { backgroundColor: "#29292a" }]}>
+            {!rest ? (
+              <>
+                <T b color={white} size={19}>
+                  {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
+                </T>
+                <Small color={dim} style={{ marginTop: 8 }}>
+                  Долга в нашем магазине нет
+                </Small>
+              </>
+            ) : (
+              <>
+                <Small color={dim}>Остаток в нашем магазине</Small>
+                <T b color={white} size={35}>
+                  {money(rest)}
+                </T>
+                <Row style={{ marginTop: 16 }}>
+                  <Small color={dim}>Из него просрочено</Small>
+                  <T b color={gold}>
+                    {money(late)}
+                  </T>
+                </Row>
+              </>
+            )}
+          </View>
+          {[
+            ["Адрес", c.address],
+            [
+              "Документ",
+              [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
+                .filter(Boolean)
+                .join(" "),
+            ],
+            [
+              "Поручитель",
+              [c.guarantor, c.relation, c.guarantorPhone]
+                .filter(Boolean)
+                .join(" · "),
+            ],
+          ].map(([l, v]) =>
+            v ? (
+              <Row adapt key={l} style={{ paddingVertical: 10 }}>
+                <Small color={dim}>{l}</Small>
+                <T color={white}>{v}</T>
+              </Row>
+            ) : null,
+          )}
+          <Tap
+            label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+            onPress={() => selectBuyer(navigation, p, p.id)}
+            style={[sale.block, { backgroundColor: paper }]}
+          >
+            <T b center>
+              {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
             </T>
-            <Small color={dim} style={{ marginTop: 8 }}>
-              Долга в нашем магазине нет
-            </Small>
-          </>
-        ) : (
-          <>
-            <Small color={dim}>Остаток в нашем магазине</Small>
-            <T b color={white} size={35}>
-              {money(rest)}
-            </T>
-            <Row style={{ marginTop: 16 }}>
-              <Small color={dim}>Из него просрочено</Small>
-              <T b color={gold}>
-                {money(late)}
-              </T>
-            </Row>
-          </>
-        )}
-      </View>
-      {[
-        ["Адрес", c.address],
-        [
-          "Документ",
-          [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
-            .filter(Boolean)
-            .join(" "),
-        ],
-        [
-          "Поручитель",
-          [c.guarantor, c.relation, c.guarantorPhone]
-            .filter(Boolean)
-            .join(" · "),
-        ],
-      ].map(([l, v]) =>
-        v ? (
-          <Row adapt key={l} style={{ paddingVertical: 10 }}>
-            <Small color={dim}>{l}</Small>
-            <T color={white}>{v}</T>
-          </Row>
-        ) : null,
+          </Tap>
+        </>
       )}
-      <Tap
-        label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-        onPress={() => selectBuyer(navigation, p, p.id)}
-        style={[sale.block, { backgroundColor: paper }]}
-      >
-        <T b center>
-          {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-        </T>
-      </Tap>
       <Tabs
         dark
-        labels={["Рассрочки", "Разговоры"]}
-        counts={[list.length]}
+        labels={["Рассрочки", "Разговоры", "Премиум"]}
         index={tab}
         set={select}
       />
-      {tab === 1 ? (
+      {tab === 2 ? (
+        <>
+          <Premium id={p.id} navigation={navigation} />
+          {p.pick && (
+            <Link color={gold} onPress={() => selectBuyer(navigation, p, p.id)}>
+              Выбрать клиента
+            </Link>
+          )}
+        </>
+      ) : tab === 1 ? (
         <>
           {!db.member &&
             list
@@ -517,7 +591,7 @@ export function ClientCard({ navigation, route }) {
           })}
         </>
       )}
-      {!p.pick && !p.search && (
+      {tab !== 2 && !p.pick && !p.search && (
         <ArchiveLink kind="client" id={c.id} navigation={navigation} />
       )}
     </Page>

@@ -35,6 +35,22 @@ export function loadStores(raw) {
     (saved.active !== null && !saved.shops[saved.active])
   )
     throw Error("Не удалось загрузить магазины");
+  for (const shop of saved.shops) {
+    const sample =
+      shop.demo &&
+      shop.clients.find(
+        (c) =>
+          c.id === 1 &&
+          c.name === "Амир Алиев" &&
+          c.phone === "+7 000 000 00 01",
+      );
+    if (
+      sample &&
+      !sample.hasPassport &&
+      !shop.clients.some((c) => c.demoPassport === "sample-one")
+    )
+      Object.assign(sample, { hasPassport: true, demoPassport: "sample-one" });
+  }
   return saved;
 }
 export function businessDate(zone = "Europe/Moscow", now = Date.now()) {

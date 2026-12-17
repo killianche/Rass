@@ -1,4 +1,5 @@
 import { priceAllowed, methods, quantityPrice } from "./store.mjs";
+import { VerifyPassport, needsPassport } from "./Timeline";
 import { usePricing } from "./Pricing";
 import { keepDraft } from "./Drafts";
 import { draftAvailable } from "./store.mjs";
@@ -419,6 +420,7 @@ function ReviewTerms({ navigation, route }) {
     [rows, set] = useState(a.rows),
     [editing, edit] = useState(a.manual || a.rows[0]?.date <= day),
     [error, msg] = useState("");
+  const [verify, setVerify] = useState(false);
   const token = useRef(a.draftKey || null),
     done = useRef(false);
   function patch(i, changes) {
@@ -443,6 +445,7 @@ function ReviewTerms({ navigation, route }) {
         });
         return;
       }
+      if (needsPassport(db, buyer.id)) return setVerify(true);
       submitCommand(
         commit,
         "deal",
@@ -560,6 +563,29 @@ function ReviewTerms({ navigation, route }) {
         <Small>
           Обновите даты графика. Первый платёж должен быть после оформления.
         </Small>
+      )}
+      {db.shop?.passportRequired && (
+        <>
+          <Small>
+            {needsPassport(db, buyer.id)
+              ? "Перед выдачей сверьте паспорт."
+              : "Паспорт сверен"}
+          </Small>
+          {!db.member && !buyer.hasPassport && (
+            <Link
+              onPress={() => navigation.push("ClientForm", { id: buyer.id })}
+            >
+              Добавить паспорт
+            </Link>
+          )}
+          <Link onPress={() => setVerify(true)}>Сверка паспорта</Link>
+          <VerifyPassport
+            key={buyer.id}
+            buyer={buyer}
+            show={verify}
+            close={() => setVerify(false)}
+          />
+        </>
       )}
       <Button style={sale.gap} onPress={() => post()}>
         Записать рассрочку

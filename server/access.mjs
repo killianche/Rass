@@ -73,7 +73,11 @@ export function project(state, member) {
     has = (k) => member.rights.includes(k);
   const view = {
     member,
-    shop: { name: db.shop.name, timeZone: db.shop.timeZone },
+    shop: {
+      name: db.shop.name,
+      timeZone: db.shop.timeZone,
+      ...(db.shop.passportRequired ? { passportRequired: true } : {}),
+    },
     deals: [],
     clients: [],
     items: [],

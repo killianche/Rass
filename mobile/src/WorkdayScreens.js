@@ -424,6 +424,11 @@ export function Reports({ navigation }) {
         value={r.today.left}
         onPress={() => navigation.push("Calendar", { back: "Отчёты" })}
       />
+      {db.deals.some((d) => d.stop && summary(d).late) && (
+        <Link onPress={() => navigation.push("Stopped")}>
+          Платежи прекращены
+        </Link>
+      )}
       <Link onPress={() => navigation.push("StoreCash")}>Сверить кассу</Link>
     </Page>
   );
