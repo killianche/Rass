@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  InputAccessoryView,
   Keyboard,
   Platform,
   Pressable,
@@ -18,6 +17,7 @@ function Toolbar({ index, count, move, finish }) {
   const compact = width / fontScale < 310;
   return (
     <View
+      testID="field-toolbar"
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -87,7 +87,6 @@ function Toolbar({ index, count, move, finish }) {
 
 // One scroll owner per screen. Never submit or discard the form from the accessory.
 export function useFormKeyboard(count, previewHeight = 0) {
-  const id = "form-" + React.useId();
   const [active, setActive] = React.useState(null);
   const current = React.useRef(null),
     inputs = React.useRef([]),
@@ -164,15 +163,18 @@ export function useFormKeyboard(count, previewHeight = 0) {
     };
   }, [active, reset, schedule]);
   function move(index) {
-    inputs.current[index]?.focus();
+    const field = inputs.current[index];
+    if (!field) return;
+    // Blur from the previous field must not expand the result between taps.
+    current.current = index;
+    field.focus();
   }
-  function input(i) {
+  function input(i, text = false) {
     const next = i + 1 < count;
     return {
       ref: (ref) => {
         inputs.current[i] = ref;
       },
-      inputAccessoryViewID: ios() ? id : undefined,
       onFocus: () => {
         current.current = i;
         setActive(i);
@@ -180,7 +182,8 @@ export function useFormKeyboard(count, previewHeight = 0) {
       onBlur: () => {
         if (current.current === i) reset();
       },
-      returnKeyType: next ? "next" : "done",
+      // RN adds another accessory to number pads for "next" and "done".
+      returnKeyType: ios() && !text ? "default" : next ? "next" : "done",
       submitBehavior: "submit",
       onSubmitEditing: next ? () => move(i + 1) : finish,
     };
@@ -201,12 +204,6 @@ export function useFormKeyboard(count, previewHeight = 0) {
       onLayout: schedule,
       onContentSizeChange: schedule,
     },
-    toolbar: ios() ? (
-      <InputAccessoryView nativeID={id} backgroundColor={panel}>
-        {bar}
-      </InputAccessoryView>
-    ) : active != null ? (
-      bar
-    ) : null,
+    toolbar: active != null ? bar : null,
   };
 }

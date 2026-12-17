@@ -273,7 +273,9 @@ export function ClientForm({ navigation, route }) {
             <Small style={sale.label}>{label}</Small>
             <Field
               label={label}
-              {...(section !== "Контакты" || idx < 2 ? form.input(idx) : {})}
+              {...(section !== "Контакты" || idx < 2
+                ? form.input(idx, !phone && k !== "documentDigits")
+                : {})}
               autoCapitalize={
                 k === "name" || k === "guarantor" ? "words" : "sentences"
               }

@@ -364,7 +364,11 @@ function group(first, Component) {
                 ? { contentStyle: { backgroundColor: night } }
                 : {}),
               ...(["Deal", "ClientCard"].includes(name)
-                ? { gestureEnabled: true, fullScreenGestureEnabled: false }
+                ? {
+                    gestureEnabled: true,
+                    fullScreenGestureEnabled: ios,
+                    ...(ios ? { gestureResponseDistance: { end: 32 } } : {}),
+                  }
                 : {}),
             }}
           />

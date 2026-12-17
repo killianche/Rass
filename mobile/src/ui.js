@@ -387,8 +387,15 @@ export function Page({
   const safe = useSafeAreaInsets(),
     focused = useIsFocused();
   const { width } = useWindowDimensions();
+  // Keep form navigation in the same native stack as the inputs. An iOS
+  // input accessory can disappear under native tabs on the first focus.
+  const avoid = !!form && Platform.OS === "ios";
+  const Frame = avoid ? KeyboardAvoidingView : View;
   return (
-    <View style={{ flex: 1, backgroundColor: bg }}>
+    <Frame
+      {...(avoid ? { behavior: "padding" } : {})}
+      style={{ flex: 1, backgroundColor: bg }}
+    >
       {focused && (
         <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       )}
@@ -406,7 +413,7 @@ export function Page({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         scrollsToTop={focused}
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={!avoid}
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={[
           {
@@ -449,7 +456,7 @@ export function Page({
           }}
         />
       )}
-    </View>
+    </Frame>
   );
 }
 export function Bar({ back, children, dark, onBack, storeName }) {
@@ -517,6 +524,23 @@ export function CardPage({ dark, children }) {
       >
         {children}
       </View>
+      {/* Keep initial edge touches out of both nested scroll recognizers.
+          UIKit owns the entire back interaction, including cancellation. */}
+      {Platform.OS === "ios" && (
+        <View
+          testID="native-back-edge"
+          accessible={false}
+          collapsable={false}
+          pointerEvents="box-only"
+          style={{
+            position: "absolute",
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: 16,
+          }}
+        />
+      )}
     </View>
   );
 }

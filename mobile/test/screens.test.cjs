@@ -54,7 +54,7 @@ const mocks = {
   react: React,
   "react-native": {
     ...Object.fromEntries(
-      "Text TextInput Switch View Pressable ScrollView Image InputAccessoryView KeyboardAvoidingView StatusBar"
+      "Text TextInput Switch View Pressable ScrollView Image KeyboardAvoidingView StatusBar"
         .split(" ")
         .map((x) => [x, x]),
     ),
@@ -3328,6 +3328,18 @@ for (const platform of ["ios", "android"]) {
           pager().directionalLockEnabled,
       );
       assert.equal(pager().bounces, platform === "ios");
+      const edge = tree.root.findAllByProps({ testID: "native-back-edge" });
+      assert.equal(edge.length, platform === "ios" ? 1 : 0);
+      if (edge.length) {
+        assert.equal(edge[0].props.pointerEvents, "box-only");
+        assert.equal(edge[0].findAllByType("Pager").length, 0);
+        assert.equal(
+          tree.root
+            .findByType("Pager")
+            .findAllByProps({ testID: "native-back-edge" }).length,
+          0,
+        );
+      }
       assert(
         !tree.root
           .findAllByType("View")
@@ -4073,8 +4085,13 @@ for (const platform of ["ios", "android"]) {
       assert.match(txt(tree.root), /Поле 1 из 4/);
       assert(arrow("Предыдущее поле").disabled);
       if (platform === "ios") {
-        const id = tree.root.findByType("InputAccessoryView").props.nativeID;
-        assert(id && input("Стоимость, ₽").inputAccessoryViewID === id);
+        const area = tree.root.findByType("KeyboardAvoidingView");
+        assert.equal(area.props.behavior, "padding");
+        assert.equal(input("Платежей").returnKeyType, "default");
+        const scroll = area.findByType("ScrollView");
+        assert.equal(scroll.props.automaticallyAdjustKeyboardInsets, false);
+        assert.doesNotMatch(txt(scroll), /Поле 1 из 4/);
+        assert.match(txt(area), /Поле 1 из 4/);
       }
       type("Стоимость, ₽", "55555");
       type("Первый взнос, ₽", "11111");
