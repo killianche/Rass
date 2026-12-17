@@ -185,6 +185,9 @@ const demos = {
   timelineOther: ["PassportSearch", { pick: true, preview: 2 }],
   timelineShop: ["Shop", {}],
   ...archiveScreens,
+  tabOwner: ["WelcomePreview", { step: "phone", ownerSms: false, phone: "" }],
+  tabTalk: ["ClientCard", { id: 1, fromDeal: true, tab: 1 }],
+  tabPremium: ["ClientCard", { id: 1, fromDeal: true, premium: true }],
   uPlan: ["Deal", { id: 124, tab: 1 }],
   uHistory: ["Deal", { id: 124, tab: 2 }],
   uProduct: ["Deal", { id: 124, tab: 3 }],
@@ -706,7 +709,7 @@ function StaffStack({ value }) {
 function Workspace({ value }) {
   const insets = useSafeAreaInsets();
   const [dark, theme] = useState(
-    preview === "profile" || preview === "uClient",
+    ["profile", "uClient", "tabTalk", "tabPremium"].includes(preview),
   );
   if (value.db.member) return <StaffStack value={value} />;
   const base = dark ? DarkTheme : DefaultTheme;

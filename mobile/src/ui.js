@@ -420,7 +420,93 @@ export function Bar({ back, children, dark, onBack, storeName }) {
     </Row>
   );
 }
-export function Tabs({ labels, index, set, dark, counts, style }) {
+// Only the selected panel mounts. A cancelled drag never loads another client's data.
+export function CardTabs({ labels, index, set, dark, children }) {
+  const { width } = useWindowDimensions();
+  const { reduceMotion } = useContext(Effects);
+  const start = React.useRef(null);
+  const previous = React.useRef(index);
+  const offset = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({
+    opacity: 1 - Math.min(Math.abs(offset.get()) / 120, 0.45),
+    transform: [{ translateX: reduceMotion ? 0 : offset.get() }],
+  }));
+  function settle() {
+    offset.set(
+      withTiming(0, {
+        duration: reduceMotion ? 110 : 200,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+      }),
+    );
+  }
+  React.useLayoutEffect(() => {
+    if (previous.current === index) return;
+    start.current = null;
+    offset.set(Math.sign(index - previous.current) * 36);
+    previous.current = index;
+    settle();
+  }, [index]);
+  function begin({ nativeEvent: e }) {
+    start.current =
+      e.touches.length === 1 && e.pageX > 32 && e.pageX < width - 32
+        ? { x: e.pageX, y: e.pageY }
+        : null;
+    return false;
+  }
+  function target(e, min) {
+    const origin = start.current;
+    if (!origin) return index;
+    const dx = e.pageX - origin.x,
+      dy = e.pageY - origin.y;
+    if (
+      e.touches.length > 1 ||
+      (Math.abs(dy) > 10 && Math.abs(dx) < 1.5 * Math.abs(dy))
+    ) {
+      start.current = null;
+      return index;
+    }
+    if (Math.abs(dx) < min || Math.abs(dx) < 1.5 * Math.abs(dy)) return index;
+    const next = index - Math.sign(dx);
+    return next >= 0 && next < labels.length ? next : index;
+  }
+  function cancel() {
+    start.current = null;
+    settle();
+  }
+  function finish({ nativeEvent: e }) {
+    const next = target(e, Math.min(76, width * 0.16));
+    if (next === index) return cancel();
+    start.current = null;
+    set(next);
+  }
+  return (
+    <View
+      style={{ flexGrow: 1 }}
+      onStartShouldSetResponderCapture={begin}
+      onMoveShouldSetResponderCapture={({ nativeEvent: e }) =>
+        target(e, 12) !== index
+      }
+      onResponderMove={({ nativeEvent: e }) => {
+        const next = target(e, 1);
+        if (!reduceMotion)
+          offset.set(
+            next === index
+              ? 0
+              : Math.max(-50, Math.min(50, (e.pageX - start.current.x) * 0.42)),
+          );
+      }}
+      onResponderStart={({ nativeEvent: e }) => {
+        if (e.touches.length > 1) cancel();
+      }}
+      onResponderTerminate={cancel}
+      onResponderRelease={finish}
+    >
+      <Tabs labels={labels} index={index} set={set} dark={dark} stable />
+      <Animated.View style={style}>{children}</Animated.View>
+    </View>
+  );
+}
+export function Tabs({ labels, index, set, dark, counts, style, stable }) {
   const { width, fontScale } = useWindowDimensions();
   const accent = dark ? gold : rust;
   const wrap = width / fontScale < 345;
@@ -454,7 +540,7 @@ export function Tabs({ labels, index, set, dark, counts, style }) {
         >
           <T
             size={16}
-            b={i === index}
+            b={stable || i === index}
             color={i === index ? accent : dark ? dim : sub}
           >
             {s}

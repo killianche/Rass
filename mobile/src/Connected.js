@@ -57,16 +57,18 @@ function AccessForm({
 }) {
   const mode = route.params?.mode ?? "login";
   const [sms, requireCode] = useState(false);
-  const [values, set] = useState({
+  const [values, set] = useState(() => ({
     phone: route.params?.phone ?? "",
     password: "",
     owner: "",
     name: "",
     timeZone:
-      Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow",
+      mode === "register"
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow"
+        : "",
     recovery: "",
     address: "",
-  });
+  }));
   function input(k, label, props = {}) {
     return (
       <Input
@@ -82,7 +84,12 @@ function AccessForm({
   }
   if (url && !code && !route.params?.mode)
     return (
-      <Welcome navigation={navigation} returning={returning} error={error} />
+      <Welcome
+        navigation={navigation}
+        client={client}
+        returning={returning}
+        error={error}
+      />
     );
   if (mode === "owner")
     return (

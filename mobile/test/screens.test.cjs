@@ -79,7 +79,7 @@ const mocks = {
     cancelAnimation: () => {},
     withTiming: (v, config, done) => {
       if (!v && holdExit) finishExit = done;
-      else done(true);
+      else done?.(true);
       return v;
     },
   },
@@ -1469,14 +1469,13 @@ test("Владелец • без провайдера СМС сразу дос�
     act(() => tree.unmount());
     tree = null;
   });
+  const client = { health: async () => ({ ownerSms: false }) };
   await act(async () => {
-    tree = create(
-      React.createElement(o.OwnerStart, {
-        navigation: nav,
-        client: { health: async () => ({ ownerSms: false }) },
-      }),
-    );
+    tree = create(React.createElement(o.Welcome, { navigation: nav, client }));
   });
+  act(() =>
+    tree.update(React.createElement(o.OwnerStart, { navigation: nav, client })),
+  );
   assert(!txt(tree.root).includes("Получить код"));
   type("Номер телефона", "+70000000028");
   tap("Продолжить с паролем");
@@ -3103,4 +3102,261 @@ test("5.2.1 • остаток изменился, ввод сохранён, з
     }
     assert.equal(calls.length, 2);
   }
+});
+
+test("Вход без скачка • медленный ответ не меняет открытую форму и не отправляет СМС", async (t) => {
+  let finish,
+    calls = 0;
+  const client = {
+    health: () => {
+      calls++;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  };
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  act(() => {
+    tree?.unmount();
+    tree = create(React.createElement(o.Welcome, { navigation: nav, client }));
+  });
+  assert.equal(calls, 1);
+  tap("Я владелец");
+  act(() =>
+    tree.update(React.createElement(o.OwnerStart, { navigation: nav, client })),
+  );
+  const first = txt(tree.root);
+  assert.doesNotMatch(first, /Проверяем подключение/);
+  type("Номер телефона", "+70000000028");
+  await act(async () => finish({ ownerSms: false }));
+  assert.equal(txt(tree.root), first);
+  assert.equal(calls, 1);
+  await act(async () =>
+    tree.root
+      .findAllByType("Pressable")
+      .find((b) => txt(b) === "Продолжить")
+      .props.onPress(),
+  );
+  assert.deepEqual(action, [
+    "AccountAccess",
+    { mode: "login", phone: "+70000000028" },
+  ]);
+});
+
+for (const platform of ["ios", "android"]) {
+  test(
+    platform + " • карточки без скачка • общая шапка и выбор клиента",
+    (t) => {
+      const old = db,
+        rn = mocks["react-native"],
+        os = rn.Platform.OS;
+      t.after(() => {
+        db = old;
+        rn.Platform.OS = os;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      rn.Platform.OS = platform;
+      db = o.workdayDemo();
+      screen("Deal", { id: 124 });
+      const btn = (label) =>
+        tree.root
+          .findAllByType("Pressable")
+          .find((e) => e.props.accessibilityLabel === label);
+      const head = btn("Данные договора");
+      const title = txt(head);
+      const profile = btn(
+        "Профиль · " + db.deals.find((x) => x.id === 124).client,
+      );
+      assert(profile);
+      for (const label of ["График", "История", "Товар", "Обзор"]) {
+        tap(label);
+        assert.equal(txt(head), title);
+        assert.equal(btn(profile.props.accessibilityLabel) === profile, true);
+      }
+      tap("График");
+      tap(profile.props.accessibilityLabel);
+      assert.equal(action[0], "ClientCard");
+      screen(...action);
+      for (const label of ["Разговоры", "Премиум", "Рассрочки"]) {
+        tap(label);
+        assert.match(txt(tree.root), /Остаток в нашем магазине/);
+        assert(btn("Новая рассрочка"));
+      }
+      screen("ClientCard", { id: 1, premium: true, pick: true });
+      assert.match(txt(tree.root), /Остаток в нашем магазине/);
+      assert.equal(
+        tree.root
+          .findAllByType("Pressable")
+          .filter((b) => txt(b) === "Выбрать клиента").length,
+        1,
+      );
+    },
+  );
+  test(
+    platform + " • жест вкладок • два направления, края, отмена, прокрутка",
+    (t) => {
+      const old = db,
+        rn = mocks["react-native"],
+        os = rn.Platform.OS;
+      t.after(() => {
+        db = old;
+        rn.Platform.OS = os;
+        act(() => tree.unmount());
+        tree = null;
+      });
+      rn.Platform.OS = platform;
+      db = o.workdayDemo();
+      const selected = () =>
+        tree.root
+          .findAllByType("Pressable")
+          .filter(
+            (e) =>
+              e.props.accessibilityRole === "tab" &&
+              e.props.accessibilityState.selected,
+          )
+          .map(txt);
+      const drag = (dx, dy = 1, start = 180, cancel = false) => {
+        const area = tree.root
+          .findAllByType("View")
+          .find((v) => v.props.onMoveShouldSetResponderCapture);
+        assert(area);
+        const p = area.props;
+        const ev = (x, y, end = false) => ({
+          nativeEvent: {
+            pageX: x + start,
+            pageY: 400 + y,
+            touches: end ? [] : [{}],
+          },
+        });
+        act(() => {
+          assert.equal(p.onStartShouldSetResponderCapture(ev(0, 0)), false);
+          if (!p.onMoveShouldSetResponderCapture(ev(dx, dy))) return;
+          p.onResponderMove(ev(dx, dy));
+          if (cancel) p.onResponderTerminate();
+          else p.onResponderRelease(ev(dx, dy, true));
+        });
+      };
+      screen("Deal", { id: 124 });
+      drag(115);
+      drag(-110, 3, 6);
+      drag(-90, 180);
+      drag(-22);
+      drag(-108, 0, 190, true);
+      assert.deepEqual(selected(), ["Обзор"]);
+      drag(-110);
+      assert.deepEqual(selected(), ["График"]);
+      drag(-100);
+      assert.deepEqual(selected(), ["История"]);
+      drag(130);
+      assert.deepEqual(selected(), ["График"]);
+      tap("Товар");
+      drag(-115);
+      assert.deepEqual(selected(), ["Товар"]);
+      screen("ClientCard", { id: 1 });
+      drag(-110);
+      assert.deepEqual(selected(), ["Разговоры"]);
+      drag(-110);
+      assert.deepEqual(selected(), ["Премиум"]);
+      drag(125);
+      assert.deepEqual(selected(), ["Разговоры"]);
+    },
+  );
+}
+
+test("Вход без скачка • смена сервера, потеря связи и уход со страницы", async (t) => {
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+  });
+  let requests = 0;
+  const request = async () => {
+    requests++;
+  };
+  const visit = async (client) => {
+    await act(async () => {
+      tree?.unmount();
+      tree = create(
+        React.createElement(o.Welcome, { navigation: nav, client }),
+      );
+    });
+    act(() =>
+      tree.update(
+        React.createElement(o.OwnerStart, { navigation: nav, client, request }),
+      ),
+    );
+  };
+  await visit({ health: async () => ({ ownerSms: true }) });
+  assert.match(txt(tree.root), /Получить код/);
+  await visit({
+    health: async () => {
+      throw Error("timeout");
+    },
+  });
+  tap("Войти по паролю");
+  assert.equal(action[1].mode, "login");
+  let finish;
+  await visit({
+    health: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  });
+  type("Номер телефона", "+70000000028");
+  tap("Продолжить");
+  act(() => tree.unmount());
+  await act(async () => finish({ ownerSms: true }));
+  assert.equal(requests, 0);
+});
+
+test("Жест вкладок • крупный шрифт, уменьшение движения, возврат пальца", (t) => {
+  const rn = mocks["react-native"],
+    dims = rn.useWindowDimensions;
+  t.after(() => {
+    rn.useWindowDimensions = dims;
+    act(() => tree.unmount());
+    tree = null;
+  });
+  rn.useWindowDimensions = () => ({ width: 320, fontScale: 1.6, height: 640 });
+  let selected = 1;
+  act(() => {
+    tree?.unmount();
+    tree = create(
+      React.createElement(
+        o.Effects.Provider,
+        { value: { reduceMotion: true } },
+        React.createElement(o.CardTabs, {
+          labels: ["Обзор", "График", "История"],
+          index: 1,
+          set: (i) => {
+            selected = i;
+          },
+        }),
+      ),
+    );
+  });
+  const p = tree.root
+    .findAllByType("View")
+    .find((v) => v.props.onMoveShouldSetResponderCapture).props;
+  const event = (pageX) => ({
+    nativeEvent: { pageX, pageY: 500, touches: [{}] },
+  });
+  p.onStartShouldSetResponderCapture(event(8));
+  assert(!p.onMoveShouldSetResponderCapture(event(130)));
+  p.onStartShouldSetResponderCapture(event(140));
+  assert(p.onMoveShouldSetResponderCapture(event(238)));
+  p.onResponderMove(event(238));
+  assert.equal(
+    tree.root.findByType("AnimatedView").props.style.transform[0].translateX,
+    0,
+  );
+  p.onResponderRelease(event(147));
+  assert.equal(selected, 1);
+  p.onStartShouldSetResponderCapture(event(180));
+  assert(p.onMoveShouldSetResponderCapture(event(70)));
+  p.onResponderRelease(event(70));
+  assert.equal(selected, 2);
 });

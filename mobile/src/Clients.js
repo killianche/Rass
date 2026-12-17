@@ -24,7 +24,7 @@ import {
   Link,
   Field,
   Tap,
-  Tabs,
+  CardTabs,
   SearchBox,
   Thumb,
   useStore,
@@ -387,7 +387,7 @@ export function ClientCard({ navigation, route }) {
   const { db } = useStore(),
     p = route.params,
     c = db.clients.find((x) => x.id === p.id);
-  const [tab, select] = useState(p.premium ? 2 : 0);
+  const [tab, select] = useState(p.premium ? 2 : (p.tab ?? 0));
   const list = db.deals.filter((x) => x.clientId === p.id),
     { rest, late } = balance(list);
   const recovery = db.operations?.find(
@@ -445,155 +445,147 @@ export function ClientCard({ navigation, route }) {
           ))}
         </View>
       </Row>
-      {tab !== 2 && (
-        <>
-          <View style={[sale.block, { backgroundColor: "#29292a" }]}>
-            {!rest ? (
-              <>
-                <T b color={white} size={19}>
-                  {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
-                </T>
-                <Small color={dim} style={{ marginTop: 8 }}>
-                  Долга в нашем магазине нет
-                </Small>
-              </>
-            ) : (
-              <>
-                <Small color={dim}>Остаток в нашем магазине</Small>
-                <T b color={white} size={35}>
-                  {money(rest)}
-                </T>
-                <Row style={{ marginTop: 16 }}>
-                  <Small color={dim}>Из него просрочено</Small>
-                  <T b color={gold}>
-                    {money(late)}
-                  </T>
-                </Row>
-              </>
-            )}
-          </View>
-          {[
-            ["Адрес", c.address],
-            [
-              "Документ",
-              [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
-                .filter(Boolean)
-                .join(" "),
-            ],
-            [
-              "Поручитель",
-              [c.guarantor, c.relation, c.guarantorPhone]
-                .filter(Boolean)
-                .join(" · "),
-            ],
-          ].map(([l, v]) =>
-            v ? (
-              <Row adapt key={l} style={{ paddingVertical: 10 }}>
-                <Small color={dim}>{l}</Small>
-                <T color={white}>{v}</T>
-              </Row>
-            ) : null,
-          )}
-          <Tap
-            label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-            onPress={() => selectBuyer(navigation, p, p.id)}
-            style={[sale.block, { backgroundColor: paper }]}
-          >
-            <T b center>
-              {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+      <View style={[sale.block, { backgroundColor: "#29292a" }]}>
+        {!rest ? (
+          <>
+            <T b color={white} size={19}>
+              {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
             </T>
-          </Tap>
-        </>
+            <Small color={dim} style={{ marginTop: 8 }}>
+              Долга в нашем магазине нет
+            </Small>
+          </>
+        ) : (
+          <>
+            <Small color={dim}>Остаток в нашем магазине</Small>
+            <T b color={white} size={35}>
+              {money(rest)}
+            </T>
+            <Row style={{ marginTop: 16 }}>
+              <Small color={dim}>Из него просрочено</Small>
+              <T b color={gold}>
+                {money(late)}
+              </T>
+            </Row>
+          </>
+        )}
+      </View>
+      {[
+        ["Адрес", c.address],
+        [
+          "Документ",
+          [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
+            .filter(Boolean)
+            .join(" "),
+        ],
+        [
+          "Поручитель",
+          [c.guarantor, c.relation, c.guarantorPhone]
+            .filter(Boolean)
+            .join(" · "),
+        ],
+      ].map(([l, v]) =>
+        v ? (
+          <Row adapt key={l} style={{ paddingVertical: 10 }}>
+            <Small color={dim}>{l}</Small>
+            <T color={white}>{v}</T>
+          </Row>
+        ) : null,
       )}
-      <Tabs
+      <Tap
+        label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+        onPress={() => selectBuyer(navigation, p, p.id)}
+        style={[sale.block, { backgroundColor: paper }]}
+      >
+        <T b center>
+          {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+        </T>
+      </Tap>
+      <CardTabs
         dark
         labels={["Рассрочки", "Разговоры", "Премиум"]}
         index={tab}
         set={select}
-      />
-      {tab === 2 ? (
-        <>
+      >
+        {tab === 2 ? (
           <Premium id={p.id} navigation={navigation} />
-          {p.pick && (
-            <Link color={gold} onPress={() => selectBuyer(navigation, p, p.id)}>
-              Выбрать клиента
-            </Link>
-          )}
-        </>
-      ) : tab === 1 ? (
-        <>
-          {!db.member &&
-            list
-              .filter((d) => !d.returned && summary(d).rest > 0)
-              .map((d) => (
-                <Link
-                  key={d.id}
-                  color={gold}
-                  onPress={() => navigation.push("Conversation", { id: d.id })}
-                >
-                  Новая договорённость · № {d.id} · {d.name}
-                </Link>
-              ))}
-          {!notes.length && (
-            <Small color={dim} style={sale.gap}>
-              Разговоров пока нет
-            </Small>
-          )}
-          {notes.map((e) => (
-            <View key={e.key} style={sale.line}>
-              <Small color={dim}>
-                {date(e.date, true)} · {e.name} · № {e.dealId}
+        ) : tab === 1 ? (
+          <>
+            {!db.member &&
+              list
+                .filter((d) => !d.returned && summary(d).rest > 0)
+                .map((d) => (
+                  <Link
+                    key={d.id}
+                    color={gold}
+                    onPress={() =>
+                      navigation.push("Conversation", { id: d.id })
+                    }
+                  >
+                    Новая договорённость · № {d.id} · {d.name}
+                  </Link>
+                ))}
+            {!notes.length && (
+              <Small color={dim} style={sale.gap}>
+                Разговоров пока нет
               </Small>
-              <T color={white}>{e.note}</T>
-            </View>
-          ))}
-        </>
-      ) : (
-        <>
-          {!list.length && <T color={dim}>Рассрочек пока нет</T>}
-          {list.map((d) => {
-            const s = summary(d);
-            return (
-              <Tap
-                key={d.id}
-                style={[sale.line, { borderColor: "#ffffff33" }]}
-                onPress={() =>
-                  navigation.push("Deal", { id: d.id, fromClient: true })
-                }
-              >
-                <Row adapt>
-                  <Row style={{ flexShrink: 1 }}>
-                    <Thumb item={d} size={48} />
-                    <View style={{ flexShrink: 1 }}>
+            )}
+            {notes.map((e) => (
+              <View key={e.key} style={sale.line}>
+                <Small color={dim}>
+                  {date(e.date, true)} · {e.name} · № {e.dealId}
+                </Small>
+                <T color={white}>{e.note}</T>
+              </View>
+            ))}
+          </>
+        ) : (
+          <>
+            {!list.length && <T color={dim}>Рассрочек пока нет</T>}
+            {list.map((d) => {
+              const s = summary(d);
+              return (
+                <Tap
+                  key={d.id}
+                  style={[sale.line, { borderColor: "#ffffff33" }]}
+                  onPress={() =>
+                    navigation.push("Deal", { id: d.id, fromClient: true })
+                  }
+                >
+                  <Row adapt>
+                    <Row style={{ flexShrink: 1 }}>
+                      <Thumb item={d} size={48} />
+                      <View style={{ flexShrink: 1 }}>
+                        <T b color={white}>
+                          {d.name}
+                        </T>
+                        <Small color={dim}>{date(d.start, true)}</Small>
+                      </View>
+                    </Row>
+                    <View style={{ alignItems: "flex-end" }}>
                       <T b color={white}>
-                        {d.name}
+                        {money(s.rest ? s.due : d.total)}
                       </T>
-                      <Small color={dim}>{date(d.start, true)}</Small>
+                      <Small color={s.late ? gold : dim}>
+                        {d.returned
+                          ? d.returned.title || "Возврат"
+                          : s.late
+                            ? "Просрочено"
+                            : s.rest
+                              ? "Открыта"
+                              : "Закрыта"}
+                      </Small>
                     </View>
                   </Row>
-                  <View style={{ alignItems: "flex-end" }}>
-                    <T b color={white}>
-                      {money(s.rest ? s.due : d.total)}
-                    </T>
-                    <Small color={s.late ? gold : dim}>
-                      {d.returned
-                        ? d.returned.title || "Возврат"
-                        : s.late
-                          ? "Просрочено"
-                          : s.rest
-                            ? "Открыта"
-                            : "Закрыта"}
-                    </Small>
-                  </View>
-                </Row>
-              </Tap>
-            );
-          })}
-        </>
-      )}
-      {tab !== 2 && !p.pick && !p.search && (
-        <ArchiveLink kind="client" id={c.id} navigation={navigation} />
-      )}
+                </Tap>
+              );
+            })}
+          </>
+        )}
+        {tab !== 2 && !p.pick && !p.search && (
+          <ArchiveLink kind="client" id={c.id} navigation={navigation} />
+        )}
+      </CardTabs>
     </Page>
   );
 }

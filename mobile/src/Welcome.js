@@ -137,7 +137,26 @@ function Example() {
     </View>
   );
 }
-export function Welcome({ navigation, returning, error }) {
+// Keep only the public SMS capability, scoped to this server connection.
+const smsChecks = new WeakMap();
+function checkSms(client) {
+  const cached = smsChecks.get(client);
+  if (cached && cached.until > Date.now()) return cached;
+  const check = { until: Date.now() + 60000 };
+  check.ready = client.health().then(
+    (info) => (check.enabled = info.ownerSms === true),
+    () => {
+      check.until = 0;
+      return false;
+    },
+  );
+  smsChecks.set(client, check);
+  return check;
+}
+export function Welcome({ navigation, returning, error, client }) {
+  useEffect(() => {
+    if (client) checkSms(client);
+  }, [client]);
   const go = (mode) => navigation.push("AccountAccess", { mode });
   return (
     <Page>
@@ -181,6 +200,9 @@ export function Stamp({ icon: Icon = BookText }) {
     </View>
   );
 }
+function localZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
+}
 export function OwnerStart({
   navigation,
   request,
@@ -192,29 +214,22 @@ export function OwnerStart({
   const [step, go] = useState(preview?.step || "phone"),
     [phone, setPhone] = useState(preview?.phone ?? ""),
     [code, enter] = useState(""),
-    [zone, changeZone] = useState(
-      () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow",
+    [zone, changeZone] = useState(() =>
+      preview?.step === "shop" ? localZone() : "",
     ),
     [name, setName] = useState(preview?.name ?? ""),
     [error, msg] = useState(preview?.error ?? ""),
     [busy, wait] = useState(false);
   const [until, setUntil] = useState(preview ? Date.now() + 30000 : 0),
     [left, tick] = useState(preview ? 30 : 0);
-  const [provider, available] = useState(client ? null : true);
+  // Freeze the layout for this visit even when the first request is still in flight.
+  const provider = React.useMemo(() => {
+    if (!client) return preview?.ownerSms ?? true;
+    const check = smsChecks.get(client);
+    return check && check.until > Date.now() ? check.enabled : undefined;
+  }, [client, preview?.ownerSms]);
   useEffect(() => {
-    if (!client) return;
-    let active = true;
-    client
-      .health()
-      .then((info) => {
-        if (active) available(info.ownerSms === true);
-      })
-      .catch(() => {
-        if (active) available(true);
-      });
-    return () => {
-      active = false;
-    };
+    if (client) checkSms(client);
   }, [client]);
   const password = () =>
     navigation.push("AccountAccess", { mode: "login", phone });
@@ -267,6 +282,11 @@ export function OwnerStart({
     wait(true);
     msg("");
     try {
+      if (action === "owner-code" && client && provider === undefined) {
+        const enabled = await checkSms(client).ready;
+        if (!mounted.current || navigation.isFocused?.() === false) return;
+        if (!enabled) return password();
+      }
       const result = await request(action, { phone, ...input });
       if (!mounted.current || !result) return;
       if (result.challenge) {
@@ -278,6 +298,7 @@ export function OwnerStart({
       } else if (result.registration) {
         registration.current = result.registration;
         enter("");
+        changeZone(localZone());
         go("shop");
       }
     } catch (e) {
@@ -367,12 +388,14 @@ export function OwnerStart({
             <Button
               style={sale.gap}
               onPress={() => send("owner-code")}
-              disabled={busy || provider === null || left > 0}
+              disabled={busy || left > 0}
             >
               {left > 0
                 ? "Повторить через " + left + " с"
-                : provider === null
-                  ? "Проверяем подключение…"
+                : provider === undefined
+                  ? busy
+                    ? "Подождите…"
+                    : "Продолжить"
                   : busy
                     ? "Отправляем…"
                     : "Получить код"}
