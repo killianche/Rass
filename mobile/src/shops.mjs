@@ -1,5 +1,6 @@
 import {
   summary,
+  exactDealNumber,
   availablePricing,
   priceAllowed,
   withClients,
@@ -185,7 +186,14 @@ export function savePlan(db, t, primary) {
   };
 }
 export function lookup(db, query) {
-  const q = query.toLowerCase().trim().replace(/^№\s*/, ""),
+  const number = exactDealNumber(query);
+  if (number !== null)
+    return {
+      clients: [],
+      items: [],
+      deals: db.deals.filter((d) => String(d.id) === number),
+    };
+  const q = query.toLowerCase().trim(),
     digits = q.replace(/\D/g, "");
   const match = (s) =>
     String(s ?? "")

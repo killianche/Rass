@@ -1,6 +1,8 @@
+import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
 import {
   quantityPrice,
+  exactDealNumber,
   quantityInput,
   validQuantity,
   measured,
@@ -247,8 +249,13 @@ export function StaffDeals({ navigation, route }) {
     [index, tab] = useState(0);
   const start = () => navigation.push("StaffSale");
   const sales = db.sales ?? [];
+  const number = exactDealNumber(q);
   const all = (db.queue ?? [])
-    .filter((d) => match(q, d.client, d.phone, d.name, d.spec, d.id))
+    .filter((d) =>
+      number !== null
+        ? String(d.id) === number
+        : match(q, d.client, d.phone, d.name, d.spec, d.id),
+    )
     .map((d) => ({ d, s: summary(d) }))
     .sort((a, b) => a.s.next.date.localeCompare(b.s.next.date));
   const groups = [
@@ -570,6 +577,7 @@ export function StaffVariant({ navigation, route }) {
   const product = db.items.find((i) => i.id === item);
   const [qty, count] = useState("1"),
     [v, select] = useState(0);
+  const form = useFormKeyboard(1);
   if (!product) return null;
   const price = quantityPrice(product.variants[v][1], quantityInput(qty));
   const valid =
@@ -581,14 +589,19 @@ export function StaffVariant({ navigation, route }) {
     if (estimate)
       Object.assign(params, {
         ...estimate,
-        deposit: Math.round((estimate.deposit * price) / estimate.base),
+        expectedPrice: product.variants[v][1],
+        deposit:
+          estimate.depositRate == null
+            ? estimate.deposit
+            : Math.round((estimate.depositRate * price) / 100),
       });
     if (estimate && estimate.base !== price) delete params.fixed;
     delete params.base;
+    delete params.depositRate;
     navigation.push("Checkout", params);
   };
   return (
-    <Page>
+    <Page form={form}>
       <Step n={2} />
       <StaffTitle>{product.name}</StaffTitle>
       {product.variants.map(([label, value], i) => (
@@ -610,6 +623,7 @@ export function StaffVariant({ navigation, route }) {
         <T>1 услуга</T>
       ) : (
         <Input
+          {...form.input(0)}
           label="Количество"
           value={qty}
           keyboardType={measured(product.unit) ? "decimal-pad" : "number-pad"}
@@ -636,11 +650,13 @@ export function StaffVariant({ navigation, route }) {
   );
 }
 export function StaffCalculator({ navigation }) {
+  const form = useFormKeyboard(4);
   const { db } = useStore(),
     plans = salePlans(db),
     plan = defaultPlan(db);
   const pricing = usePricing(db, plan.pricing);
   const [selected, select] = useState(plan.id),
+    [depositRate, setDepositRate] = useState(plan.deposit),
     [values, change] = useState({
       base: "60000",
       deposit: String(Math.round(600 * plan.deposit)),
@@ -670,6 +686,7 @@ export function StaffCalculator({ navigation }) {
     problem = e.message;
   }
   const usePlan = (p) => {
+    setDepositRate(p.deposit);
     pricing.select(p.pricing);
     select(p.id);
     change({
@@ -682,6 +699,7 @@ export function StaffCalculator({ navigation }) {
   const field = (k, label) => (
     <View style={col ? flex : undefined}>
       <Input
+        {...form.input(["base", "deposit", "months", "pct"].indexOf(k))}
         label={label}
         numeric
         maxLength={undefined}
@@ -689,15 +707,26 @@ export function StaffCalculator({ navigation }) {
         value={values[k]}
         selectTextOnFocus
         set={(v) => {
-          if (k === "base") pricing.clear();
+          const next = { ...values, [k]: v };
+          if (k === "deposit") setDepositRate(null);
+          if (k === "base") {
+            pricing.clear();
+            if (depositRate != null) {
+              const price = rubles(v);
+              next.deposit =
+                price <= 1e9
+                  ? String(Math.round((price * depositRate) / 100))
+                  : "";
+            }
+          }
           select(null);
-          change({ ...values, [k]: v });
+          change(next);
         }}
       />
     </View>
   );
   return (
-    <Page>
+    <Page form={form}>
       <Header navigation={navigation} />
       <StaffTitle>Калькулятор</StaffTitle>
       <Row style={{ flexWrap: "wrap", gap: 6 }}>
@@ -764,7 +793,9 @@ export function StaffCalculator({ navigation }) {
       <View style={{ flexDirection: col ? "row" : "column", gap: 10 }}>
         {field("months", "Платежей")}
         {pricing.manual ? (
-          <View style={flex}>{pricing.field}</View>
+          <View style={flex}>
+            {React.cloneElement(pricing.field, form.input(3))}
+          </View>
         ) : (
           field("pct", "Наценка за срок, %")
         )}
@@ -778,7 +809,8 @@ export function StaffCalculator({ navigation }) {
               base: n("base"),
               deposit: n("deposit"),
               months: n("months"),
-              pricing: pricing.mode,
+              ...pricing.params,
+              depositRate,
               pct: pricing.manual ? 0 : n("pct"),
               custom: !selected,
               plan: selected,
@@ -789,8 +821,8 @@ export function StaffCalculator({ navigation }) {
         Выбрать товар или услугу
       </Button>
       <Small>
-        Для оформления нужна позиция из каталога. Сумма и взнос пересчитаются по
-        её цене.
+        При смене цены взнос по шаблону пересчитается. Введённая вручную сумма
+        сохранится.
       </Small>
     </Page>
   );

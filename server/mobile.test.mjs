@@ -795,3 +795,131 @@ test("Помощник • две сессии, потеря ответа об �
   assert.equal(current.db.deals[0].task.time, "11:00");
   assert.equal(summary(current.db.deals[0]).rest, 30000);
 });
+
+test("F02 R06 R07 D02 • восстановление копии с фото, договором и неподтверждённым взносом", async (t) => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { DatabaseSync, backup } = await import("node:sqlite");
+  const dir = await mkdtemp(join(tmpdir(), "rass-audit-"));
+  const path = join(dir, "store.sqlite");
+  let server;
+  async function start(file, port = 0) {
+    server = makeServer({ path: file, today: () => "2026-12-16" });
+    server.listen(port, "127.0.0.1");
+    await once(server, "listening");
+    return server.address().port;
+  }
+  async function stop() {
+    const stopped = once(server, "close");
+    server.close();
+    await stopped;
+  }
+  t.after(async () => {
+    if (server?.listening) await stop();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const port = await start(path);
+  const vaultData = new Map();
+  let offline = false;
+  const cfg = {
+    url: "http://127.0.0.1:" + port + "/v1",
+    uuid: randomUUID,
+    vault: {
+      getItemAsync: (k) => vaultData.get(k),
+      setItemAsync: (k, v) => vaultData.set(k, v),
+      deleteItemAsync: (k) => vaultData.delete(k),
+    },
+    request: async (url, opts) => {
+      if (offline) throw Error("offline");
+      return fetch(url, {
+        ...opts,
+        headers: { ...opts.headers, Connection: "close" },
+      });
+    },
+  };
+  const app = makeClient(cfg);
+  const photo =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOj7ZL8AAAAASUVORK5CYII=";
+  const password = randomUUID();
+  let state = await app.auth("register", {
+    phone: "+70000000028",
+    name: "Учебный",
+    owner: "Владелец",
+    password,
+  });
+  state = await app.save(state, {
+    type: "item",
+    data: {
+      name: "Учебный товар",
+      unit: "шт.",
+      service: false,
+      variants: [["", 60000]],
+      photo,
+    },
+  });
+  state = await app.save(state, {
+    type: "client",
+    data: { name: "Покупатель", phone: "+70000000015" },
+  });
+  state = await app.save(state, {
+    type: "deal",
+    data: {
+      key: randomUUID(),
+      item: 1,
+      clientId: 1,
+      qty: 1,
+      variant: 0,
+      pricing: "balance",
+      price: 60000,
+      expectedPrice: 60000,
+      months: 5,
+      pct: 2.5,
+      deposit: 10000,
+      depositMethod: "Карта",
+    },
+  });
+  const deal = state.db.deals[0];
+  assert.equal(deal.total, 61250);
+  assert.deepEqual(deal.parts, Array(5).fill(10250));
+  offline = true;
+  const failed = await app.save(state, {
+    type: "payment",
+    data: {
+      id: deal.id,
+      event: { key: randomUUID(), date: state.day, value: 5000, photo },
+    },
+  });
+  assert.equal(failed.pending.status, "waiting");
+  for (const marker of [password, "Покупатель", photo])
+    assert(!JSON.stringify([...vaultData]).includes(marker));
+  const sql = new DatabaseSync(path, { readOnly: true });
+  try {
+    await backup(sql, path + ".copy");
+  } finally {
+    sql.close();
+  }
+  await stop();
+  await start(path + ".copy", port);
+  offline = false;
+  const fresh = makeClient(cfg);
+  const recovered = await fresh.restore();
+  const restored = recovered.db.deals[0];
+  assert.equal(restored.total - restored.deposit, 51250);
+  assert.equal(restored.events.length, 0);
+  const image = fresh.image(recovered.db.items[0].photo);
+  const res = await fetch(image.uri, { headers: image.headers });
+  assert.equal(res.status, 200);
+  assert.equal(
+    Buffer.from(await res.arrayBuffer()).toString("base64"),
+    photo.split(",")[1],
+  );
+  assert.equal(recovered.pending.missingPhoto, true);
+  assert.equal(recovered.pending.canRetry, false);
+  const blocked = await fresh.retryPayment(recovered.pending.id);
+  assert.equal(blocked.db.deals[0].events.length, 0);
+  await fresh.discardPayment(recovered.pending.id);
+  await fresh.logout();
+  assert.equal(vaultData.size, 0);
+  assert.equal(await makeClient(cfg).restore(), null);
+});

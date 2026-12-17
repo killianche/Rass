@@ -187,7 +187,7 @@ export function ClientForm({ navigation, route }) {
     ),
     [error, msg] = useState("");
   const [section, switchSection] = useState("Контакты");
-  const form = useFormKeyboard(section === "Контакты" ? 2 : 3);
+  const form = useFormKeyboard(3);
   const [digits, setDigits] = useState(() => transferred(db, p.ticket));
   const duplicate = duplicateClient(db, c);
   function open(id) {
@@ -273,7 +273,7 @@ export function ClientForm({ navigation, route }) {
             <Small style={sale.label}>{label}</Small>
             <Field
               label={label}
-              {...(section !== "Контакты" || idx < 2
+              {...(!note
                 ? form.input(idx, !phone && k !== "documentDigits")
                 : {})}
               autoCapitalize={

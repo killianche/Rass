@@ -52,7 +52,7 @@ import {
 } from "./ui";
 import { History } from "./Payments";
 import { sale, Avatar } from "./SaleUI";
-import { day, date, money, summary, findDeals } from "./store.mjs";
+import { day, date, money, summary, dealIndex, dealResults } from "./store.mjs";
 const when = (d) =>
   d === day
     ? "Сегодня"
@@ -66,13 +66,14 @@ export const initials = (n) =>
     .map((x) => x[0])
     .join("");
 // Contract numbers increase in creation order, including within one business day.
-const byCreation = (a, b) => a.start.localeCompare(b.start) || a.id - b.id;
+const byCreation = ({ deal: a }, { deal: b }) =>
+  a.start.localeCompare(b.start) || a.id - b.id;
 const orders = [
   { label: "По умолчанию" },
   {
     label: "По дате взноса",
     compare: (a, b) =>
-      (a.s.next?.date || a.start).localeCompare(b.s.next?.date || b.start),
+      (a.next || a.deal.start).localeCompare(b.next || b.deal.start),
   },
   {
     label: "Сначала новые",
@@ -86,10 +87,19 @@ const orders = [
   },
   {
     label: "По имени",
-    compare: (a, b) => a.client.localeCompare(b.client, "ru"),
+    compare: (a, b) => a.deal.client.localeCompare(b.deal.client, "ru"),
   },
 ];
-const orderLabels = orders.map(({ label }) => label);
+const archiveOrders = orders.map((order, i) =>
+  i === 1
+    ? {
+        label: "По дате закрытия",
+        compare: (a, b) =>
+          b.closedOn.localeCompare(a.closedOn) || byCreation(b, a),
+      }
+    : order,
+);
+const dealKey = (row) => String(row.deal.id);
 export function DealArchive({ navigation }) {
   return <Deals archive navigation={navigation} />;
 }
@@ -100,6 +110,7 @@ export function Deals({ navigation, archive = false }) {
     [query, set] = useState(""),
     [sort, order] = useState(0),
     [modal, pick] = useState(false);
+  const rows = React.useMemo(() => dealIndex(db.deals), [db.deals, day]);
   if (!archive && !db.deals.length)
     return (
       <Page refresh>
@@ -145,18 +156,18 @@ export function Deals({ navigation, archive = false }) {
         </View>
       </Page>
     );
-  const list = findDeals(
-    db,
+  const { list, counts } = dealResults(
+    rows,
+    db.clients,
     archive ? "closed" : index ? "late" : "open",
     query,
-  ).map((d) => {
-    const s = summary(d);
-    return { ...d, s, shownAmount: s.rest ? s.due : d.total };
-  });
-  const { compare, showCreated } = orders[sort];
+  );
+  const choices = archive ? archiveOrders : orders;
+  const orderLabels = choices.map((x) => x.label);
+  const { compare, showCreated } = choices[sort];
   if (compare) list.sort(compare);
-  return (
-    <Page refresh>
+  const header = (
+    <>
       {archive ? (
         <>
           <Bar back="Ещё" />
@@ -194,7 +205,7 @@ export function Deals({ navigation, archive = false }) {
         <Tabs
           segmented
           labels={["Открытые", "Просрочка"]}
-          counts={["open", "late"].map((k) => findDeals(db, k).length)}
+          counts={counts}
           index={index}
           set={tab}
         />
@@ -205,7 +216,7 @@ export function Deals({ navigation, archive = false }) {
         </T>
         <Tap
           label="Сортировка"
-          accessibilityValue={{ text: orders[sort].label }}
+          accessibilityValue={{ text: orderLabels[sort] }}
           onPress={() => pick(true)}
           style={{
             flexDirection: "row",
@@ -222,63 +233,84 @@ export function Deals({ navigation, archive = false }) {
         </Tap>
       </Row>
       {sort !== 0 && <Small color={rust}>{orderLabels[sort]}</Small>}
-      {list.map(({ id, s, name, shownAmount, client, start, returned }) => {
-        const n = s.overdue.length;
-        return (
-          <Tap
-            key={id}
-            style={[styles.line, { minHeight: 72, paddingVertical: 11 }]}
-            onPress={() =>
-              navigation.push(
-                "Deal",
-                archive ? { id, fromArchive: true } : { id },
-              )
-            }
-          >
-            <Row adapt>
-              <View style={{ flexShrink: 1, gap: 5 }}>
-                <T b size={17}>
-                  {client}
-                </T>
-                <Small>{name}</Small>
-                {showCreated && <Small>Создана {date(start, true)}</Small>}
-              </View>
-              <View style={{ alignItems: "flex-end", gap: 5, flexShrink: 1 }}>
-                <T b size={17} color={s.late ? rust : ink}>
-                  {money(shownAmount)}
-                </T>
-                <Small color={s.late ? rust : s.rest ? sub : good}>
-                  {s.late
-                    ? "Просрочено · " + counted(n, "взнос", "взноса", "взносов")
-                    : s.next
-                      ? when(s.next.date)
-                      : returned
-                        ? returned.title || "Возврат"
-                        : "Закрыта"}
-                </Small>
-              </View>
-            </Row>
-          </Tap>
-        );
-      })}
-      {!list.length && (
-        <T center color={sub} style={{ marginTop: 35 }}>
-          {query.trim()
-            ? "Ничего не найдено"
-            : archive
-              ? "Архив пуст"
-              : index
-                ? "Нет просроченных взносов"
-                : "Нет открытых рассрочек"}
-        </T>
-      )}
-      <Small style={{ marginTop: 16 }}>
-        {remote
-          ? "Сервер · " + date(day, true)
-          : "Демо · " +
-            date(day, true) +
-            ". Записи хранятся на этом устройстве."}
-      </Small>
+    </>
+  );
+  const renderItem = ({
+    item: { deal, closed, closedOn, late, overdueCount: n, next, shownAmount },
+  }) => {
+    const { id, name, client, start, returned } = deal;
+    return (
+      <Tap
+        key={id}
+        style={[styles.line, { minHeight: 72, paddingVertical: 11 }]}
+        onPress={() =>
+          navigation.push("Deal", archive ? { id, fromArchive: true } : { id })
+        }
+      >
+        <Row adapt>
+          <View style={{ flexShrink: 1, gap: 5 }}>
+            <T b size={17}>
+              {client}
+            </T>
+            <Small>{name}</Small>
+            {closed && (
+              <Small>
+                {closedOn
+                  ? "Закрытие · " + date(closedOn, true)
+                  : "Дата закрытия неизвестна"}
+              </Small>
+            )}
+            {showCreated && <Small>Создана {date(start, true)}</Small>}
+          </View>
+          <View style={{ alignItems: "flex-end", gap: 5, flexShrink: 1 }}>
+            <T b size={17} color={late ? rust : ink}>
+              {money(shownAmount)}
+            </T>
+            <Small color={late ? rust : !closed ? sub : good}>
+              {late
+                ? "Просрочено · " + counted(n, "взнос", "взноса", "взносов")
+                : next
+                  ? when(next)
+                  : returned
+                    ? returned.title || "Возврат"
+                    : "Закрыта"}
+            </Small>
+          </View>
+        </Row>
+      </Tap>
+    );
+  };
+  return (
+    <>
+      <Page
+        refresh
+        list={{
+          data: list,
+          renderItem,
+          keyExtractor: dealKey,
+          ListHeaderComponent: header,
+          ListEmptyComponent: (
+            <T center color={sub} style={{ marginTop: 35 }}>
+              {query.trim()
+                ? "Ничего не найдено"
+                : archive
+                  ? "Архив пуст"
+                  : index
+                    ? "Нет просроченных взносов"
+                    : "Нет открытых рассрочек"}
+            </T>
+          ),
+          ListFooterComponent: (
+            <Small style={{ marginTop: 16 }}>
+              {remote
+                ? "Сервер · " + date(day, true)
+                : "Демо · " +
+                  date(day, true) +
+                  ". Записи хранятся на этом устройстве."}
+            </Small>
+          ),
+        }}
+      />
       <Options
         title="Сортировка"
         labels={orderLabels}
@@ -287,7 +319,7 @@ export function Deals({ navigation, archive = false }) {
         close={() => pick(false)}
         choose={order}
       />
-    </Page>
+    </>
   );
 }
 const monthNames = "Янв Фев Мар Апр Май Июн Июл Авг Сен Окт Ноя Дек".split(" ");

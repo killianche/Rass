@@ -8,6 +8,7 @@ import {
   View,
   Pressable,
   ScrollView,
+  FlatList,
   RefreshControl,
   Image,
   Modal,
@@ -380,6 +381,7 @@ export function Page({
   bg = paper,
   dark = false,
   scrollRef,
+  list,
   form,
   refresh,
 }) {
@@ -390,6 +392,7 @@ export function Page({
   // Keep form navigation in the same native stack as the inputs. An iOS
   // input accessory can disappear under native tabs on the first focus.
   const avoid = !!form && Platform.OS === "ios";
+  const Content = list ? FlatList : ScrollView;
   const Frame = avoid ? KeyboardAvoidingView : View;
   return (
     <Frame
@@ -399,7 +402,8 @@ export function Page({
       {focused && (
         <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       )}
-      <ScrollView
+      <Content
+        {...list}
         ref={scrollRef}
         {...form?.scrollProps}
         refreshControl={
@@ -429,7 +433,7 @@ export function Page({
         ]}
       >
         {children}
-      </ScrollView>
+      </Content>
       {form?.toolbar}
       {Platform.OS === "ios" ? (
         <BlurView
@@ -1065,7 +1069,7 @@ export function Sheet({ show, ...content }) {
 
 const AnimatedBlur = Animated.createAnimatedComponent(BlurView);
 
-function SheetLayer({ open, title, children, dark, close, didClose }) {
+function SheetLayer({ open, title, children, dark, close, didClose, form }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const distance = useSharedValue(height);
@@ -1199,6 +1203,7 @@ function SheetLayer({ open, title, children, dark, close, didClose }) {
             </Tap>
           </Row>
           <ScrollView
+            {...form?.scrollProps}
             keyboardShouldPersistTaps="handled"
             scrollsToTop={false}
             contentContainerStyle={{
@@ -1207,6 +1212,7 @@ function SheetLayer({ open, title, children, dark, close, didClose }) {
           >
             {children}
           </ScrollView>
+          {form?.toolbar}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

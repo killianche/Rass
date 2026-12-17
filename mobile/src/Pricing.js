@@ -61,9 +61,9 @@ export function usePricing(db, initial = "balance", firstValue) {
       : null;
   const manual = mode === "fixed";
   const fixed = manual ? rubles(text) : undefined;
-  function select(k) {
+  function select(k, value) {
     setChoice(k ?? "balance");
-    set("");
+    set(value == null ? "" : String(value));
   }
   return {
     mode,

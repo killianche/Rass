@@ -493,33 +493,75 @@ export function record(db, id, event) {
   };
 }
 export const methods = ["Наличные", "Перевод", "Карта", "Другое"];
-export function findDeals(db, filter = "open", q = "") {
-  const text = q.trim().toLowerCase().replace(/^№\s*/, "");
+// Cache only derived list data for the current set of contracts and business day.
+// A search must not rebuild the full schedule for each row or tab.
+export function dealIndex(deals) {
+  return deals.map((deal) => {
+    const { rest, late, overdue, due, next } = summary(deal);
+    const closed = rest === 0;
+    const closedOn = closed
+      ? (deal.returned?.date ??
+        deal.priceChange?.date ??
+        deal.events.reduce(
+          (last, e) => (e.value > 0 && e.date > last ? e.date : last),
+          "",
+        ))
+      : "";
+    return {
+      deal,
+      closed,
+      closedOn,
+      late,
+      overdueCount: overdue.length,
+      next: next?.date,
+      shownAmount: closed ? deal.total : due,
+      search: [deal.client, deal.name, deal.title, deal.id]
+        .join(" ")
+        .toLowerCase(),
+    };
+  });
+}
+
+export function exactDealNumber(query) {
+  const text = query.trim();
+  return text.startsWith("№") ? text.slice(1).trim() : null;
+}
+
+export function dealResults(index, clients = [], filter = "open", query = "") {
+  const text = query.trim().toLowerCase();
+  const number = exactDealNumber(text);
   const digits = /^[+() 0-9-]+$/.test(text) ? phoneKey(text) : "";
   const matched = digits
     ? new Set(
-        (db.clients || [])
+        clients
           .filter((c) =>
             [c.phone, c.other].some((x) => phoneKey(x).includes(digits)),
           )
           .map((c) => c.id),
       )
     : null;
-  return db.deals.filter((d) => {
-    const s = summary(d);
-    return (
-      (filter === "closed"
-        ? !s.rest
-        : filter === "late"
-          ? s.late > 0
-          : s.rest > 0) &&
-      (matched?.has(d.clientId) ||
-        [d.client, d.name, d.title, String(d.id)]
-          .join(" ")
-          .toLowerCase()
-          .includes(text))
-    );
-  });
+  const list = [];
+  let open = 0,
+    late = 0;
+  for (const row of index) {
+    if ((filter === "closed") !== row.closed) continue;
+    if (
+      number !== null
+        ? String(row.deal.id) !== number
+        : !row.search.includes(text) && !matched?.has(row.deal.clientId)
+    )
+      continue;
+    if (!row.closed) open++;
+    if (row.late > 0) late++;
+    if (filter !== "late" || row.late > 0) list.push(row);
+  }
+  return { list, counts: [open, late] };
+}
+
+export function findDeals(db, filter = "open", q = "") {
+  return dealResults(dealIndex(db.deals), db.clients, filter, q).list.map(
+    (row) => row.deal,
+  );
 }
 export function saveItem(db, item) {
   requireValue(

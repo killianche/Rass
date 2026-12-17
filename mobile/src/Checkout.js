@@ -1,3 +1,4 @@
+import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
 import { priceAllowed, methods, quantityPrice } from "./store.mjs";
 import { VerifyPassport, needsPassport } from "./Timeline";
@@ -75,6 +76,7 @@ export function PlanChoices({ plans, selected, choose }) {
   );
 }
 function FlexibleTerms({
+  form,
   draft,
   update,
   price,
@@ -89,6 +91,7 @@ function FlexibleTerms({
     <>
       <Small style={sale.label}>Цена за всё, ₽</Small>
       <Field
+        {...(canPrice ? form.input(0) : {})}
         editable={canPrice}
         label="Цена за всё"
         numeric
@@ -104,6 +107,7 @@ function FlexibleTerms({
       </Small>
       <Small style={sale.label}>Полученный первый взнос, ₽</Small>
       <Field
+        {...form.input(canPrice ? 1 : 0)}
         label="Первый взнос"
         numeric
         selectTextOnFocus
@@ -129,6 +133,7 @@ function FlexibleTerms({
         <View style={{ flexGrow: 1, flexShrink: 1 }}>
           <Small style={sale.label}>Срок, платежей</Small>
           <Field
+            {...form.input(canPrice ? 2 : 1)}
             label="Срок, платежей"
             numeric
             selectTextOnFocus
@@ -140,6 +145,7 @@ function FlexibleTerms({
           <View style={{ flexGrow: 1, flexShrink: 1 }}>
             <Small style={sale.label}>Наценка, %</Small>
             <Field
+              {...form.input(canPrice ? 3 : 2)}
               label="Наценка, %"
               keyboardType="decimal-pad"
               selectTextOnFocus
@@ -176,7 +182,35 @@ function FlexibleTerms({
   );
 }
 
-export function Checkout({ navigation, route }) {
+export function Checkout(props) {
+  const { db } = useStore(),
+    a = props.route.params;
+  const item = db.items.find((i) => i.id === a.item && !i.archivedAt);
+  const price = item?.variants[a.variant]?.[1];
+  if (
+    !price ||
+    (a.expectedPrice != null && price !== a.expectedPrice) ||
+    (a.pricing != null && !priceAllowed(db, a.pricing))
+  ) {
+    return (
+      <Page>
+        <Heading>Проверьте условия</Heading>
+        {price && a.expectedPrice && price !== a.expectedPrice ? (
+          <Pair
+            label="Цена за единицу"
+            value={money(a.expectedPrice) + " → " + money(price)}
+          />
+        ) : null}
+        <Small>
+          Данные изменились. Вернитесь к выбору и подтвердите расчёт заново.
+        </Small>
+        <Button onPress={() => props.navigation.goBack()}>Назад</Button>
+      </Page>
+    );
+  }
+  return <CheckoutTerms {...props} />;
+}
+function CheckoutTerms({ navigation, route }) {
   const { commit } = useStore(),
     draftId = useRef(null);
   const [problem, showProblem] = useState("");
@@ -191,12 +225,20 @@ export function Checkout({ navigation, route }) {
     fromCalc &&
     (a.custom ||
       !inherited ||
+      a.pricing === "fixed" ||
+      (a.pricing ?? "balance") !== (inherited.pricing ?? "balance") ||
       inherited.months !== a.months ||
       a.pct !== inherited.pct ||
       a.deposit !== Math.round((catalogPrice * inherited.deposit) / 100));
   const options = custom
     ? [
-        { id: "calc", name: "Из калькулятора", months: a.months, pct: a.pct },
+        {
+          id: "calc",
+          name: "Из калькулятора",
+          months: a.months,
+          pct: a.pct,
+          pricing: a.pricing,
+        },
         ...plans,
       ]
     : plans;
@@ -207,6 +249,9 @@ export function Checkout({ navigation, route }) {
   );
   const active = options.find((x) => x.id === selected) ?? defaultPlan(db);
   const pricing = usePricing(db, a.pricing ?? active.pricing, a.fixed);
+  const canPrice = !db.member || db.member.rights.includes("catalog");
+  const fieldCount = flexible ? (canPrice ? 4 : 3) : pricing.manual ? 1 : 0;
+  const form = useFormKeyboard(fieldCount);
   const template = {
     price: String(catalogPrice),
     deposit: String(
@@ -225,7 +270,11 @@ export function Checkout({ navigation, route }) {
   const update = (patch) => setEdits((prev) => ({ ...prev, ...patch }));
   function choose(n) {
     if (n === selected) return;
-    pricing.select(options.find((x) => x.id === n)?.pricing);
+    form.finish();
+    pricing.select(
+      options.find((x) => x.id === n)?.pricing,
+      n === "calc" ? a.fixed : undefined,
+    );
     select(n);
     setEdits(({ term, percent, ...rest }) => rest);
   }
@@ -280,7 +329,7 @@ export function Checkout({ navigation, route }) {
     }
   }
   return (
-    <Page>
+    <Page form={form}>
       <Step n={3} />
       <Heading>Условия</Heading>
       <ProductRow
@@ -290,11 +339,19 @@ export function Checkout({ navigation, route }) {
         price={data.price > 0 && data.price <= 1e9 ? data.price : undefined}
       />
       <View style={{ marginTop: 16 }}>
-        <Choices labels={modes} value={mode} set={setMode} />
+        <Choices
+          labels={modes}
+          value={mode}
+          set={(v) => {
+            form.finish();
+            setMode(v);
+          }}
+        />
       </View>
       {pricing.chooser}
       {flexible ? (
         <FlexibleTerms
+          form={form}
           draft={draft}
           manual={pricing.manual}
           update={(patch) => {
@@ -318,7 +375,8 @@ export function Checkout({ navigation, route }) {
           </View>
         </>
       )}
-      {pricing.field}
+      {pricing.manual &&
+        React.cloneElement(pricing.field, form.input(fieldCount - 1))}
       <Problem message={error} />
       {q && (
         <View style={sale.block}>
@@ -416,6 +474,7 @@ function ReviewTerms({ navigation, route }) {
     [rows, set] = useState(a.rows),
     [editing, edit] = useState(a.manual || a.rows[0]?.date <= day),
     [error, msg] = useState("");
+  const form = useFormKeyboard(rows.length);
   const [verify, setVerify] = useState(false);
   const token = useRef(a.draftKey || null),
     done = useRef(false);
@@ -473,7 +532,7 @@ function ReviewTerms({ navigation, route }) {
     }
   }
   return (
-    <Page>
+    <Page form={form}>
       <Step n={4} />
       <Heading>Проверка</Heading>
       <Row>
@@ -522,7 +581,10 @@ function ReviewTerms({ navigation, route }) {
         <T b>График</T>
         <Link
           label={editing ? "Готово" : "Изменить график"}
-          onPress={() => edit(!editing)}
+          onPress={() => {
+            form.finish();
+            edit(!editing);
+          }}
         >
           {editing ? "Готово" : "Изменить"}
         </Link>
@@ -538,6 +600,7 @@ function ReviewTerms({ navigation, route }) {
               set={(date) => patch(i, { date })}
             />
             <Field
+              {...form.input(i)}
               label={"Сумма " + (i + 1)}
               numeric
               selectTextOnFocus

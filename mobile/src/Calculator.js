@@ -56,6 +56,7 @@ function Estimate({ navigation, route, primary }) {
     [plan, setPlan] = useState(primary.id),
     [custom, setCustom] = useState(null);
   const form = useFormKeyboard(4);
+  const ownForm = useFormKeyboard(2);
   const typing = form.active !== null;
   const selected = plans.find((t) => t.id === plan) ?? primary;
   const pricing = usePricing(db, primary.pricing);
@@ -92,17 +93,26 @@ function Estimate({ navigation, route, primary }) {
     pricing.mode,
     pricing.fixed,
   );
+  const resetDeposit = Math.round((p * primary.deposit) / 100);
+  const standard =
+    modal === "reset" &&
+    result(p, resetDeposit, primary.months, primary.pct, primary.pricing);
+  function hint(field) {
+    if (q.field !== field) return undefined;
+    return typing && field === "months" && !(term >= 1 && term <= 120)
+      ? "От 1 до 120"
+      : q.error;
+  }
   function warning(field) {
-    const invalid = q.field === field;
-    const hint =
-      field === "months" && !(term >= 1 && term <= 120)
-        ? "От 1 до 120"
-        : q.error;
     return (
       <View style={{ minHeight: 22 }}>
-        {invalid && (
-          <Small accessibilityRole="alert" color={rust}>
-            {typing ? hint : q.error}
+        {hint(field) && (
+          <Small
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            color={rust}
+          >
+            {hint(field)}
           </Small>
         )}
       </View>
@@ -142,7 +152,10 @@ function Estimate({ navigation, route, primary }) {
     }, 200);
     return () => clearInterval(poll);
   }, []);
-  const close = () => show("");
+  const close = () => {
+    if (modal === "own") ownForm.finish();
+    show("");
+  };
   function apply() {
     const r = Number(rate.replace(",", ".")),
       n = Number(input);
@@ -260,6 +273,7 @@ function Estimate({ navigation, route, primary }) {
             selectTextOnFocus
             label="Стоимость, ₽"
             {...form.input(0)}
+            accessibilityHint={hint("price")}
             testID="estimate-price"
             maxLength={undefined}
             value={cost}
@@ -277,6 +291,7 @@ function Estimate({ navigation, route, primary }) {
             selectTextOnFocus
             label="Первый взнос, ₽"
             {...form.input(1)}
+            accessibilityHint={hint("deposit")}
             testID="estimate-deposit"
             maxLength={undefined}
             value={advance}
@@ -298,6 +313,7 @@ function Estimate({ navigation, route, primary }) {
             selectTextOnFocus
             label="Платежей"
             {...form.input(2)}
+            accessibilityHint={hint("months")}
             testID="estimate-months"
             autoFocus={
               process.env.EXPO_PUBLIC_SCREENSHOTS === "1" &&
@@ -310,13 +326,17 @@ function Estimate({ navigation, route, primary }) {
         </View>
         <View style={!compact && { flex: 1 }}>
           {pricing.manual ? (
-            React.cloneElement(pricing.field, form.input(3))
+            React.cloneElement(pricing.field, {
+              ...form.input(3),
+              accessibilityHint: hint("fixed"),
+            })
           ) : (
             <Input
               keyboardType="decimal-pad"
               selectTextOnFocus
               label="Наценка за срок, %"
               {...form.input(3)}
+              accessibilityHint={hint("percent")}
               testID="estimate-percent"
               value={percent}
               set={(v) => setCustom({ months, pct: v })}
@@ -352,6 +372,7 @@ function Estimate({ navigation, route, primary }) {
                 pick: true,
                 product: {
                   item: item.id,
+                  expectedPrice: p,
                   qty: 1,
                   variant: actualV,
                   deposit: a,
@@ -365,18 +386,47 @@ function Estimate({ navigation, route, primary }) {
             : open("catalog")
         }
       >
-        {item ? "Оформить рассрочку" : "Выбрать товар или услугу"}
+        {item ? "Оформить по расчёту" : "Выбрать товар или услугу"}
       </Button>
       <Small center>
         {item
           ? "Нажмите на название, чтобы сменить товар"
-          : "Для оформления нужна позиция из каталога. Расчёт обновится по её цене."}
+          : "Выберите позицию из каталога, чтобы оформить рассрочку по расчёту."}
       </Small>
-      {!item && (
-        <Link onPress={() => navigation.push("Clients", { pick: true })}>
-          Новая рассрочка
-        </Link>
-      )}
+      <Link onPress={() => open("reset")}>Начать заново</Link>
+      <Sheet show={modal === "reset"} title="Сбросить условия?" close={close}>
+        <Small>
+          Стоимость останется прежней. Шаблон «{primary.name}» заменит текущие
+          условия.
+        </Small>
+        <Pair
+          label="Сейчас"
+          value={q.error ? "Проверьте поля" : money(q.total)}
+        />
+        {standard && !standard.error ? (
+          <>
+            <Pair label="Первый взнос" value={money(resetDeposit)} />
+            <Pair label="Платежей" value={String(primary.months)} />
+            <Pair label="Итого по шаблону" value={money(standard.total)} b />
+          </>
+        ) : (
+          <Small>
+            {primary.pricing === "fixed"
+              ? "Итоговую цену нужно будет ввести заново."
+              : "Для нового расчёта проверьте стоимость и условия."}
+          </Small>
+        )}
+        <Button
+          style={{ marginVertical: 12 }}
+          onPress={() => {
+            choosePlan(primary.id);
+            close();
+          }}
+        >
+          Применить шаблон
+        </Button>
+        <Link onPress={close}>Оставить расчёт</Link>
+      </Sheet>
       <Options
         title="Вариант"
         show={modal === "variant"}
@@ -384,8 +434,10 @@ function Estimate({ navigation, route, primary }) {
         labels={item?.variants.map(([l, v]) => l + " · " + money(v))}
         index={actualV}
         choose={(n) => {
-          compare(p);
-          pricing.clear();
+          if (item.variants[n][1] !== p) {
+            compare(p);
+            pricing.clear();
+          }
           variant(n);
         }}
       />
@@ -399,8 +451,10 @@ function Estimate({ navigation, route, primary }) {
             variant={matchVariant(x)}
             item={x}
             choose={() => {
-              compare(p);
-              pricing.clear();
+              if (x.variants[matchVariant(x)][1] !== p) {
+                compare(p);
+                pricing.clear();
+              }
               choose(x.id);
               variant(matchVariant(x));
               close();
@@ -433,12 +487,18 @@ function Estimate({ navigation, route, primary }) {
           />
         ))}
       </Sheet>
-      <Sheet show={modal === "own"} title="Свои условия" close={close}>
+      <Sheet
+        form={ownForm}
+        show={modal === "own"}
+        title="Свои условия"
+        close={close}
+      >
         <Small>Срок в месяцах</Small>
         <Field
           autoFocus
           selectTextOnFocus
           numeric
+          {...ownForm.input(0)}
           label="Срок в месяцах"
           value={input}
           set={set}
@@ -451,12 +511,17 @@ function Estimate({ navigation, route, primary }) {
             : "Наценка на остаток, %"}
         </Small>
         <Field
+          {...ownForm.input(1)}
           label="Наценка"
           keyboardType="decimal-pad"
           value={rate}
           set={change}
         />
-        {!!error && <T color={rust}>{error}</T>}
+        {!!error && (
+          <T accessibilityRole="alert" color={rust}>
+            {error}
+          </T>
+        )}
         <Button style={{ marginTop: 16 }} onPress={apply}>
           Применить
         </Button>
