@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import { useFormKeyboard } from "./FormKeyboard";
 import { usePricing } from "./Pricing";
 import { weekday } from "./store.mjs";
@@ -73,12 +74,12 @@ function Estimate({ navigation, route, primary }) {
     actualV = item?.variants[v] ? v : 0;
   const cost = item ? item.variants[actualV][1] : price;
   const amount = (x) => (/^\d+$/.test(String(x)) ? Number(x) : NaN);
-  const p = amount(cost),
+  const p = rubles(cost),
     advance =
       deposit ?? (p <= 1e9 ? Math.round((p * selected.deposit) / 100) : "");
   const months = custom?.months ?? selected.months,
     percent = custom?.pct ?? selected.pct;
-  const a = amount(advance),
+  const a = rubles(advance),
     term = amount(months),
     pct = /^\d+([.,]\d{1,2})?$/.test(percent)
       ? Number(String(percent).replace(",", "."))
@@ -260,10 +261,11 @@ function Estimate({ navigation, route, primary }) {
             label="Стоимость, ₽"
             {...form.input(0)}
             testID="estimate-price"
+            maxLength={undefined}
             value={cost}
             set={(v) => {
               pricing.clear();
-              setPrice(v.replace(/\s/g, ""));
+              setPrice(v);
               choose(null);
             }}
           />
@@ -276,8 +278,9 @@ function Estimate({ navigation, route, primary }) {
             label="Первый взнос, ₽"
             {...form.input(1)}
             testID="estimate-deposit"
+            maxLength={undefined}
             value={advance}
-            set={(v) => setA(v.replace(/\s/g, ""))}
+            set={setA}
           />
           {warning("deposit")}
         </View>
@@ -381,7 +384,7 @@ function Estimate({ navigation, route, primary }) {
         labels={item?.variants.map(([l, v]) => l + " · " + money(v))}
         index={actualV}
         choose={(n) => {
-          compare(Number(cost));
+          compare(p);
           pricing.clear();
           variant(n);
         }}
@@ -396,7 +399,7 @@ function Estimate({ navigation, route, primary }) {
             variant={matchVariant(x)}
             item={x}
             choose={() => {
-              compare(Number(cost));
+              compare(p);
               pricing.clear();
               choose(x.id);
               variant(matchVariant(x));

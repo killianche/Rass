@@ -528,23 +528,26 @@ export function CardHeader({ bar, children }) {
   return (
     <>
       <View style={{ paddingHorizontal }}>{bar}</View>
-      <ScrollView
-        style={{
-          flexGrow: 0,
-          maxHeight: height * (height < 500 || fontScale > 1.35 ? 0.28 : 0.45),
-        }}
-        contentContainerStyle={{ paddingHorizontal }}
-        scrollsToTop={false}
-        alwaysBounceVertical={false}
-        contentInsetAdjustmentBehavior="never"
-      >
-        {children}
-      </ScrollView>
+      {children && (
+        <ScrollView
+          style={{
+            flexGrow: 0,
+            maxHeight:
+              height * (height < 500 || fontScale > 1.35 ? 0.28 : 0.45),
+          }}
+          contentContainerStyle={{ paddingHorizontal }}
+          scrollsToTop={false}
+          alwaysBounceVertical={false}
+          contentInsetAdjustmentBehavior="never"
+        >
+          {children}
+        </ScrollView>
+      )}
     </>
   );
 }
 
-export function CardTabs({ labels, index, set, dark, children }) {
+export function CardTabs({ labels, index, set, dark, header, children }) {
   const { width: windowWidth } = useWindowDimensions();
   const safe = useSafeAreaInsets(),
     focused = useIsFocused();
@@ -622,8 +625,23 @@ export function CardTabs({ labels, index, set, dark, children }) {
     });
   }, [width, rtl]);
   const pad = windowWidth < 370 ? 16 : 22;
-  return (
+  // A profile has one vertical viewport, including all the customer details.
+  // Measure the actual selected page so a shorter tab has no empty tail.
+  const outer = React.useRef(null);
+  const offsets = React.useRef([]);
+  const [heights, measurePages] = useState([]);
+  const shared = header != null;
+  const VerticalPage = shared ? View : ScrollView;
+  React.useLayoutEffect(() => {
+    if (shared)
+      outer.current?.scrollTo({
+        y: offsets.current[index] ?? 0,
+        animated: false,
+      });
+  }, [index, shared]);
+  const content = (
     <>
+      {shared && <View style={{ paddingHorizontal: pad }}>{header}</View>}
       <View style={{ paddingHorizontal: pad }}>
         <Tabs
           labels={labels}
@@ -640,8 +658,21 @@ export function CardTabs({ labels, index, set, dark, children }) {
         horizontal
         pagingEnabled
         directionalLockEnabled
-        style={{ flex: 1, direction: "ltr" }}
-        contentContainerStyle={{ direction: "ltr" }}
+        style={
+          shared
+            ? {
+                flexGrow: 1,
+                flexShrink: 0,
+                height: heights[index],
+                direction: "ltr",
+              }
+            : { flex: 1, direction: "ltr" }
+        }
+        contentContainerStyle={{
+          direction: "ltr",
+          alignItems: shared ? "flex-start" : "stretch",
+        }}
+        alwaysBounceVertical={false}
         scrollsToTop={false}
         showsHorizontalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
@@ -669,7 +700,7 @@ export function CardTabs({ labels, index, set, dark, children }) {
           const i = physical(slot),
             active = index === i;
           return (
-            <ScrollView
+            <VerticalPage
               key={i}
               testID={"card-page-" + i}
               style={{
@@ -678,29 +709,66 @@ export function CardTabs({ labels, index, set, dark, children }) {
                 flexShrink: 0,
                 direction: rtl ? "rtl" : "ltr",
               }}
-              contentContainerStyle={{
-                flexGrow: 1,
-                paddingHorizontal: pad,
-                paddingBottom: Math.max(40, safe.bottom + 20),
-              }}
-              contentInsetAdjustmentBehavior="never"
-              directionalLockEnabled
-              scrollsToTop={active && focused}
-              nestedScrollEnabled
+              {...(shared
+                ? {
+                    onLayout: ({
+                      nativeEvent: {
+                        layout: { height },
+                      },
+                    }) =>
+                      measurePages((prev) => {
+                        if (prev[i] === height) return prev;
+                        const next = prev.slice();
+                        next[i] = height;
+                        return next;
+                      }),
+                  }
+                : {
+                    contentInsetAdjustmentBehavior: "never",
+                    directionalLockEnabled: true,
+                    scrollsToTop: active && focused,
+                    nestedScrollEnabled: true,
+                  })}
               accessibilityElementsHidden={!active}
               importantForAccessibility={
                 active ? "auto" : "no-hide-descendants"
               }
               pointerEvents={active ? "auto" : "none"}
             >
-              <InPager.Provider value={true}>
-                {children(i, go)}
-              </InPager.Provider>
-            </ScrollView>
+              <View
+                style={{
+                  paddingHorizontal: pad,
+                  paddingBottom: Math.max(40, safe.bottom + 20),
+                }}
+              >
+                <InPager.Provider value={true}>
+                  {children(i, go)}
+                </InPager.Provider>
+              </View>
+            </VerticalPage>
           );
         })}
       </Animated.ScrollView>
     </>
+  );
+  return shared ? (
+    <ScrollView
+      testID="client-scroll"
+      ref={outer}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ flexGrow: 1 }}
+      contentInsetAdjustmentBehavior="never"
+      directionalLockEnabled
+      scrollsToTop={focused}
+      scrollEventThrottle={16}
+      onScroll={(e) => {
+        offsets.current[index] = Math.max(0, e.nativeEvent.contentOffset.y);
+      }}
+    >
+      {content}
+    </ScrollView>
+  ) : (
+    content
   );
 }
 

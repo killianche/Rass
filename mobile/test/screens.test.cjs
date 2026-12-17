@@ -3354,7 +3354,13 @@ for (const platform of ["ios", "android"]) {
       drag(3, 3);
       assert.deepEqual(selected(), ["Товар"]);
       screen("ClientCard", { id: 1 });
-      assert.equal(lists().length, 3);
+      assert.equal(lists().length, 0);
+      assert.equal(
+        tree.root
+          .findAllByType("View")
+          .filter((v) => v.props.testID?.startsWith("card-page-")).length,
+        3,
+      );
       drag(0.5, 1);
       assert.deepEqual(selected(), ["Разговоры"]);
       drag(1.5, 2);
@@ -4185,4 +4191,120 @@ test("Клавиатура • переход стрелками, прокрут
   assert.match(txt(tree.root), /Поле 1 из 4/);
   tap("Готово");
   assert.deepEqual(Object.keys(listeners), []);
+});
+
+for (const platform of ["ios", "android"]) {
+  test(platform + " • A01 • архив сортирует по показанной сумме", (t) => {
+    const prev = db,
+      os = mocks["react-native"].Platform.OS;
+    t.after(() => {
+      act(() => tree?.unmount());
+      tree = null;
+      db = prev;
+      mocks["react-native"].Platform.OS = os;
+    });
+    mocks["react-native"].Platform.OS = platform;
+    db = o.initial();
+    const closed = o.findDeals(db, "closed").sort((a, b) => a.total - b.total);
+    assert(closed.length >= 2 && closed[0].total < closed.at(-1).total);
+    for (const deals of [closed, closed.slice().reverse()]) {
+      db = { ...db, deals };
+      screen("DealArchive");
+      tap("Сортировка");
+      tap("Сначала крупные суммы");
+      const expected = deals
+        .slice()
+        .sort((a, b) => b.total - a.total)
+        .map((d) => d.name);
+      assert.deepEqual(
+        tree.root
+          .findAllByType("Text")
+          .map(txt)
+          .filter((v) => expected.includes(v)),
+        expected,
+      );
+    }
+  });
+  test(
+    platform + " • F01 • вставка денег не склеивает строки и ячейки",
+    (t) => {
+      const prev = db,
+        os = mocks["react-native"].Platform.OS;
+      t.after(() => {
+        act(() => tree?.unmount());
+        tree = null;
+        db = prev;
+        mocks["react-native"].Platform.OS = os;
+      });
+      mocks["react-native"].Platform.OS = platform;
+      db = o.workdayDemo();
+      const bad = [
+        "1\n000",
+        "1\r\n000",
+        "1\t000",
+        "1 00",
+        "1  000",
+        "1e3",
+        "1,50",
+        "−2",
+      ];
+      screen("Calculator");
+      type("Первый взнос, ₽", "0");
+      for (const value of bad) {
+        type("Стоимость, ₽", value);
+        assert.match(txt(tree.root), /Проверьте цену товара/);
+      }
+      screen("Payment", { id: 124 });
+      for (const value of [...bad, "1\u2028000"]) {
+        type("Сумма в рублях", value);
+        assert.match(txt(tree.root), /Укажите сумму в целых рублях/);
+        assert.doesNotMatch(txt(tree.root), /Как зачтётся платёж/);
+      }
+      for (const value of ["1 000", "1\u00a0000", "1\u202f000"]) {
+        type("Сумма в рублях", value);
+        assert.match(txt(tree.root), /Как зачтётся платёж/);
+      }
+    },
+  );
+}
+
+test("Профиль • прокрутка данных и Премиума под общей панелью", (t) => {
+  const previous = db;
+  t.after(() => {
+    act(() => tree?.unmount());
+    tree = null;
+    db = previous;
+  });
+  db = o.workdayDemo();
+  const scrolls = [];
+  act(() => {
+    tree?.unmount();
+    tree = create(
+      React.createElement(Wrapper, {
+        name: "ClientCard",
+        params: { id: 1, premium: true },
+      }),
+      {
+        createNodeMock: ({ props }) =>
+          props.testID === "client-scroll"
+            ? { scrollTo: ({ y }) => scrolls.push(y) }
+            : null,
+      },
+    );
+  });
+  const container = tree.root.findByType("ScrollView");
+  assert.equal(container.props.testID, "client-scroll");
+  assert.match(
+    txt(container),
+    /Остаток в нашем магазине.*Новая рассрочка.*Премиум.*История платежей/,
+  );
+  assert.doesNotMatch(txt(container), /Изменить/);
+  assert.equal(container.findAllByType("Pager").length, 1);
+  act(() =>
+    container.props.onScroll({ nativeEvent: { contentOffset: { y: 158 } } }),
+  );
+  tap("Разговоры");
+  assert.equal(scrolls.at(-1), 0);
+  tap("Премиум");
+  assert.equal(scrolls.at(-1), 158);
 });

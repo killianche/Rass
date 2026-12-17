@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import { priceAllowed, methods, quantityPrice } from "./store.mjs";
 import { VerifyPassport, needsPassport } from "./Timeline";
 import { usePricing } from "./Pricing";
@@ -173,11 +174,6 @@ function FlexibleTerms({
       )}
     </>
   );
-}
-
-function rubles(value) {
-  const digits = value.replace(/\s/g, "");
-  return /^\d+$/.test(digits) ? Number(digits) : NaN;
 }
 
 export function Checkout({ navigation, route }) {
@@ -432,7 +428,7 @@ function ReviewTerms({ navigation, route }) {
     try {
       const clean = rows.map((r) => ({
         ...r,
-        value: /^\d+$/.test(r.value) ? Number(r.value) : NaN,
+        value: rubles(r.value),
       }));
       checkRows(terms, clean);
       token.current ??= key();
@@ -547,14 +543,18 @@ function ReviewTerms({ navigation, route }) {
               selectTextOnFocus
               style={{ flexGrow: 1, flexShrink: 1, textAlign: "right" }}
               value={r.value}
-              set={(value) => patch(i, { value: value.replace(/\s/g, "") })}
+              set={(value) => patch(i, { value })}
             />
           </Row>
         ) : (
           <Pair
             key={i}
             label={date(r.date, true)}
-            value={money(Number(r.value) || 0)}
+            value={
+              Number.isSafeInteger(rubles(r.value))
+                ? money(rubles(r.value))
+                : "Проверьте сумму"
+            }
           />
         ),
       )}

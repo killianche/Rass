@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import { Input } from "./Controls";
 import React, { useState } from "react";
 import { Switch, View } from "react-native";
@@ -44,7 +45,8 @@ export function FixedPrice({ value, set, ...inputProps }) {
       label="Итоговая цена с первым взносом"
       selectTextOnFocus
       value={value}
-      set={(v) => set(v.replace(/\s/g, ""))}
+      maxLength={undefined}
+      set={set}
     />
   );
 }
@@ -58,7 +60,7 @@ export function usePricing(db, initial = "balance", firstValue) {
       ? methods[0]
       : null;
   const manual = mode === "fixed";
-  const fixed = manual && /^\d+$/.test(text) ? Number(text) : undefined;
+  const fixed = manual ? rubles(text) : undefined;
   function select(k) {
     setChoice(k ?? "balance");
     set("");

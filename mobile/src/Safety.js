@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import React, { useState } from "react";
 import { View, Image } from "react-native";
 import {
@@ -549,7 +550,7 @@ export function CashCheck({ route, navigation }) {
         d.returned?.kind !== "void",
     )
     .reduce((n, e) => n + e.value, 0);
-  const actual = /^\d+$/.test(input) ? Number(input) : NaN;
+  const actual = rubles(input);
   const delta = actual - total;
   return (
     <Page>
@@ -563,8 +564,7 @@ export function CashCheck({ route, navigation }) {
         label="Получено наличными"
         numeric
         value={input}
-        maxLength={14}
-        set={(v) => set(v.replace(/\s/g, ""))}
+        set={set}
         placeholder="0"
         style={{ fontSize: 30, fontFamily: "Bold" }}
       />

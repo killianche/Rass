@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import {
   quantityPrice,
   quantityInput,
@@ -648,8 +649,13 @@ export function StaffCalculator({ navigation }) {
     });
   const { width, fontScale } = useWindowDimensions();
   const col = width / fontScale >= 320;
-  const read = (k) => values[k].replace(/\s/g, "").replace(",", ".");
-  const n = (k) => (/^\d+(\.\d{1,2})?$/.test(read(k)) ? Number(read(k)) : NaN);
+  const n = (k) => {
+    if (k === "base" || k === "deposit") return rubles(values[k]);
+    const value = values[k].replace(",", ".");
+    return (k === "pct" ? /^\d+(\.\d{1,2})?$/ : /^\d+$/).test(value)
+      ? Number(value)
+      : NaN;
+  };
   let terms, problem;
   try {
     terms = quote(
@@ -678,6 +684,7 @@ export function StaffCalculator({ navigation }) {
       <Input
         label={label}
         numeric
+        maxLength={undefined}
         keyboardType={k === "pct" ? "decimal-pad" : "number-pad"}
         value={values[k]}
         selectTextOnFocus

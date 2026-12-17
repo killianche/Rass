@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import {
   quantityPrice,
   quantityInput,
@@ -250,7 +251,11 @@ export function Editor({ route, navigation }) {
   }
   function save() {
     try {
-      const next = saveItem(db, item);
+      const normalized = {
+        ...item,
+        variants: item.variants.map(([label, v]) => [label, rubles(v)]),
+      };
+      const next = saveItem(db, normalized);
       const stored = original
         ? next.items.find((x) => x.id === original.id)
         : next.items[0];
@@ -270,7 +275,7 @@ export function Editor({ route, navigation }) {
       submitCommand(
         commit,
         "item",
-        { ...item, photo: stored.photo },
+        { ...normalized, photo: stored.photo },
         (confirmed) => {
           if (original || confirmed.member) navigation.goBack();
           else
@@ -434,8 +439,12 @@ export function Editor({ route, navigation }) {
               textAlign: "right",
             }}
             placeholder="Цена"
-            value={String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ")}
-            set={(s) => change(i, 1, s.replace(/\s/g, ""))}
+            value={
+              typeof v === "string"
+                ? v
+                : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ")
+            }
+            set={(s) => change(i, 1, s)}
           />
           {item.variants.length > 1 && (
             <Tap

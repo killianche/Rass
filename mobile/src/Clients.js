@@ -453,84 +453,89 @@ export function ClientCard({ navigation, route }) {
             {p.pick && <CancelSale color={gold} />}
           </Bar>
         }
-      >
-        {recovery && (
-          <Small color={gold}>
-            {recovery.title} · {recovery.reason}
-          </Small>
-        )}
-        <Row style={sale.gap}>
-          <Avatar client={c} dark />
-          <View style={flex}>
-            <T title color={white} size={27}>
-              {c.name}
-            </T>
-            {[c.phone, c.other, c.note].filter(Boolean).map((x, i) => (
-              <Small key={i} color={dim}>
-                {x}
-              </Small>
-            ))}
-          </View>
-        </Row>
-        <View style={[sale.block, { backgroundColor: "#29292a" }]}>
-          {!rest ? (
-            <>
-              <T b color={white} size={19}>
-                {list.length ? "Все рассрочки закрыты" : "Рассрочек пока нет"}
-              </T>
-              <Small color={dim} style={{ marginTop: 8 }}>
-                Долга в нашем магазине нет
-              </Small>
-            </>
-          ) : (
-            <>
-              <Small color={dim}>Остаток в нашем магазине</Small>
-              <T b color={white} size={35}>
-                {money(rest)}
-              </T>
-              <Row style={{ marginTop: 16 }}>
-                <Small color={dim}>Из него просрочено</Small>
-                <T b color={gold}>
-                  {money(late)}
-                </T>
-              </Row>
-            </>
-          )}
-        </View>
-        {[
-          ["Адрес", c.address],
-          [
-            "Документ",
-            [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
-              .filter(Boolean)
-              .join(" "),
-          ],
-          [
-            "Поручитель",
-            [c.guarantor, c.relation, c.guarantorPhone]
-              .filter(Boolean)
-              .join(" · "),
-          ],
-        ].map(([l, v]) =>
-          v ? (
-            <Row adapt key={l} style={{ paddingVertical: 10 }}>
-              <Small color={dim}>{l}</Small>
-              <T color={white}>{v}</T>
-            </Row>
-          ) : null,
-        )}
-        <Tap
-          label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-          onPress={() => selectBuyer(navigation, p, p.id)}
-          style={[sale.block, { backgroundColor: paper }]}
-        >
-          <T b center>
-            {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
-          </T>
-        </Tap>
-      </CardHeader>
+      />
       <CardTabs
         key={c.id}
+        header={
+          <>
+            {recovery && (
+              <Small color={gold}>
+                {recovery.title} · {recovery.reason}
+              </Small>
+            )}
+            <Row style={sale.gap}>
+              <Avatar client={c} dark />
+              <View style={flex}>
+                <T title color={white} size={27}>
+                  {c.name}
+                </T>
+                {[c.phone, c.other, c.note].filter(Boolean).map((x, i) => (
+                  <Small key={i} color={dim}>
+                    {x}
+                  </Small>
+                ))}
+              </View>
+            </Row>
+            <View style={[sale.block, { backgroundColor: "#29292a" }]}>
+              {!rest ? (
+                <>
+                  <T b color={white} size={19}>
+                    {list.length
+                      ? "Все рассрочки закрыты"
+                      : "Рассрочек пока нет"}
+                  </T>
+                  <Small color={dim} style={{ marginTop: 8 }}>
+                    Долга в нашем магазине нет
+                  </Small>
+                </>
+              ) : (
+                <>
+                  <Small color={dim}>Остаток в нашем магазине</Small>
+                  <T b color={white} size={35}>
+                    {money(rest)}
+                  </T>
+                  <Row style={{ marginTop: 16 }}>
+                    <Small color={dim}>Из него просрочено</Small>
+                    <T b color={gold}>
+                      {money(late)}
+                    </T>
+                  </Row>
+                </>
+              )}
+            </View>
+            {[
+              ["Адрес", c.address],
+              [
+                "Документ",
+                [c.documentType, c.documentDigits && "•••• " + c.documentDigits]
+                  .filter(Boolean)
+                  .join(" "),
+              ],
+              [
+                "Поручитель",
+                [c.guarantor, c.relation, c.guarantorPhone]
+                  .filter(Boolean)
+                  .join(" · "),
+              ],
+            ].map(([l, v]) =>
+              v ? (
+                <Row adapt key={l} style={{ paddingVertical: 10 }}>
+                  <Small color={dim}>{l}</Small>
+                  <T color={white}>{v}</T>
+                </Row>
+              ) : null,
+            )}
+            <Tap
+              label={p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+              onPress={() => selectBuyer(navigation, p, p.id)}
+              style={[sale.block, { backgroundColor: paper }]}
+            >
+              <T b center>
+                {p.pick ? "Выбрать клиента" : "Новая рассрочка"}
+              </T>
+            </Tap>
+          </>
+        }
         dark
         labels={["Рассрочки", "Разговоры", "Премиум"]}
         index={tab}

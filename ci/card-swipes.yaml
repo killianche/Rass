@@ -23,6 +23,12 @@ appId: app.rass.mobile
 - assertVisible:
     id: "card-tab-2-active"
 - swipe:
+    start: 50%, 79%
+    end: 50%, 20%
+    duration: 650
+- assertVisible: "История платежей"
+- takeScreenshot: Rass-premiumScroll
+- swipe:
     start: 13%, 77%
     end: 87%, 77%
     duration: 560

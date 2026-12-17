@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import { ChangeReview } from "./ChangeReview";
 import { Trail } from "./Timeline";
 import { submitCommand } from "./commands.mjs";
@@ -638,15 +639,8 @@ export function Closure({ navigation, route }) {
     [reason, set] = useState(req?.reason ?? ""),
     [confirmed, check] = useState(false);
   const { apply, error } = useCommit(navigation, d);
-  const value =
-    kind === "end"
-      ? /^\d+$/.test(text)
-        ? Number(text)
-        : NaN
-      : kind === "return"
-        ? s.paid
-        : 0;
-  const retained = cost === "" ? s.paid - value : Number(cost);
+  const value = kind === "end" ? rubles(text) : kind === "return" ? s.paid : 0;
+  const retained = cost === "" ? s.paid - value : rubles(cost);
   const valid =
     Number.isSafeInteger(value) &&
     value >= 0 &&
@@ -735,20 +729,22 @@ export function Closure({ navigation, route }) {
           {kind === "end" && (
             <Input
               label="К возврату клиенту, ₽"
+              maxLength={undefined}
               value={text}
               numeric
               editable={!req}
-              set={(v) => amount(v.replace(/\s/g, ""))}
+              set={amount}
             />
           )}
           {kind === "end" && (
             <>
               <Input
                 label="Стоимость выполненной части, ₽"
+                maxLength={undefined}
                 numeric
                 value={cost}
                 placeholder={Number.isFinite(retained) ? String(retained) : ""}
-                set={(v) => editCost(v.replace(/\s/g, ""))}
+                set={editCost}
               />
               {!valid && (
                 <Problem message="Сначала завершите расчёты. Стоимость выполненной части и выдача должны совпадать с полученной суммой." />
@@ -970,7 +966,7 @@ export function Settlement({
     confirm(false);
     conflict(null);
   }
-  const value = /^\d+$/.test(text) ? Number(text) : NaN;
+  const value = rubles(text);
   const issue =
     pending?.dealId === id || pendingDeals?.includes(id)
       ? "Сначала проверьте ожидающий платёж."
@@ -1019,9 +1015,10 @@ export function Settlement({
       </View>
       <Input
         label="Новая итоговая цена"
+        maxLength={undefined}
         numeric
         value={text}
-        set={(v) => change(v.replace(/\s/g, ""))}
+        set={change}
       />
       <Input label="Причина изменения" value={reason} set={why} />
       {Number.isSafeInteger(value) && (

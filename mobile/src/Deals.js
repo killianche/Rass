@@ -80,7 +80,10 @@ const orders = [
     showCreated: true,
   },
   { label: "Сначала старые", compare: byCreation, showCreated: true },
-  { label: "Сначала крупные суммы", compare: (a, b) => b.s.due - a.s.due },
+  {
+    label: "Сначала крупные суммы",
+    compare: (a, b) => b.shownAmount - a.shownAmount,
+  },
   {
     label: "По имени",
     compare: (a, b) => a.client.localeCompare(b.client, "ru"),
@@ -146,7 +149,10 @@ export function Deals({ navigation, archive = false }) {
     db,
     archive ? "closed" : index ? "late" : "open",
     query,
-  ).map((d) => ({ ...d, s: summary(d) }));
+  ).map((d) => {
+    const s = summary(d);
+    return { ...d, s, shownAmount: s.rest ? s.due : d.total };
+  });
   const { compare, showCreated } = orders[sort];
   if (compare) list.sort(compare);
   return (
@@ -216,7 +222,7 @@ export function Deals({ navigation, archive = false }) {
         </Tap>
       </Row>
       {sort !== 0 && <Small color={rust}>{orderLabels[sort]}</Small>}
-      {list.map(({ id, s, name, total, client, start, returned }) => {
+      {list.map(({ id, s, name, shownAmount, client, start, returned }) => {
         const n = s.overdue.length;
         return (
           <Tap
@@ -239,7 +245,7 @@ export function Deals({ navigation, archive = false }) {
               </View>
               <View style={{ alignItems: "flex-end", gap: 5, flexShrink: 1 }}>
                 <T b size={17} color={s.late ? rust : ink}>
-                  {money(s.rest ? s.due : total)}
+                  {money(shownAmount)}
                 </T>
                 <Small color={s.late ? rust : s.rest ? sub : good}>
                   {s.late

@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import { useFormKeyboard } from "./FormKeyboard";
 import { ChangeReview } from "./ChangeReview";
 import { PaymentCheck, PendingRow } from "./Safety";
@@ -279,7 +280,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
   const expired = staffEdit && !(deadline > Date.now());
   const base = old ? { ...d, events: d.events.filter((x) => x !== old) } : d;
   const s = summary(base),
-    value = /^\d+$/.test(text) ? Number(text) : NaN;
+    value = rubles(text);
   const issues = expired
     ? "Прошло 24 часа. Исправить платёж может только владелец."
     : staffEdit && value === 0
@@ -450,9 +451,8 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
           selectTextOnFocus
           placeholder="0"
           value={text}
-          maxLength={14}
           set={(v) => {
-            set(v.replace(/\s/g, ""));
+            set(v);
             msg("");
           }}
           style={[

@@ -1,3 +1,4 @@
+import { rubles } from "./rubles.mjs";
 import { Input } from "./Controls";
 import { journal } from "./lifecycle.mjs";
 import { practiceDay, steps } from "./practice.mjs";
@@ -1148,7 +1149,7 @@ export function Conversation({ route, navigation }) {
             note,
             date: when,
             time,
-            amount: /^\d+$/.test(amount) ? Number(amount) : NaN,
+            amount: rubles(amount),
           },
         },
         () => {
@@ -1205,7 +1206,7 @@ export function Conversation({ route, navigation }) {
             numeric
             selectTextOnFocus
             value={amount}
-            set={(v) => set(v.replace(/\s/g, ""))}
+            set={set}
           />
         </>
       )}
@@ -1519,7 +1520,7 @@ export function StoreCash({ navigation }) {
     [error, msg] = useState("");
   const r = useMemo(() => dayTotals(db, iso), [db, iso]);
   const { cash: expected, unknown } = r;
-  const value = /^\d+$/.test(text) ? Number(text) : NaN;
+  const value = rubles(text);
   const valid = Number.isSafeInteger(value) && iso <= day && !pending;
   const past = (db.operations || []).filter(
     (o) => o.title === "Сверка кассы" && o.actual === iso,
@@ -1567,9 +1568,10 @@ export function StoreCash({ navigation }) {
       )}
       <Input
         label="Наличные по факту"
+        maxLength={undefined}
         numeric
         value={text}
-        set={(v) => type(v.replace(/\s/g, ""))}
+        set={type}
       />
       {valid && <Pair label="Расхождение" value={money(value - expected)} />}
       <Small>
