@@ -19,6 +19,11 @@ import {
 } from "react-native";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  GlassView,
+  isLiquidGlassAvailable,
+  isGlassEffectAPIAvailable,
+} from "expo-glass-effect";
 import { BlurView } from "expo-blur";
 import Animated, {
   cancelAnimation,
@@ -227,9 +232,71 @@ export function Hr({ dark, space = 0 }) {
     />
   );
 }
-export function Tap({ style, label, onPress, children, disabled, ...props }) {
+// A pan over a full-width link at a pager boundary may still deliver a press.
+const InPager = React.createContext(false);
+function PagePress({ onPress, ...props }) {
+  const origin = React.useRef(null);
+  function moved(event) {
+    const p = origin.current,
+      t = event?.nativeEvent;
+    if (!p || !t) return false;
+    if (Math.abs(t.pageX - p.x) > 10 || Math.abs(t.pageY - p.y) > 10)
+      p.moved = true;
+    return p.moved;
+  }
   return (
     <Pressable
+      {...props}
+      onTouchStart={({ nativeEvent: t }) => {
+        origin.current = { x: t.pageX, y: t.pageY, moved: false };
+      }}
+      onTouchMove={moved}
+      onPress={(event) => {
+        const cancel = moved(event);
+        origin.current = null;
+        if (!cancel) onPress?.(event);
+      }}
+    />
+  );
+}
+export function Surface({ dark = false, interactive = true, style, children }) {
+  const { reduceTransparency } = useContext(Effects);
+  const native =
+    Platform.OS === "ios" &&
+    !reduceTransparency &&
+    isGlassEffectAPIAvailable() &&
+    isLiquidGlassAvailable();
+  const shape = [{ borderRadius: 26, flexShrink: 1 }, style];
+  if (native)
+    return (
+      <GlassView
+        colorScheme={dark ? "dark" : "light"}
+        glassEffectStyle="regular"
+        isInteractive={interactive}
+        style={shape}
+      >
+        {children}
+      </GlassView>
+    );
+  return (
+    <View
+      style={[
+        shape,
+        {
+          backgroundColor: dark ? "#2b2a28" : white,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: dark ? "#ffffff40" : border,
+        },
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+export function Tap({ style, label, onPress, children, disabled, ...props }) {
+  const Press = useContext(InPager) ? PagePress : Pressable;
+  return (
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
@@ -242,7 +309,7 @@ export function Tap({ style, label, onPress, children, disabled, ...props }) {
       {...props}
     >
       {children}
-    </Pressable>
+    </Press>
   );
 }
 export function Link({
@@ -313,6 +380,7 @@ export function Page({
   bg = paper,
   dark = false,
   scrollRef,
+  form,
   refresh,
 }) {
   const store = useStore();
@@ -326,6 +394,7 @@ export function Page({
       )}
       <ScrollView
         ref={scrollRef}
+        {...form?.scrollProps}
         refreshControl={
           refresh && store?.refresh ? (
             <RefreshControl
@@ -354,6 +423,7 @@ export function Page({
       >
         {children}
       </ScrollView>
+      {form?.toolbar}
       {Platform.OS === "ios" ? (
         <BlurView
           pointerEvents="none"
@@ -387,14 +457,16 @@ export function Bar({ back, children, dark, onBack, storeName }) {
   return (
     <Row adapt={!!storeName} style={{ marginBottom: 10, minHeight: 44 }}>
       {back ? (
-        <Link
-          color={dark ? white : ink}
-          icon={ChevronLeft}
-          style={{ marginLeft: -7 }}
-          onPress={onBack || (() => nav.goBack())}
-        >
-          {back}
-        </Link>
+        <Surface dark={dark}>
+          <Link
+            color={dark ? white : ink}
+            icon={ChevronLeft}
+            style={{ paddingRight: 13, paddingLeft: 8, gap: 2 }}
+            onPress={onBack || (() => nav.goBack())}
+          >
+            {back}
+          </Link>
+        </Surface>
       ) : storeName ? (
         <Row style={{ flexShrink: 1, justifyContent: "flex-start" }}>
           <Image
@@ -574,7 +646,7 @@ export function CardTabs({ labels, index, set, dark, children }) {
         showsHorizontalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
-        bounces={false}
+        bounces={Platform.OS === "ios"}
         overScrollMode="never"
         removeClippedSubviews={false}
         onLayout={layout}
@@ -621,7 +693,9 @@ export function CardTabs({ labels, index, set, dark, children }) {
               }
               pointerEvents={active ? "auto" : "none"}
             >
-              {children(i, go)}
+              <InPager.Provider value={true}>
+                {children(i, go)}
+              </InPager.Provider>
             </ScrollView>
           );
         })}
@@ -630,7 +704,7 @@ export function CardTabs({ labels, index, set, dark, children }) {
   );
 }
 
-function TabLine({ position, frames, accent }) {
+function SelectionPill({ position, frames, dark }) {
   const style = useAnimatedStyle(() => {
     const p = Math.max(0, Math.min(position.get(), frames.length - 1));
     const i = Math.floor(p),
@@ -642,7 +716,8 @@ function TabLine({ position, frames, accent }) {
     const mix = wrap ? Math.round(t) : t;
     return {
       width: a.width + (b.width - a.width) * mix,
-      top: a.y + a.height - 2 + (b.y + b.height - a.y - a.height) * mix,
+      top: a.y + (b.y - a.y) * mix,
+      height: a.height + (b.height - a.height) * mix,
       opacity: wrap ? Math.abs(2 * t - 1) : 1,
       transform: [{ translateX: a.x + (b.x - a.x) * mix }],
     };
@@ -651,7 +726,16 @@ function TabLine({ position, frames, accent }) {
     <Animated.View
       pointerEvents="none"
       style={[
-        { position: "absolute", left: 0, height: 2, backgroundColor: accent },
+        {
+          position: "absolute",
+          left: 0,
+          borderRadius: 26,
+          backgroundColor: dark ? "#484744" : white,
+          shadowColor: "#221c13",
+          shadowOpacity: 0.09,
+          shadowRadius: 3,
+          shadowOffset: { width: 0, height: 1 },
+        },
         style,
       ]}
     />
@@ -666,15 +750,29 @@ export function Tabs({
   style,
   stable,
   position,
+  segmented = false,
 }) {
   const { width, fontScale } = useWindowDimensions();
   const [frames, measure] = useState([]);
-  const ready = position && labels.every((_, i) => frames[i]);
+  const pills = segmented || !!position;
+  const { reduceMotion } = useContext(Effects);
+  const selection = useSharedValue(index);
+  React.useEffect(() => {
+    if (segmented && !position)
+      selection.set(
+        reduceMotion ? index : withTiming(index, { duration: 190 }),
+      );
+  }, [segmented, index, reduceMotion, position]);
+  const ready =
+    pills &&
+    index >= 0 &&
+    frames.length === labels.length &&
+    labels.every((_, i) => frames[i]);
   function save(i, { nativeEvent: { layout } }) {
     measure((old) => {
       if (["x", "y", "width", "height"].every((k) => layout[k] === old[i]?.[k]))
         return old;
-      const next = old.slice();
+      const next = old.slice(0, labels.length);
       next[i] = layout;
       return next;
     });
@@ -693,8 +791,23 @@ export function Tabs({
         counts && { justifyContent: "flex-start", gap: 23 },
         wrap && { justifyContent: "flex-start", columnGap: 16, rowGap: 0 },
         style,
+        pills && {
+          backgroundColor: dark ? "#2b2c2b" : soft,
+          borderBottomWidth: 0,
+          borderRadius: 28,
+          padding: 3,
+          gap: 0,
+          marginVertical: 4,
+        },
       ]}
     >
+      {ready && (
+        <SelectionPill
+          position={position || selection}
+          frames={frames}
+          dark={dark}
+        />
+      )}
       {labels.map((s, i) => (
         <Tap
           key={s}
@@ -703,41 +816,84 @@ export function Tabs({
               ? "card-tab-" + i + (index === i ? "-active" : "")
               : undefined
           }
-          onLayout={position ? (e) => save(i, e) : undefined}
+          onLayout={pills ? (e) => save(i, e) : undefined}
           accessibilityRole="tab"
           accessibilityState={{ selected: i === index }}
           onPress={() => set(i)}
-          style={{
-            borderBottomWidth: 2,
-            borderColor: !ready && i === index ? accent : "transparent",
-            minHeight: 48,
-            paddingVertical: 8,
-            marginBottom: -1,
-          }}
+          style={
+            pills
+              ? {
+                  flexGrow: 1,
+                  flexBasis:
+                    width / fontScale < (labels.length === 4 ? 363 : 330)
+                      ? "50%"
+                      : 0,
+                  minHeight: 48,
+                  paddingHorizontal: 3,
+                  paddingVertical: 6,
+                  borderRadius: 24,
+                  backgroundColor:
+                    !ready && i === index
+                      ? dark
+                        ? "#484744"
+                        : white
+                      : "transparent",
+                }
+              : {
+                  borderBottomWidth: 2,
+                  borderColor: !ready && i === index ? accent : "transparent",
+                  minHeight: 48,
+                  paddingVertical: 8,
+                  marginBottom: -1,
+                }
+          }
         >
           <T
-            size={16}
-            b={stable || i === index}
-            color={i === index ? accent : dark ? dim : sub}
+            center={pills}
+            size={
+              pills
+                ? labels.length === 4
+                  ? 13
+                  : labels.length === 3
+                    ? 14
+                    : 15
+                : 16
+            }
+            b={pills || stable || i === index}
+            color={i === index ? accent : dark ? dim : pills ? ink : sub}
           >
             {s}
-            {counts?.[i] != null ? "   " + counts[i] : ""}
+            {counts?.[i] != null ? " " + counts[i] : ""}
           </T>
         </Tap>
       ))}
-      {ready && <TabLine position={position} frames={frames} accent={accent} />}
     </Row>
   );
 }
-export function Field({ label, value, set, numeric, style, ...p }) {
+export function Field({
+  label,
+  value,
+  set,
+  numeric,
+  style,
+  onFocus,
+  onBlur,
+  ...p
+}) {
   const [focus, change] = useState(false);
   return (
     <TextInput
       accessibilityLabel={label}
       keyboardType={numeric ? "number-pad" : "default"}
       value={String(value ?? "")}
-      onFocus={() => change(true)}
-      onBlur={() => change(false)}
+      onFocus={(e) => {
+        change(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        change(false);
+        onBlur?.(e);
+      }}
       onChangeText={set}
       placeholderTextColor={sub}
       style={[
@@ -751,24 +907,34 @@ export function Field({ label, value, set, numeric, style, ...p }) {
 }
 export function SearchBox({ text, set, placeholder = "Поиск по названию" }) {
   return (
-    <Row
-      style={{
-        backgroundColor: soft,
-        borderRadius: 14,
-        paddingHorizontal: 11,
-        marginBottom: 8,
-      }}
-    >
-      <Search color={sub} size={19} />
-      <Field
-        label={placeholder}
-        style={[flex, { paddingHorizontal: 2 }]}
-        value={text}
-        placeholder={placeholder}
-        set={set}
-        clearButtonMode="while-editing"
-      />
-    </Row>
+    <Surface interactive={false} style={{ marginBottom: 8, flexShrink: 0 }}>
+      <Row style={{ paddingHorizontal: 14 }}>
+        <Search color={sub} size={19} />
+        <Field
+          label={placeholder}
+          style={[
+            flex,
+            { paddingHorizontal: 2, backgroundColor: "transparent" },
+          ]}
+          value={text}
+          placeholder={placeholder}
+          set={set}
+          returnKeyType="search"
+          autoCorrect={false}
+          autoCapitalize="none"
+          clearButtonMode="never"
+        />
+        {!!text && (
+          <Tap
+            label="Очистить поиск"
+            onPress={() => set("")}
+            style={{ width: 48, alignItems: "center", marginRight: -10 }}
+          >
+            <X size={17} color={sub} />
+          </Tap>
+        )}
+      </Row>
+    </Surface>
   );
 }
 export function Pair({ label, value, style, b, color = ink, small, line }) {

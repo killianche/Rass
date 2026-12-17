@@ -54,7 +54,7 @@ const mocks = {
   react: React,
   "react-native": {
     ...Object.fromEntries(
-      "Text TextInput Switch View Pressable ScrollView Image KeyboardAvoidingView StatusBar"
+      "Text TextInput Switch View Pressable ScrollView Image InputAccessoryView KeyboardAvoidingView StatusBar"
         .split(" ")
         .map((x) => [x, x]),
     ),
@@ -111,6 +111,11 @@ const mocks = {
   },
   "react-native-safe-area-context": {
     useSafeAreaInsets: () => ({ top: 59, bottom: 30, left: 0, right: 0 }),
+  },
+  "expo-glass-effect": {
+    GlassView: "GlassView",
+    isLiquidGlassAvailable: () => true,
+    isGlassEffectAPIAvailable: () => true,
   },
   "expo-blur": { BlurView: "BlurView" },
   "expo-linear-gradient": { LinearGradient: "Gradient" },
@@ -325,10 +330,14 @@ for (const os of ["ios", "android"])
       assert.deepEqual(visible(...clients), ["Амир Алиев", "Ирина Белова"]);
       select("Сначала старые");
       assert.deepEqual(visible(...clients), ["Ирина Белова", "Амир Алиев"]);
-      tap("Архив");
+      screen("More");
+      tap("Архив рассрочек");
+      screen(...action);
+      select("Сначала старые");
       const archived = ["Apple Watch SE", "AirPods Pro"];
       assert.deepEqual(visible(...archived), archived);
-      tap("Открытые");
+      screen("Deals");
+      select("Сначала старые");
       type("Клиент, телефон или товар", "Адам Диев");
       const sameDay = ["MacBook Air", "Холодильник LG"];
       assert.deepEqual(visible(...sameDay, ...clients), sameDay);
@@ -337,7 +346,7 @@ for (const os of ["ios", "android"])
       tap("Холодильник LG");
       assert.deepEqual(action, ["Deal", { id: 122 }]);
       type("Клиент, телефон или товар", "№ 9999");
-      assert.equal(visible("Здесь пока нет рассрочек").length, 1);
+      assert.equal(visible("Ничего не найдено").length, 1);
       type("Клиент, телефон или товар", "");
       select("По имени");
       assert.deepEqual(visible("Зарина Озова", "Амир Алиев", "Ирина Белова"), [
@@ -2511,9 +2520,8 @@ if (process.env.RASS_MATRIX === "1")
       }
       if (n === 8 || n === 134) return screen("EmployeeAccess");
       if ([9, 10, 99].includes(n)) {
-        screen("Deals");
+        screen(n === 99 ? "DealArchive" : "Deals");
         if (n === 10) tap("Просрочка");
-        if (n === 99) tap("Архив");
         return;
       }
       if (n <= 14) {
@@ -3319,7 +3327,7 @@ for (const platform of ["ios", "android"]) {
           pager().horizontal &&
           pager().directionalLockEnabled,
       );
-      assert.equal(pager().bounces, false);
+      assert.equal(pager().bounces, platform === "ios");
       assert(
         !tree.root
           .findAllByType("View")
@@ -3927,4 +3935,254 @@ test("Изоляция быстрой демоверсии • только од
   assert.throws(() =>
     o.quickDemoStores({ ...sample, shops: [...sample.shops, ...sample.shops] }),
   );
+});
+
+for (const platform of ["ios", "android"]) {
+  test(
+    platform + " • Glass 02 • два фильтра, архив и возврат к поиску",
+    (t) => {
+      const previous = db,
+        os = mocks["react-native"].Platform.OS;
+      t.after(() => {
+        act(() => tree.unmount());
+        tree = null;
+        db = previous;
+        mocks["react-native"].Platform.OS = os;
+      });
+      mocks["react-native"].Platform.OS = platform;
+      db = o.workdayDemo();
+      screen("Deals");
+      assert.doesNotMatch(txt(tree.root), /Архив/);
+      assert.deepEqual(
+        tree.root
+          .findAllByType("Pressable")
+          .filter((b) => b.props.accessibilityRole === "tab")
+          .map((b) => txt(b).replace(/ +/g, " ")),
+        ["Открытые 14", "Просрочка 4"],
+      );
+      tap("Просрочка");
+      const main = tree;
+      tree = null;
+      screen("More");
+      tap("Архив рассрочек");
+      assert.equal(action[0], "DealArchive");
+      screen(...action);
+      assert.match(txt(tree.root), /Установка котла/);
+      type("Клиент, телефон или товар", "iPhone");
+      assert.match(txt(tree.root), /Ничего не найдено/);
+      type("Клиент, телефон или товар", "котла");
+      tap("Установка котла");
+      assert.deepEqual(action, ["Deal", { id: 120, fromArchive: true }]);
+      const archive = tree;
+      tree = null;
+      screen(...action);
+      assert.match(txt(tree.root), /Архив/);
+      act(() => tree.unmount());
+      tree = archive;
+      assert.equal(tree.root.findByType("TextInput").props.value, "котла");
+      act(() => tree.unmount());
+      tree = main;
+      assert(
+        tree.root
+          .findAllByType("Pressable")
+          .some(
+            (b) =>
+              txt(b).startsWith("Просрочка") &&
+              b.props.accessibilityState?.selected,
+          ),
+      );
+      db = { ...db, deals: [] };
+      screen("DealArchive");
+      assert.match(txt(tree.root), /Архив пуст/);
+      assert.doesNotMatch(txt(tree.root), /Первая продажа/);
+    },
+  );
+  test(
+    platform + " • Glass 02 • свайп на строке графика не становится нажатием",
+    (t) => {
+      const previous = db,
+        os = mocks["react-native"].Platform.OS;
+      t.after(() => {
+        act(() => tree.unmount());
+        tree = null;
+        db = previous;
+        mocks["react-native"].Platform.OS = os;
+      });
+      mocks["react-native"].Platform.OS = platform;
+      db = o.workdayDemo();
+      screen("Deal", { id: 124 });
+      const graph = tree.root
+        .findAllByType("Pressable")
+        .find((b) => b.props.accessibilityLabel?.startsWith("Все даты."));
+      const event = (x) => ({ nativeEvent: { pageX: x, pageY: 401 } });
+      act(() => {
+        graph.props.onTouchStart?.(event(70));
+        graph.props.onTouchMove?.(event(240));
+        graph.props.onPress(event(330));
+      });
+      assert.match(txt(tree.root), /Записать платёж/);
+      act(() => {
+        graph.props.onTouchStart?.(event(70));
+        graph.props.onPress(event(72));
+      });
+      assert.match(txt(tree.root), /Версия для печати/);
+    },
+  );
+}
+
+for (const platform of ["ios", "android"]) {
+  test(
+    platform + " • клавиатура K01–K07 • поля, сводка и закрытие без записи",
+    (t) => {
+      const rn = mocks["react-native"],
+        previous = db,
+        os = rn.Platform.OS,
+        oldAction = action,
+        oldDismiss = rn.Keyboard.dismiss;
+      t.after(() => {
+        act(() => tree.unmount());
+        tree = null;
+        db = previous;
+        rn.Platform.OS = os;
+        action = oldAction;
+        rn.Keyboard.dismiss = oldDismiss;
+      });
+      rn.Platform.OS = platform;
+      let dismissed = 0;
+      rn.Keyboard.dismiss = () => {
+        dismissed++;
+      };
+      db = o.workdayDemo();
+      const input = (label) =>
+        tree.root
+          .findAllByType("TextInput")
+          .find((n) => n.props.accessibilityLabel === label).props;
+      const focus = (label) => act(() => input(label).onFocus());
+      const arrow = (label) =>
+        tree.root
+          .findAllByType("Pressable")
+          .find((n) => n.props.accessibilityLabel === label).props;
+      screen("Calculator");
+      focus("Стоимость, ₽");
+      assert.match(txt(tree.root), /Поле 1 из 4/);
+      assert(arrow("Предыдущее поле").disabled);
+      if (platform === "ios") {
+        const id = tree.root.findByType("InputAccessoryView").props.nativeID;
+        assert(id && input("Стоимость, ₽").inputAccessoryViewID === id);
+      }
+      type("Стоимость, ₽", "55555");
+      type("Первый взнос, ₽", "11111");
+      type("Платежей", "6");
+      type("Наценка за срок, %", "15");
+      assert(txt(tree.root).includes(o.money(8518)));
+      assert.doesNotMatch(txt(tree.root), /Итого к оплате/);
+      focus("Платежей");
+      type("Платежей", "58856");
+      assert.match(txt(tree.root), /Проверьте поля.*От 1 до 120.*Поле 3 из 4/);
+      type("Платежей", "6");
+      focus("Наценка за срок, %");
+      assert.equal(input("Наценка за срок, %").keyboardType, "decimal-pad");
+      assert(arrow("Следующее поле").disabled);
+      type("Наценка за срок, %", "15,5");
+      assert(txt(tree.root).includes(o.money(8555)));
+      type("Наценка за срок, %", "15");
+      tap("Готово");
+      assert.equal(input("Платежей").value, "6");
+      for (const n of [8521, 6667, 51111, 62222])
+        assert(txt(tree.root).includes(o.money(n)));
+      screen("ClientForm");
+      focus("Имя и фамилия");
+      assert.match(txt(tree.root), /Поле 1 из 2/);
+      assert.equal(input("Имя и фамилия").returnKeyType, "next");
+      focus("Телефон");
+      assert.match(txt(tree.root), /Поле 2 из 2/);
+      assert.equal(input("Телефон").keyboardType, "phone-pad");
+      tap("Готово");
+      screen("Payment", { id: 124 });
+      const initial = db,
+        before = action,
+        rest = o.summary(db.deals.find((d) => d.id === 124)).rest;
+      focus("Сумма в рублях");
+      type("Сумма в рублях", "5000");
+      assert.match(txt(tree.root), /Поле 1 из 1/);
+      assert(
+        txt(tree.root).includes("Остаток после взноса" + o.money(rest - 5000)),
+      );
+      tap("Готово");
+      assert.equal(input("Сумма в рублях").value, "5000");
+      assert.equal(db, initial);
+      assert.equal(action, before);
+      assert(dismissed >= 3);
+      screen("Deals");
+      assert.equal(
+        tree.root.findByType("TextInput").props.returnKeyType,
+        "search",
+      );
+    },
+  );
+}
+
+test("Клавиатура • переход стрелками, прокрутка и смена высоты", async (t) => {
+  const rn = mocks["react-native"],
+    previous = db,
+    keyboard = rn.Keyboard,
+    os = rn.Platform.OS;
+  const listeners = {},
+    scrolls = [];
+  let boundary = 510;
+  rn.Platform.OS = "ios";
+  rn.Keyboard = {
+    ...keyboard,
+    metrics: () => ({ screenY: boundary }),
+    addListener: (name, fn) => {
+      listeners[name] = fn;
+      return { remove: () => delete listeners[name] };
+    },
+  };
+  t.after(() => {
+    act(() => tree.unmount());
+    tree = null;
+    db = previous;
+    rn.Platform.OS = os;
+    rn.Keyboard = keyboard;
+  });
+  db = o.workdayDemo();
+  const measure = (top, height) => (cb) => cb(0, top, 370, height);
+  act(() => {
+    if (tree) tree.unmount();
+    tree = create(
+      React.createElement(Wrapper, { name: "Calculator", params: {} }),
+      {
+        createNodeMock({ type, props }) {
+          if (type === "ScrollView")
+            return {
+              measureInWindow: measure(0, 852),
+              scrollTo: ({ y }) => scrolls.push(y),
+            };
+          if (type === "TextInput")
+            return {
+              focus: props.onFocus,
+              measureInWindow: measure(
+                props.testID === "estimate-deposit" ? 500 : 270,
+                48,
+              ),
+            };
+          return null;
+        },
+      },
+    );
+  });
+  act(() => tree.root.findAllByType("TextInput")[0].props.onFocus());
+  tap("Следующее поле");
+  assert.match(txt(tree.root), /Поле 2 из 4/);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(scrolls, [74]);
+  boundary = 470;
+  listeners.keyboardDidChangeFrame();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(scrolls, [74, 114]);
+  tap("Предыдущее поле");
+  assert.match(txt(tree.root), /Поле 1 из 4/);
+  tap("Готово");
+  assert.deepEqual(Object.keys(listeners), []);
 });

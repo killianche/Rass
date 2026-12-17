@@ -78,7 +78,7 @@ import { useFonts } from "expo-font";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { SourceSerif4_500Medium } from "@expo-google-fonts/source-serif-4/500Medium";
-import { Deals, Deal } from "./src/Deals";
+import { Deals, Deal, DealArchive } from "./src/Deals";
 import { Catalog, Item, Editor } from "./src/Catalog";
 import { Checkout, Review } from "./src/Checkout";
 import { Clients, ClientForm, ClientCard } from "./src/Clients";
@@ -197,6 +197,7 @@ const demos = {
   timelineHistory: ["PremiumDetail", { id: 1, example: true, mode: "history" }],
   timelineSearch: ["PassportSearch", { pick: true, preview: 1 }],
   timelineOther: ["PassportSearch", { pick: true, preview: 2 }],
+  dealArchive: ["DealArchive", {}],
   account: ["Account", {}],
   timelineShop: ["Shop", {}],
   ...archiveScreens,
@@ -266,6 +267,7 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  DealArchive,
   PassportSearch,
   PremiumDetail,
   StopPayments,
@@ -346,7 +348,9 @@ function group(first, Component) {
           initialParams={
             first === "Calculate" && preview === "motion"
               ? { captureSheet: true }
-              : undefined
+              : first === "Calculate" && preview === "calcEntry"
+                ? { captureEntry: true }
+                : undefined
           }
         />
         {Object.entries(screens).map(([name, screen]) => (
@@ -784,7 +788,9 @@ function Workspace({ value }) {
           initialRouteName={
             preview === "reports"
               ? "Отчёты"
-              : preview === "calc" || preview === "motion"
+              : preview === "calc" ||
+                  preview === "calcEntry" ||
+                  preview === "motion"
                 ? "Калькулятор"
                 : preview === "more"
                   ? "Ещё"

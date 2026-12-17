@@ -1,3 +1,4 @@
+import { useFormKeyboard } from "./FormKeyboard";
 import { ChangeReview } from "./ChangeReview";
 import { PaymentCheck, PendingRow } from "./Safety";
 import { submitCommand } from "./commands.mjs";
@@ -263,6 +264,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
     [busy, wait] = useState(false);
   const token = useRef(null),
     posted = useRef(false);
+  const form = useFormKeyboard(1, 110);
   const staffEdit = !!(old && staffDeal);
   const deadline = staffEdit ? old.editableUntil : null;
   const [, tick] = useState(0);
@@ -406,7 +408,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
     }
   }
   return (
-    <Page>
+    <Page form={form}>
       <Bar back="Назад" />
       {!!route.params.rightsUpdated && (
         <Small
@@ -438,10 +440,12 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
           )}
         </>
       )}
+      {!old && <Pair label="Остаток" value={money(s.rest)} />}
       <Small style={sale.label}>Фактически получено</Small>
       <Row style={{ borderBottomWidth: 1, borderColor: rust }}>
         <Field
           label="Сумма в рублях"
+          {...form.input(0)}
           numeric
           selectTextOnFocus
           placeholder="0"
@@ -463,6 +467,15 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
         />
         <T size={24}>₽</T>
       </Row>
+      <Problem message={issues || error} />
+      {!old && form.active === 0 && !issues && Number.isSafeInteger(value) && (
+        <View style={[sale.block, { backgroundColor: ink }]}>
+          <Small color={white}>Остаток после взноса</Small>
+          <T b color={white} size={32}>
+            {money(s.rest - value)}
+          </T>
+        </View>
+      )}
       <Row style={{ marginTop: 10 }}>
         {[s.late ? "Просроченный взнос" : "Один взнос", "Весь остаток"].map(
           (l, i) => {
@@ -496,7 +509,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
           },
         )}
       </Row>
-      <Problem message={issues || error} />
+
       {!issues && Number.isSafeInteger(value) && (
         <View style={sale.block}>
           <Small>Как зачтётся платёж</Small>

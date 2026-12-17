@@ -9,7 +9,7 @@ import { shopInfo } from "./shops.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
 import {
-  SlidersHorizontal,
+  ChevronDown,
   UsersRound,
   CalendarDays,
   ChevronRight,
@@ -35,6 +35,7 @@ import {
   Tap,
   Sheet,
   Tabs,
+  counted,
   CardTabs,
   CardPage,
   CardHeader,
@@ -54,7 +55,7 @@ import { sale, Avatar } from "./SaleUI";
 import { day, date, money, summary, findDeals } from "./store.mjs";
 const when = (d) =>
   d === day
-    ? "Сегодня, " + date(d)
+    ? "Сегодня"
     : d === shift(day, 1)
       ? "Завтра, " + date(d)
       : date(d, d.slice(0, 4) !== day.slice(0, 4));
@@ -86,14 +87,17 @@ const orders = [
   },
 ];
 const orderLabels = orders.map(({ label }) => label);
-export function Deals({ navigation }) {
+export function DealArchive({ navigation }) {
+  return <Deals archive navigation={navigation} />;
+}
+export function Deals({ navigation, archive = false }) {
   const { db, remote, quickDemo } = useStore();
   const storeTitle = quickDemo ? "Демоверсия" : shopInfo(db).name;
   const [index, tab] = useState(0),
     [query, set] = useState(""),
     [sort, order] = useState(0),
     [modal, pick] = useState(false);
-  if (!db.deals.length)
+  if (!archive && !db.deals.length)
     return (
       <Page refresh>
         <Bar storeName={storeTitle}>
@@ -138,68 +142,92 @@ export function Deals({ navigation }) {
         </View>
       </Page>
     );
-  const list = findDeals(db, ["open", "late", "closed"][index], query).map(
-    (d) => ({ ...d, s: summary(d) }),
-  );
+  const list = findDeals(
+    db,
+    archive ? "closed" : index ? "late" : "open",
+    query,
+  ).map((d) => ({ ...d, s: summary(d) }));
   const { compare, showCreated } = orders[sort];
   if (compare) list.sort(compare);
   return (
     <Page refresh>
-      <Bar storeName={storeTitle}>
-        <Row style={{ flexShrink: 1, gap: 5 }}>
-          <Link icon={UsersRound} onPress={() => navigation.push("Clients")}>
-            Клиенты
-          </Link>
-          <Tap
-            label="Сортировка"
-            accessibilityValue={{ text: orders[sort].label }}
-            style={{ width: 48, alignItems: "center" }}
-            onPress={() => pick(true)}
-          >
-            <SlidersHorizontal size={20} color={sort ? rust : ink} />
-          </Tap>
-        </Row>
-      </Bar>
-      <Row style={{ marginTop: 5, marginBottom: 6 }}>
-        <Heading size={36} style={{ marginVertical: 0, marginBottom: 0 }}>
-          Рассрочки
-        </Heading>
-        <Add
-          label="Новая рассрочка"
-          onPress={() => navigation.push("Clients", { pick: true })}
-        />
-      </Row>
-      <PendingRow navigation={navigation} />
-      <DraftsLink navigation={navigation} />
+      {archive ? (
+        <>
+          <Bar back="Ещё" />
+          <Heading>Архив рассрочек</Heading>
+        </>
+      ) : (
+        <>
+          <Bar storeName={storeTitle}>
+            <Link icon={UsersRound} onPress={() => navigation.push("Clients")}>
+              Клиенты
+            </Link>
+          </Bar>
+          <Row style={{ marginTop: 5, marginBottom: 12 }}>
+            <Heading
+              size={36}
+              style={{ flex: 1, marginVertical: 0, marginBottom: 0 }}
+            >
+              Рассрочки
+            </Heading>
+            <Add
+              label="Новая рассрочка"
+              onPress={() => navigation.push("Clients", { pick: true })}
+            />
+          </Row>
+          <PendingRow navigation={navigation} />
+          <DraftsLink navigation={navigation} />
+        </>
+      )}
       <SearchBox
         text={query}
         set={set}
         placeholder="Клиент, телефон или товар"
       />
-      <Tabs
-        labels={["Открытые", "Просрочка", "Архив"]}
-        counts={["open", "late", "closed"].map(
-          (name) => findDeals(db, name).length,
-        )}
-        index={index}
-        set={tab}
-      />
-      <Row style={{ marginTop: 18, marginBottom: 5 }}>
-        {["КЛИЕНТ И ТОВАР", index === 2 ? "ПО ДОГОВОРУ" : "К ОПЛАТЕ"].map(
-          (x) => (
-            <T key={x} size={13} color={sub} style={{ letterSpacing: 1.1 }}>
-              {x}
-            </T>
-          ),
-        )}
+      {!archive && (
+        <Tabs
+          segmented
+          labels={["Открытые", "Просрочка"]}
+          counts={["open", "late"].map((k) => findDeals(db, k).length)}
+          index={index}
+          set={tab}
+        />
+      )}
+      <Row adapt style={{ marginTop: 10 }}>
+        <T size={13} color={sub} style={{ letterSpacing: 1.1 }}>
+          КЛИЕНТ И ТОВАР
+        </T>
+        <Tap
+          label="Сортировка"
+          accessibilityValue={{ text: orders[sort].label }}
+          onPress={() => pick(true)}
+          style={{
+            flexDirection: "row",
+            gap: 4,
+            alignItems: "center",
+            justifyContent: "flex-end",
+            minWidth: 48,
+          }}
+        >
+          <T size={13} color={sort ? rust : sub} style={{ letterSpacing: 1.1 }}>
+            {archive ? "СУММА" : "К ОПЛАТЕ"}
+          </T>
+          <ChevronDown size={14} color={sort ? rust : sub} />
+        </Tap>
       </Row>
+      {sort !== 0 && <Small color={rust}>{orderLabels[sort]}</Small>}
       {list.map(({ id, s, name, total, client, start, returned }) => {
         const n = s.overdue.length;
         return (
           <Tap
             key={id}
-            style={[styles.line, { minHeight: 80, paddingVertical: 13 }]}
-            onPress={() => navigation.push("Deal", { id })}
+            style={[styles.line, { minHeight: 72, paddingVertical: 11 }]}
+            onPress={() =>
+              navigation.push(
+                "Deal",
+                archive ? { id, fromArchive: true } : { id },
+              )
+            }
           >
             <Row adapt>
               <View style={{ flexShrink: 1, gap: 5 }}>
@@ -215,17 +243,12 @@ export function Deals({ navigation }) {
                 </T>
                 <Small color={s.late ? rust : s.rest ? sub : good}>
                   {s.late
-                    ? n +
-                      (n === 1
-                        ? " взнос просрочен"
-                        : n < 5
-                          ? " взноса просрочены"
-                          : " взносов просрочено")
+                    ? "Просрочено · " + counted(n, "взнос", "взноса", "взносов")
                     : s.next
                       ? when(s.next.date)
                       : returned
                         ? returned.title || "Возврат"
-                        : "Погашено"}
+                        : "Закрыта"}
                 </Small>
               </View>
             </Row>
@@ -234,7 +257,13 @@ export function Deals({ navigation }) {
       })}
       {!list.length && (
         <T center color={sub} style={{ marginTop: 35 }}>
-          Здесь пока нет рассрочек
+          {query.trim()
+            ? "Ничего не найдено"
+            : archive
+              ? "Архив пуст"
+              : index
+                ? "Нет просроченных взносов"
+                : "Нет открытых рассрочек"}
         </T>
       )}
       <Small style={{ marginTop: 16 }}>
@@ -486,11 +515,13 @@ export function Deal({ route, navigation }) {
         bar={
           <Bar
             back={
-              route.params.search
-                ? "Поиск"
-                : route.params.fromClient
-                  ? "Клиент"
-                  : "Рассрочки"
+              route.params.fromArchive
+                ? "Архив"
+                : route.params.search
+                  ? "Поиск"
+                  : route.params.fromClient
+                    ? "Клиент"
+                    : "Рассрочки"
             }
           >
             <Assistant

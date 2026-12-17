@@ -1,3 +1,4 @@
+import { useFormKeyboard } from "./FormKeyboard";
 import { usePricing } from "./Pricing";
 import { weekday } from "./store.mjs";
 import React, { useState } from "react";
@@ -19,6 +20,7 @@ import {
   Options,
   Pair,
   useStore,
+  counted,
   rust,
   ink,
   white,
@@ -30,7 +32,7 @@ function result(...args) {
   try {
     return quote(...args);
   } catch (e) {
-    return { error: e.message };
+    return { error: e.message, field: e.field };
   }
 }
 import { defaultPlan, salePlans } from "./shops.mjs";
@@ -52,6 +54,8 @@ function Estimate({ navigation, route, primary }) {
     [deposit, setA] = useState(null),
     [plan, setPlan] = useState(primary.id),
     [custom, setCustom] = useState(null);
+  const form = useFormKeyboard(4);
+  const typing = form.active !== null;
   const selected = plans.find((t) => t.id === plan) ?? primary;
   const pricing = usePricing(db, primary.pricing);
   function choosePlan(id) {
@@ -87,7 +91,24 @@ function Estimate({ navigation, route, primary }) {
     pricing.mode,
     pricing.fixed,
   );
+  function warning(field) {
+    const invalid = q.field === field;
+    const hint =
+      field === "months" && !(term >= 1 && term <= 120)
+        ? "От 1 до 120"
+        : q.error;
+    return (
+      <View style={{ minHeight: 22 }}>
+        {invalid && (
+          <Small accessibilityRole="alert" color={rust}>
+            {typing ? hint : q.error}
+          </Small>
+        )}
+      </View>
+    );
+  }
   function open(m, val = "") {
+    if (typing) form.finish();
     show(m);
     if (m === "catalog") filter(0);
     set(String(val));
@@ -153,12 +174,14 @@ function Estimate({ navigation, route, primary }) {
       ),
   );
   return (
-    <Page>
-      <Bar>
-        <Small>
-          {date(day)} · {weekday()}
-        </Small>
-      </Bar>
+    <Page form={form}>
+      {!typing && (
+        <Bar>
+          <Small>
+            {date(day)} · {weekday()}
+          </Small>
+        </Bar>
+      )}
       <Row adapt>
         <Heading size={32}>Калькулятор</Heading>
         <Tools navigation={navigation} />
@@ -169,23 +192,30 @@ function Estimate({ navigation, route, primary }) {
         choose={choosePlan}
       />
       {pricing.chooser}
-      {q.error ? (
-        <T color={rust}>{q.error}</T>
-      ) : (
-        <View
-          style={{
-            padding: 16,
-            gap: 8,
-            borderRadius: 12,
-            backgroundColor: ink,
-            marginVertical: 12,
-          }}
-        >
+      {q.error && !q.field && <T color={rust}>{q.error}</T>}
+      <View
+        style={{
+          padding: 16,
+          gap: 8,
+          borderRadius: 12,
+          backgroundColor: ink,
+          marginVertical: 12,
+        }}
+      >
+        <Row adapt>
           <Small color={white}>Платёж в месяц</Small>
-          <T color={white} b size={36}>
-            {money(q.parts[0])}
-          </T>
-          {[
+          <Small b color={white}>
+            {q.error
+              ? "Проверьте поля"
+              : counted(term, "платёж", "платежа", "платежей")}
+          </Small>
+        </Row>
+        <T color={white} b size={34} numberOfLines={1} adjustsFontSizeToFit>
+          {q.error ? "—" : money(q.parts[0])}
+        </T>
+        {!typing &&
+          !q.error &&
+          [
             ...(q.parts.at(-1) !== q.parts[0]
               ? [["Последний платёж", q.parts.at(-1)]]
               : []),
@@ -207,8 +237,7 @@ function Estimate({ navigation, route, primary }) {
               </T>
             </Row>
           ))}
-        </View>
-      )}
+      </View>
       {item && (
         <Link onPress={() => open("catalog")}>{item.name} · Сменить товар</Link>
       )}
@@ -229,6 +258,8 @@ function Estimate({ navigation, route, primary }) {
             numeric
             selectTextOnFocus
             label="Стоимость, ₽"
+            {...form.input(0)}
+            testID="estimate-price"
             value={cost}
             set={(v) => {
               pricing.clear();
@@ -236,15 +267,19 @@ function Estimate({ navigation, route, primary }) {
               choose(null);
             }}
           />
+          {warning("price")}
         </View>
         <View style={!compact && { flex: 1 }}>
           <Input
             numeric
             selectTextOnFocus
             label="Первый взнос, ₽"
+            {...form.input(1)}
+            testID="estimate-deposit"
             value={advance}
             set={(v) => setA(v.replace(/\s/g, ""))}
           />
+          {warning("deposit")}
         </View>
       </View>
       <View
@@ -259,22 +294,32 @@ function Estimate({ navigation, route, primary }) {
             numeric
             selectTextOnFocus
             label="Платежей"
+            {...form.input(2)}
+            testID="estimate-months"
+            autoFocus={
+              process.env.EXPO_PUBLIC_SCREENSHOTS === "1" &&
+              !!route?.params?.captureEntry
+            }
             value={months}
             set={(v) => setCustom({ months: v, pct: percent })}
           />
+          {warning("months")}
         </View>
         <View style={!compact && { flex: 1 }}>
           {pricing.manual ? (
-            pricing.field
+            React.cloneElement(pricing.field, form.input(3))
           ) : (
             <Input
               keyboardType="decimal-pad"
               selectTextOnFocus
               label="Наценка за срок, %"
+              {...form.input(3)}
+              testID="estimate-percent"
               value={percent}
               set={(v) => setCustom({ months, pct: v })}
             />
           )}
+          {warning(pricing.manual ? "fixed" : "percent")}
         </View>
       </View>
       {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}

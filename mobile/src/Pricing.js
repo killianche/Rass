@@ -2,6 +2,7 @@ import { Input } from "./Controls";
 import React, { useState } from "react";
 import { Switch, View } from "react-native";
 import {
+  Tabs,
   useStore,
   T,
   Small,
@@ -13,7 +14,7 @@ import {
   flex,
   good,
 } from "./ui";
-import { Choices, sale, Problem } from "./SaleUI";
+import { sale, Problem } from "./SaleUI";
 import { availablePricing, pricingLabels } from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
 
@@ -25,19 +26,21 @@ export function PriceChoice({ methods, value, set }) {
       {labels.length === 1 ? (
         <T b>{labels[0]}</T>
       ) : (
-        <Choices
+        <Tabs
+          segmented
           labels={labels}
-          value={pricingLabels[value]}
-          set={(v) => set(methods[labels.indexOf(v)])}
+          index={methods.indexOf(value)}
+          set={(i) => set(methods[i])}
         />
       )}
     </View>
   );
 }
-export function FixedPrice({ value, set }) {
+export function FixedPrice({ value, set, ...inputProps }) {
   return (
     <Input
       numeric
+      {...inputProps}
       label="Итоговая цена с первым взносом"
       selectTextOnFocus
       value={value}

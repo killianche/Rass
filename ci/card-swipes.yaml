@@ -39,7 +39,8 @@ appId: app.rass.mobile
     end: 88%, 65%
     duration: 490
 - assertVisible:
-    id: "card-tab-3"
+    id: "card-tab-0-active"
+- takeScreenshot: Rass-overview
 - swipe:
     start: 82%, 64%
     end: 15%, 64%

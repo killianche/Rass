@@ -1,3 +1,4 @@
+import { useFormKeyboard } from "./FormKeyboard";
 import { Assistant } from "./Assistant";
 import { ArchiveLink, ArchiveNotice, ArchiveCard, dealCount } from "./Archive";
 import { Toggle } from "./Controls";
@@ -186,6 +187,7 @@ export function ClientForm({ navigation, route }) {
     ),
     [error, msg] = useState("");
   const [section, switchSection] = useState("Контакты");
+  const form = useFormKeyboard(section === "Контакты" ? 2 : 3);
   const [digits, setDigits] = useState(() => transferred(db, p.ticket));
   const duplicate = duplicateClient(db, c);
   function open(id) {
@@ -230,7 +232,7 @@ export function ClientForm({ navigation, route }) {
     }
   }
   return (
-    <Page>
+    <Page form={form}>
       <Bar back="Отмена">
         <Link disabled={!!duplicate} onPress={save}>
           Сохранить
@@ -240,7 +242,10 @@ export function ClientForm({ navigation, route }) {
       <Choices
         labels={["Контакты", "Данные", "Поручитель"]}
         value={section}
-        set={switchSection}
+        set={(v) => {
+          form.finish();
+          switchSection(v);
+        }}
       />
       {(section === "Данные"
         ? [
@@ -260,7 +265,7 @@ export function ClientForm({ navigation, route }) {
               ["other", "Другой телефон · по желанию"],
               ["note", "Заметка для магазина"],
             ]
-      ).map(([k, label]) => {
+      ).map(([k, label], idx) => {
         const phone = k === "phone" || k === "other" || k === "guarantorPhone",
           note = k === "note";
         return (
@@ -268,6 +273,13 @@ export function ClientForm({ navigation, route }) {
             <Small style={sale.label}>{label}</Small>
             <Field
               label={label}
+              {...(section !== "Контакты" || idx < 2 ? form.input(idx) : {})}
+              autoCapitalize={
+                k === "name" || k === "guarantor" ? "words" : "sentences"
+              }
+              autoCorrect={
+                k === "name" || k === "guarantor" || phone ? false : undefined
+              }
               keyboardType={
                 phone
                   ? "phone-pad"
@@ -291,6 +303,7 @@ export function ClientForm({ navigation, route }) {
             />
             {k === "phone" && (
               <>
+                <Small>Введите номер с кодом страны.</Small>
                 <PassportFields
                   digits={digits}
                   set={(v) => {

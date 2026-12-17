@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { View } from "react-native";
 import { Sparkles } from "lucide-react-native";
 import {
+  Surface,
   Button,
   Field,
   Heading,
@@ -39,15 +40,21 @@ export function Assistant({ clientId, id, navigation, preview }) {
   if (db.member || db.actingAs || !list.length) return null;
   return (
     <>
-      <Link
-        label="ИИ"
-        color={id ? rust : gold}
-        icon={Sparkles}
-        style={{ minWidth: 50, justifyContent: "center" }}
-        onPress={() => set(true)}
-      >
-        ИИ
-      </Link>
+      <Surface dark={!id}>
+        <Link
+          label="ИИ"
+          color={id ? rust : gold}
+          icon={Sparkles}
+          style={{
+            minWidth: 68,
+            paddingHorizontal: 10,
+            justifyContent: "center",
+          }}
+          onPress={() => set(true)}
+        >
+          ИИ
+        </Link>
+      </Surface>
       <Sheet show={open} close={() => set(false)} title="ИИ-помощник">
         <Panel
           key={clientId + "-" + id}

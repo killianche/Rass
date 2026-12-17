@@ -33,8 +33,12 @@ export function dayAfterMonths(iso, n) {
 }
 const positive = (n, limit = 1e9) =>
   Number.isSafeInteger(n) && n > 0 && n <= limit;
-function requireValue(ok, msg) {
-  if (!ok) throw Error(msg);
+function requireValue(ok, msg, field) {
+  if (!ok) {
+    const error = Error(msg);
+    if (field) error.field = field;
+    throw error;
+  }
 }
 export const pricingLabels = {
   base: "От цены",
@@ -64,6 +68,7 @@ export function divideTotal(due, months) {
   requireValue(
     Number.isSafeInteger(due) && positive(months, 120) && due >= months,
     "Каждый платёж — минимум 1 ₽.",
+    "months",
   );
   const regular = Math.floor(due / months);
   return Array.from({ length: months }, (_, i) =>
@@ -80,18 +85,21 @@ export function quote(price, deposit, months, pct, pricing = "balance", fixed) {
       ? positive(fixed, 2e9) && pct === 0
       : fixed === undefined,
     "Укажите итоговую цену в целых рублях, включая первый взнос.",
+    "fixed",
   );
 
-  requireValue(positive(price), "Проверьте цену товара.");
+  requireValue(positive(price), "Проверьте цену товара.", "price");
   requireValue(
     Number.isInteger(deposit) &&
       deposit >= 0 &&
       deposit < (pricing === "fixed" ? fixed : price),
     "Первый взнос должен быть меньше цены.",
+    "deposit",
   );
   requireValue(
     positive(months, 120),
     "Укажите от 1 до 120 платежей. Каждый платёж — минимум 1 ₽.",
+    "months",
   );
   requireValue(
     Number.isFinite(pct) &&
@@ -99,6 +107,7 @@ export function quote(price, deposit, months, pct, pricing = "balance", fixed) {
       pct <= 100 &&
       Math.round(pct * 100) / 100 === pct,
     "Наценка от 0 до 100%. Допускается до двух знаков после запятой.",
+    "percent",
   );
   const base = pricing === "base" ? price : price - deposit;
   const extra =

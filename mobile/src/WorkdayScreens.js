@@ -145,6 +145,7 @@ export function Tools({ navigation, calendar = true, list = true }) {
 function Period({ period, set }) {
   return (
     <Tabs
+      segmented
       labels={["Сегодня", "7 дней", "За месяц"]}
       index={period}
       set={set}

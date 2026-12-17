@@ -4,6 +4,8 @@ import { workdayDemo as initial } from "./workday.mjs";
 import React, { useState } from "react";
 import { View, Image, Alert, useWindowDimensions } from "react-native";
 import {
+  Search,
+  Archive,
   UsersRound,
   BookOpen,
   Box,
@@ -12,8 +14,6 @@ import {
   UserRound,
   Banknote,
   ChevronRight,
-  X,
-  Search,
 } from "lucide-react-native";
 import {
   T,
@@ -25,7 +25,7 @@ import {
   Link,
   Tap,
   Pair,
-  Field,
+  SearchBox,
   Tabs,
   useStore,
   styles,
@@ -152,32 +152,7 @@ export function More({ navigation }) {
         <Heading size={40}>Ещё</Heading>
         <Tools navigation={navigation} />
       </Row>
-      <Row
-        style={{
-          backgroundColor: soft,
-          borderRadius: 14,
-          paddingHorizontal: 13,
-          marginBottom: 12,
-        }}
-      >
-        <Search size={20} color={sub} />
-        <Field
-          style={[flex, { paddingHorizontal: 0 }]}
-          label="Имя, телефон, товар, №"
-          placeholder="Имя, телефон, товар, №"
-          value={q}
-          set={set}
-        />
-        {!!q && (
-          <Tap
-            label="Очистить поиск"
-            style={[styles.center, { width: 48 }]}
-            onPress={() => set("")}
-          >
-            <X size={18} color={sub} />
-          </Tap>
-        )}
-      </Row>
+      <SearchBox placeholder="Имя, телефон, товар, №" text={q} set={set} />
       {q.trim() ? (
         <Results query={q} clear={() => set("")} navigation={navigation} />
       ) : (
@@ -250,6 +225,18 @@ export function More({ navigation }) {
             icon={UserRound}
             onPress={() => navigation.push("Account")}
           />
+          <Tap
+            onPress={() => navigation.push("DealArchive")}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              marginVertical: 6,
+            }}
+          >
+            <Archive size={16} color={sub} />
+            <Small>Архив рассрочек</Small>
+          </Tap>
           <MenuRow
             title="Настройки"
             icon={Settings}
