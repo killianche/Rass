@@ -3,7 +3,13 @@ import { useFormKeyboard } from "./FormKeyboard";
 import { usePricing } from "./Pricing";
 import React, { useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
-import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react-native";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Minus,
+  Plus,
+} from "lucide-react-native";
 import {
   T,
   Small,
@@ -12,7 +18,7 @@ import {
   Field,
   border,
   Bar,
-  Heading,
+  soft,
   Page,
   Button,
   Link,
@@ -40,7 +46,8 @@ import {
 } from "./store.mjs";
 import { ProductRow } from "./Catalog";
 import { defaultPlan, salePlans } from "./shops.mjs";
-import { AnchoredMenu } from "./AnchoredMenu";
+import { CalculatorProduct, DealPriceSheet } from "./CalculatorPrice";
+import { AnchoredMenu, useMenuAnchor } from "./AnchoredMenu";
 
 function result(...args) {
   try {
@@ -59,31 +66,13 @@ function EstimateChoice({
   note,
   renderReset,
 }) {
-  const button = React.useRef(null);
-  const [anchor, setAnchor] = useState(null);
-  const [opening, setOpening] = useState(false);
-  const { width, height } = useWindowDimensions();
+  const { button, anchor, open, dismiss: hide } = useMenuAnchor(finish);
   const current = options.find((option) => option.id === value);
   const [confirm, setConfirm] = useState(false);
   function dismiss() {
-    setAnchor(null);
+    hide();
     setConfirm(false);
   }
-  function open() {
-    finish();
-    setOpening(true);
-  }
-  // Measure after dismissing the keyboard restores the page header.
-  React.useLayoutEffect(() => {
-    if (!opening) return;
-    setOpening(false);
-    const target = button.current;
-    if (!target?.measureInWindow) return setAnchor({});
-    target.measureInWindow((x, y, w, h) => {
-      if (target === button.current)
-        setAnchor({ width, height, frame: w && h ? { x, y, w, h } : null });
-    });
-  }, [opening, width, height]);
   return (
     <>
       <Tap
@@ -164,63 +153,213 @@ function EstimateChoice({
   );
 }
 
+function Step({ label, disabled, onPress, increase }) {
+  const Icon = increase ? Plus : Minus;
+  return (
+    <Tap
+      label={label}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
+      onPress={onPress}
+      style={{ width: 48, alignItems: "center" }}
+    >
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: 17,
+          backgroundColor: soft,
+          justifyContent: "center",
+          alignItems: "center",
+        }}
+      >
+        <Icon color={ink} size={16} accessible={false} />
+      </View>
+    </Tap>
+  );
+}
+
 function EstimateInput({
   label,
   caption = label,
   unit,
   editing,
-  stacked,
   value,
+  set,
   accessibilityHint,
+  step,
   ...props
 }) {
-  const { fontScale } = useWindowDimensions();
-  // Group plain ruble amounts for display only. Preserve pasted and invalid text.
+  const { width, fontScale } = useWindowDimensions();
   const display =
     !editing && unit === "₽" && /^\d{4,10}$/.test(value)
       ? String(value).replace(/\B(?=(\d{3})+$)/g, " ")
       : value;
+  const stacked =
+    width / fontScale < (step ? 350 : 315) ||
+    caption.length > 24 ||
+    String(display).length > 8;
+  const stepName = unit === "%" ? "наценку" : "число платежей";
+  // Keep both pairs of step buttons aligned as the percentage gains digits.
+  const suffixWidth = Math.max(18, 44 - String(display).length * 5);
+  function adjust(delta) {
+    const next = Math.min(
+      step.max,
+      Math.max(step.min, Math.round((step.value + delta) * 100) / 100),
+    );
+    set(String(next).replace(".", ","));
+  }
   return (
-    <View style={{ flexBasis: stacked ? "auto" : 0, flexGrow: 1, gap: 7 }}>
-      <Small size={14}>{caption}</Small>
-      <View style={{ justifyContent: "center" }}>
-        <Field
-          selectTextOnFocus
-          maxLength={unit === "₽" ? undefined : 150}
-          {...props}
-          label={label}
-          value={display}
-          accessibilityHint={accessibilityHint}
+    <View>
+      <Row
+        style={{
+          flexDirection: stacked ? "column" : "row",
+          alignItems: stacked ? "stretch" : "center",
+          gap: stacked ? 0 : 6,
+          minHeight: 50,
+          paddingTop: stacked ? 8 : 0,
+        }}
+      >
+        <T size={16}>{caption}</T>
+        <View
           style={{
-            minHeight: 49,
-            borderRadius: 9,
-            fontSize: 18,
-            paddingLeft: 14,
-            paddingRight: unit ? 20 + 18 * fontScale : 14,
-            fontVariant: ["tabular-nums"],
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            marginRight: step ? -7 : 0,
+            flexShrink: 1,
           }}
-        />
-        {unit && (
-          <Small
-            accessible={false}
-            importantForAccessibility="no"
-            pointerEvents="none"
-            size={16}
-            style={{ position: "absolute", right: 14 }}
-          >
-            {unit}
-          </Small>
-        )}
-      </View>
+        >
+          {step && (
+            <Step
+              label={"Уменьшить " + stepName}
+              disabled={!(step.value > step.min)}
+              onPress={() => adjust(-1)}
+            />
+          )}
+          <Field
+            selectTextOnFocus
+            maxLength={unit === "₽" ? undefined : 150}
+            {...props}
+            label={label}
+            value={display}
+            set={set}
+            accessibilityHint={accessibilityHint}
+            style={{
+              minHeight: 48,
+              paddingHorizontal: 3,
+              paddingVertical: 5,
+              borderRadius: 8,
+              backgroundColor: "transparent",
+              fontFamily: "Bold",
+              fontSize: step ? 16 : 18,
+              fontVariant: ["tabular-nums"],
+              textAlign: step && !unit ? "center" : "right",
+              width:
+                (step
+                  ? unit
+                    ? 82 - suffixWidth
+                    : 82
+                  : Math.max(
+                      128,
+                      Math.min(190, String(display).length * 12 + 14),
+                    )) * fontScale,
+              flexShrink: 1,
+            }}
+          />
+          {unit && (
+            <Small
+              accessible={false}
+              importantForAccessibility="no"
+              pointerEvents="none"
+              style={step && { width: suffixWidth * fontScale }}
+            >
+              {unit}
+            </Small>
+          )}
+          {step && (
+            <Step
+              increase
+              label={"Увеличить " + stepName}
+              disabled={!(step.value < step.max)}
+              onPress={() => adjust(1)}
+            />
+          )}
+        </View>
+      </Row>
       {!!accessibilityHint && (
         <Small
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
           color={rust}
+          style={{ marginBottom: 8 }}
         >
           {accessibilityHint}
         </Small>
       )}
+    </View>
+  );
+}
+
+function PriceBreakdown({ quote }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 353 || quote.total > 999999;
+  const segments = [
+    ["Взнос", quote.deposit, ink],
+    ["Остаток", quote.price - quote.deposit, rust],
+    ["Наценка", quote.extra, "#dca874"],
+  ];
+  return (
+    <View style={{ gap: 10, marginBottom: 4 }}>
+      <View style={{ flexDirection: "row", gap: 3 }}>
+        {segments
+          .filter(([, value]) => value > 0)
+          .map(([name, value, color]) => (
+            <View
+              key={name}
+              style={{
+                backgroundColor: color,
+                flex: value / quote.total,
+                height: 8,
+                borderRadius: 4,
+              }}
+            />
+          ))}
+      </View>
+      <View
+        style={{
+          flexDirection: stacked ? "column" : "row",
+          justifyContent: "space-between",
+          gap: 6,
+        }}
+      >
+        {segments.map(([name, value, color]) => (
+          <View
+            key={name}
+            style={{
+              flexDirection: stacked ? "row" : "column",
+              justifyContent: "space-between",
+              gap: 4,
+              flexWrap: "wrap",
+            }}
+          >
+            <Row style={{ gap: 5, justifyContent: "flex-start" }}>
+              <View
+                style={{
+                  backgroundColor: color,
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                }}
+              />
+              <Small size={13}>{name}</Small>
+            </Row>
+            <T b size={15}>
+              {money(value)}
+            </T>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -235,14 +374,12 @@ export function Calculator(props) {
 function Estimate({ navigation, route, primary }) {
   const { db } = useStore(),
     plans = salePlans(db),
-    [id, choose] = useState(null),
-    [price, setPrice] = useState(60000),
-    [prior, compare] = useState(null),
+    [selection, selectItem] = useState(null),
+    [price, setPrice] = useState(null),
     [deposit, setA] = useState(null),
     [plan, setPlan] = useState(primary.id),
     [custom, setCustom] = useState(null);
-  const form = useFormKeyboard(4);
-  const typing = form.active !== null;
+
   const selected = plans.find((t) => t.id === plan) ?? primary;
   const pricing = usePricing(db, primary.pricing);
   const methods = availablePricing(db);
@@ -263,15 +400,37 @@ function Estimate({ navigation, route, primary }) {
     setA(null);
   }
   const [modal, show] = useState(""),
-    [input, set] = useState(""),
-    [v, variant] = useState(0);
-  const item = db.items.find((x) => x.id === id && !x.archivedAt),
-    actualV = item?.variants[v] ? v : 0;
-  const cost = item ? item.variants[actualV][1] : price;
+    [input, set] = useState("");
+  const actualV = selection?.variant ?? 0;
+  const item = db.items.find(
+    (x) => x.id === selection?.id && !x.archivedAt && x.variants[actualV],
+  );
+  const [label, catalogPrice] = item?.variants[actualV] ?? [];
+  const canPrice = !db.member || db.member.rights.includes("catalog");
+  const stale =
+    !!item &&
+    (catalogPrice !== selection.catalogPrice ||
+      label !== selection.label ||
+      (!canPrice && selection.price != null));
+  const changed = !!item && !stale && selection.price != null;
+  const cost = item
+    ? changed
+      ? selection.price
+      : catalogPrice
+    : (price ?? 60000);
+  const prior = stale
+    ? (selection.price ?? selection.catalogPrice)
+    : selection?.prior;
+  const confirm = !!item && (stale || !!prior);
+  const first = item ? 0 : 1;
+  const form = useFormKeyboard(first + 3);
+  const typing = form.active !== null;
   const amount = (x) => (/^\d+$/.test(String(x)) ? Number(x) : NaN);
-  const p = rubles(cost),
-    advance =
-      deposit ?? (p <= 1e9 ? Math.round((p * selected.deposit) / 100) : "");
+  const p = rubles(cost);
+  const advanceFor = (value) =>
+    deposit ??
+    (value <= 1e9 ? Math.round((value * selected.deposit) / 100) : "");
+  const advance = advanceFor(p);
   const months = custom?.months ?? selected.months,
     percent = custom?.pct ?? selected.pct;
   const a = rubles(advance),
@@ -279,15 +438,49 @@ function Estimate({ navigation, route, primary }) {
     pct = /^\d+([.,]\d{1,2})?$/.test(percent)
       ? Number(String(percent).replace(",", "."))
       : NaN;
-  const q = result(
-    p,
-    a,
-    term,
-    pricing.manual ? 0 : pct,
-    pricing.mode,
-    pricing.fixed,
-  );
+  function preview(value) {
+    return result(
+      value,
+      rubles(advanceFor(value)),
+      term,
+      pricing.manual ? 0 : pct,
+      pricing.mode,
+      pricing.fixed,
+    );
+  }
+  const q = preview(p);
+  const prices = {
+    cost: p,
+    catalogPrice,
+    blocked: stale || !canPrice,
+    fixed: pricing.manual,
+    minimum: pricing.manual || deposit == null ? 0 : rubles(deposit),
+    apply: applyPrice,
+  };
   const paymentCount = counted(term, "платёж", "платежа", "платежей");
+  function pick(x, variant) {
+    if (x.id === item?.id && variant === actualV && !stale) return;
+    const [label, base] = x.variants[variant];
+    if (base !== p) pricing.clear();
+    selectItem({
+      id: x.id,
+      variant,
+      label,
+      catalogPrice: base,
+      prior: (item || price != null) && p !== base ? p : null,
+    });
+  }
+  function applyPrice(value) {
+    if (value !== p || stale) pricing.clear();
+    selectItem({
+      id: item.id,
+      variant: actualV,
+      label,
+      catalogPrice,
+      price: value === catalogPrice ? undefined : value,
+    });
+    close();
+  }
   function renderReset(close) {
     const resetDeposit = Math.round((p * primary.deposit) / 100);
     const standard = result(
@@ -380,14 +573,6 @@ function Estimate({ navigation, route, primary }) {
   const [kind, filter] = useState(0);
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 310;
-  // Reserve space for the currency suffix even when the value is grouped.
-  const amountStacked =
-    compact || Math.max(String(cost).length, String(advance).length) > 6;
-  const termStacked = compact || pricing.manual;
-  const row = (stacked) => ({
-    flexDirection: stacked ? "column" : "row",
-    gap: stacked ? 18 : 12,
-  });
   const search = input.trim().toLowerCase();
   const matchVariant = (x) =>
     Math.max(
@@ -403,7 +588,7 @@ function Estimate({ navigation, route, primary }) {
       ),
   );
   return (
-    <Page form={form}>
+    <Page form={form} bg={white}>
       {!typing && (
         <Bar>
           <Small>
@@ -411,17 +596,24 @@ function Estimate({ navigation, route, primary }) {
           </Small>
         </Bar>
       )}
-      <Heading size={compact ? 28 : width <= 375 ? 31 : 34}>
-        Калькулятор
-      </Heading>
-      <View
-        style={{
-          borderColor: border,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          marginBottom: 24,
-        }}
+      <T
+        b
+        accessibilityRole="header"
+        size={compact ? 28 : 32}
+        style={{ marginTop: 9, marginBottom: 18, letterSpacing: -1.2 }}
       >
+        Калькулятор
+      </T>
+      {item && (
+        <CalculatorProduct
+          {...prices}
+          item={item}
+          label={label}
+          open={open}
+          finish={form.finish}
+        />
+      )}
+      <View>
         <EstimateChoice
           label="Условия"
           value={individual ? null : selected.id}
@@ -451,18 +643,10 @@ function Estimate({ navigation, route, primary }) {
           }
         />
       </View>
-      {item && (
-        <Link onPress={() => open("catalog")}>{item.name} · Сменить товар</Link>
-      )}
-      {item && item.variants.length > 1 && (
-        <Link onPress={() => open("variant")}>
-          {item.variants[actualV][0]} ⌄
-        </Link>
-      )}
-      <View style={{ gap: 18 }}>
-        <View style={row(amountStacked)}>
+      <Hr />
+      {!item && (
+        <>
           <EstimateInput
-            stacked={amountStacked}
             editing={form.active === 0}
             caption="Стоимость"
             unit="₽"
@@ -475,66 +659,63 @@ function Estimate({ navigation, route, primary }) {
             set={(v) => {
               pricing.clear();
               setPrice(v);
-              choose(null);
             }}
           />
-          <EstimateInput
-            stacked={amountStacked}
-            editing={form.active === 1}
-            caption="Первый взнос"
-            unit="₽"
-            numeric
-            label="Первый взнос, ₽"
-            {...form.input(1)}
-            accessibilityHint={hint("deposit")}
-            testID="estimate-deposit"
-            value={advance}
-            set={setA}
-          />
-        </View>
-        <View style={row(termStacked)}>
-          <EstimateInput
-            stacked={termStacked}
-            numeric
-            label="Платежей"
-            {...form.input(2)}
-            accessibilityHint={hint("months")}
-            testID="estimate-months"
-            autoFocus={
-              process.env.EXPO_PUBLIC_SCREENSHOTS === "1" &&
-              !!route?.params?.captureEntry
-            }
-            value={months}
-            set={(v) => setCustom({ months: v, pct: percent })}
-          />
-          {pricing.manual ? (
-            <EstimateInput
-              {...pricing.fixedInput}
-              {...form.input(3)}
-              editing={form.active === 3}
-              label="Итоговая цена с первым взносом"
-              numeric
-              unit="₽"
-              stacked={termStacked}
-              accessibilityHint={hint("fixed")}
-            />
-          ) : (
-            <EstimateInput
-              stacked={termStacked}
-              unit="%"
-              caption="Наценка за срок"
-              keyboardType="decimal-pad"
-              label="Наценка за срок, %"
-              {...form.input(3)}
-              accessibilityHint={hint("percent")}
-              testID="estimate-percent"
-              value={percent}
-              set={(v) => setCustom({ months, pct: v })}
-            />
-          )}
-        </View>
-      </View>
-      {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}
+          <Hr />
+        </>
+      )}
+      <EstimateInput
+        editing={form.active === first}
+        caption="Первый взнос"
+        unit="₽"
+        numeric
+        label="Первый взнос, ₽"
+        {...form.input(first)}
+        accessibilityHint={hint("deposit")}
+        testID="estimate-deposit"
+        value={advance}
+        set={setA}
+      />
+      <Hr />
+      <EstimateInput
+        step={{ min: 1, max: 120, value: term }}
+        numeric
+        label="Платежей"
+        {...form.input(first + 1)}
+        accessibilityHint={hint("months")}
+        testID="estimate-months"
+        autoFocus={
+          process.env.EXPO_PUBLIC_SCREENSHOTS === "1" &&
+          !!route?.params?.captureEntry
+        }
+        value={months}
+        set={(v) => setCustom({ months: v, pct: percent })}
+      />
+      <Hr />
+      {pricing.manual ? (
+        <EstimateInput
+          {...pricing.fixedInput}
+          {...form.input(first + 2)}
+          editing={form.active === first + 2}
+          label="Итоговая цена с первым взносом"
+          numeric
+          unit="₽"
+          accessibilityHint={hint("fixed")}
+        />
+      ) : (
+        <EstimateInput
+          step={{ min: 0, max: 100, value: pct }}
+          unit="%"
+          caption="Наценка за срок"
+          keyboardType="decimal-pad"
+          label="Наценка за срок, %"
+          {...form.input(first + 2)}
+          accessibilityHint={hint("percent")}
+          testID="estimate-percent"
+          value={percent}
+          set={(v) => setCustom({ months, pct: v })}
+        />
+      )}
       {q.error && !q.field && <T color={rust}>{q.error}</T>}
       <View
         style={{
@@ -542,8 +723,8 @@ function Estimate({ navigation, route, primary }) {
           paddingHorizontal: width <= 375 ? 15 : 18,
           gap: 8,
           borderRadius: 15,
-          backgroundColor: ink,
-          marginTop: 23,
+          backgroundColor: "#f3f1ea",
+          marginTop: 12,
         }}
       >
         <Tap
@@ -558,20 +739,20 @@ function Estimate({ navigation, route, primary }) {
           style={{ gap: 5, marginBottom: typing ? 0 : 8 }}
         >
           <Row adapt={compact}>
-            <Small color={white}>Платёж в месяц</Small>
+            <Small color={ink}>Платёж в месяц</Small>
             <Row style={{ gap: 3 }}>
-              <Small b color={white}>
+              <Small b color={rust}>
                 {q.error ? "Проверьте поля" : paymentCount}
               </Small>
               {!q.error && (
-                <ChevronRight accessible={false} size={17} color={white} />
+                <ChevronRight accessible={false} size={17} color={rust} />
               )}
             </Row>
           </Row>
           <T
-            color={white}
+            color={ink}
             b
-            size={width <= 348 ? 33 : 38}
+            size={34}
             style={{ letterSpacing: -1.5 }}
             numberOfLines={1}
             adjustsFontSizeToFit
@@ -579,20 +760,23 @@ function Estimate({ navigation, route, primary }) {
             {q.error ? "—" : money(q.parts[0])}
           </T>
         </Tap>
+        {!typing && !q.error && !pricing.manual && <PriceBreakdown quote={q} />}
         {!typing &&
           !q.error &&
           [
             ...(q.parts.at(-1) !== q.parts[0]
               ? [["Последний платёж", q.parts.at(-1)]]
               : []),
-            [
-              pricing.manual
-                ? q.extra < 0
-                  ? "Ниже цены товара на"
-                  : "Разница с ценой товара"
-                : "Наценка",
-              Math.abs(q.extra),
-            ],
+            ...(pricing.manual
+              ? [
+                  [
+                    q.extra < 0
+                      ? "Ниже цены товара на"
+                      : "Разница с ценой товара",
+                    Math.abs(q.extra),
+                  ],
+                ]
+              : []),
             ["После первого взноса", q.total - a],
             ["Итого к оплате", q.total, true],
           ].map(([label, value, total]) => (
@@ -602,35 +786,37 @@ function Estimate({ navigation, route, primary }) {
               style={
                 total && {
                   borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: "#ffffff2e",
+                  borderTopColor: border,
                   paddingTop: 12,
                   marginTop: 4,
                 }
               }
             >
-              <Small color={white}>{label}</Small>
-              <T b color={white} size={total ? 18 : 16}>
+              <Small color={ink}>{label}</Small>
+              <T b color={ink} size={total ? 18 : 16}>
                 {money(value)}
               </T>
             </Row>
           ))}
       </View>
-      {!!(item && prior && prior !== cost) && (
+      {confirm && (
         <>
           <Pair
             label="Цена изменилась"
             value={money(prior) + " → " + money(cost)}
           />
-          <Link onPress={() => compare(null)}>Подтвердить цену каталога</Link>
+          <Link onPress={() => applyPrice(catalogPrice)}>
+            Подтвердить цену каталога
+          </Link>
         </>
       )}
       <Button
-        disabled={!!q.error || !!(item && prior && prior !== cost)}
+        disabled={!!q.error || confirm}
         style={{
           marginTop: 16,
           minHeight: 57,
           borderRadius: 12,
-          backgroundColor: item ? ink : rust,
+          backgroundColor: rust,
         }}
         onPress={() =>
           item
@@ -638,7 +824,8 @@ function Estimate({ navigation, route, primary }) {
                 pick: true,
                 product: {
                   item: item.id,
-                  expectedPrice: p,
+                  expectedPrice: catalogPrice,
+                  ...(changed ? { price: p } : {}),
                   qty: 1,
                   variant: actualV,
                   deposit: a,
@@ -654,19 +841,30 @@ function Estimate({ navigation, route, primary }) {
       >
         {item ? "Оформить по расчёту" : "Выбрать товар или услугу"}
       </Button>
+      {item && (
+        <DealPriceSheet
+          show={modal === "price"}
+          close={close}
+          {...prices}
+          item={item}
+          label={label}
+          preview={preview}
+        />
+      )}
       <Options
         title="Вариант"
         show={modal === "variant"}
         close={close}
-        labels={item?.variants.map(([l, v]) => l + " · " + money(v))}
+        labels={
+          item && [
+            ...item.variants.map(([l, v]) => l + " · " + money(v)),
+            item.service ? "Сменить услугу" : "Сменить товар",
+          ]
+        }
         index={actualV}
-        choose={(n) => {
-          if (item.variants[n][1] !== p) {
-            compare(p);
-            pricing.clear();
-          }
-          variant(n);
-        }}
+        choose={(n) =>
+          n === item.variants.length ? open("catalog") : pick(item, n)
+        }
       />
       <Sheet show={modal === "catalog"} close={close} title="Выбрать товар">
         <SearchBox text={input} set={set} placeholder="Название или вариант" />
@@ -678,12 +876,7 @@ function Estimate({ navigation, route, primary }) {
             variant={matchVariant(x)}
             item={x}
             choose={() => {
-              if (x.variants[matchVariant(x)][1] !== p) {
-                compare(p);
-                pricing.clear();
-              }
-              choose(x.id);
-              variant(matchVariant(x));
+              pick(x, matchVariant(x));
               close();
             }}
           />

@@ -182,6 +182,15 @@ function FlexibleTerms({
   );
 }
 
+function priceRestricted(db, params, unitPrice) {
+  return (
+    db.member &&
+    !db.member.rights.includes("catalog") &&
+    params.price != null &&
+    params.price !== quantityPrice(unitPrice, params.qty)
+  );
+}
+
 export function Checkout(props) {
   const { db } = useStore(),
     a = props.route.params;
@@ -190,6 +199,7 @@ export function Checkout(props) {
   if (
     !price ||
     (a.expectedPrice != null && price !== a.expectedPrice) ||
+    priceRestricted(db, a, price) ||
     (a.pricing != null && !priceAllowed(db, a.pricing))
   ) {
     return (
@@ -220,10 +230,12 @@ function CheckoutTerms({ navigation, route }) {
   const catalogPrice = quantityPrice(x.variants[a.variant][1], a.qty);
   const plans = salePlans(db);
   const fromCalc = a.months != null;
+  const salePrice = fromCalc ? (a.price ?? catalogPrice) : catalogPrice;
   const inherited = plans.find((x) => x.id === a.plan);
   const custom =
     fromCalc &&
-    (a.custom ||
+    (a.price != null ||
+      a.custom ||
       !inherited ||
       a.pricing === "fixed" ||
       (a.pricing ?? "balance") !== (inherited.pricing ?? "balance") ||
@@ -253,11 +265,11 @@ function CheckoutTerms({ navigation, route }) {
   const fieldCount = flexible ? (canPrice ? 4 : 3) : pricing.manual ? 1 : 0;
   const form = useFormKeyboard(fieldCount);
   const template = {
-    price: String(catalogPrice),
+    price: String(salePrice),
     deposit: String(
       active.id === "calc"
         ? a.deposit
-        : Math.round((catalogPrice * active.deposit) / 100),
+        : Math.round((salePrice * active.deposit) / 100),
     ),
     term: String(active.months),
     percent: String(active.pct),
@@ -436,6 +448,7 @@ export function Review(props) {
     price = item?.variants[a.variant]?.[1];
   if (
     !price ||
+    priceRestricted(db, a, price) ||
     !priceAllowed(db, a.pricing) ||
     !db.clients.some((c) => c.id === a.clientId && !c.archivedAt) ||
     (a.expectedPrice !== undefined && price !== a.expectedPrice)

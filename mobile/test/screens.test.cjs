@@ -475,7 +475,7 @@ for (const os of ["ios", "android"]) {
 }
 
 for (const os of ["ios", "android"]) {
-  test(os + " • калькулятор • акцент только на выборе товара или услуги", (t) => {
+  test(os + " • калькулятор • акцент на выборе товара и оформлении", (t) => {
     auditScreen(t, os);
     screen("Calculator");
     const background = (label) => {
@@ -490,7 +490,7 @@ for (const os of ["ios", "android"]) {
     assert.equal(background("Выбрать товар или услугу"), o.rust);
     tap("Выбрать товар или услугу");
     tap("iPhone 16");
-    assert.equal(background("Оформить по расчёту"), o.ink);
+    assert.equal(background("Оформить по расчёту"), o.rust);
   });
 
   test(os + " • калькулятор • строки выбора отделены от полей ввода", (t) => {
@@ -644,11 +644,11 @@ for (const os of ["ios", "android"]) {
 
 test("Калькулятор • размер текста, подписи и поля", () => {
   screen("Calculator");
-  assert.equal(textSize("Первый взнос"), 14);
+  assert.equal(textSize("Первый взнос"), 16);
   assert.equal(textSize("Платёж в месяц"), 15);
   assert.equal(textSize("Стандарт"), 16);
   assert.equal(textSize("Выбрать товар или услугу"), 17);
-  assert.equal(textSize("Платежей"), 14);
+  assert.equal(textSize("Платежей"), 16);
   assert.equal(font(tree.root.findAllByType("TextInput")[0]), 18);
   act(() => tree.unmount());
   tree = null;
@@ -2390,6 +2390,7 @@ test("04 • выбор позиции по варианту и типу в ка
   const body = txt(tree.root);
   assert.match(body, /Стоимость₽.*Платёж в месяц/);
   assert(body.includes("Итого к оплате"));
+  type("Стоимость, ₽", "60000");
   tap("Выбрать товар или услугу");
   type("Название или вариант", "256");
   assert(txt(tree.root).includes("iPhone 16"));
@@ -4767,6 +4768,247 @@ function chooseBuyer() {
   screen(...action);
   tap("Выбрать клиента");
   screen(...action);
+}
+for (const os of ["ios", "android"]) {
+  function selectPhone() {
+    tap("Выбрать товар или услугу");
+    tap("iPhone 16");
+  }
+  test(os + " • Вариант 02 • цена от каталога, процент и запись", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    type("Первый взнос, ₽", "12000");
+    selectPhone();
+    tap("Меню цены");
+    const menu = txt(tree.root.findByType("Modal"));
+    for (const value of [60000, 57000, 54000, 63000, 66000])
+      assert(menu.includes(o.money(value)));
+    tap("Скидка 10%");
+    assert(txt(tree.root).includes(o.money(54000)));
+    tap("Меню цены");
+    tap("Доплата 5%");
+    assert(txt(tree.root).includes(o.money(63000)));
+    tap("Меню цены");
+    const priceMenu = tree.root.findAll(
+      (n) =>
+        typeof n.props.dismissLabel === "string" &&
+        n.props.dismissLabel === "Закрыть меню цены",
+    )[0];
+    tap("Ввести свою цену");
+    if (os === "ios") act(() => priceMenu.props.onDismiss());
+    const sheet = () => txt(tree.root.findByType("Modal"));
+    assert.match(sheet(), /iPhone 16.*128 ГБ.*Цена для этой рассрочки/);
+    type("Новая цена, ₽", "57000");
+    for (const value of [60000, 3000, 8625, 63750])
+      assert(sheet().includes(o.money(value)), String(value));
+    tap("Применить");
+    tap("Увеличить наценку");
+    assert(txt(tree.root).includes(o.money(8700)));
+    assert(txt(tree.root).includes(o.money(64200)));
+    tap("Оформить по расчёту");
+    chooseBuyer();
+    tap("Проверить график");
+    assert.equal(action[1].pct, 16);
+    assert.equal(action[1].price, 57000);
+    assert.equal(action[1].deposit, 12000);
+    screen(...action);
+    tap("Записать рассрочку");
+    assert.equal(db.deals[0].total, 64200);
+    assert.deepEqual(db.deals[0].parts, Array(6).fill(8700));
+    assert.equal(db.deals[0].unitPrice, 60000);
+  });
+  test(os + " • Вариант 02 • набор цифр через разделитель тысяч", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    selectPhone();
+    tap("Изменить цену");
+    const price = () =>
+      tree.root
+        .findAllByType("TextInput")
+        .find((n) => n.props.accessibilityLabel === "Новая цена, ₽").props;
+    type("Новая цена, ₽", "5700");
+    type("Новая цена, ₽", price().value + "0");
+    assert.match(price().value, /^57\s000$/);
+    type("Новая цена, ₽", price().value.slice(0, -1));
+    assert.match(price().value, /^5\s700$/);
+    type("Новая цена, ₽", "5 00");
+    assert.match(price().accessibilityHint, /Введите цену/);
+  });
+  test(os + " • Вариант 02 • шаги, дробные проценты и границы", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    const input = (label) =>
+      tree.root
+        .findAllByType("TextInput")
+        .find((n) => n.props.accessibilityLabel === label).props.value;
+    const disabled = (label) =>
+      tree.root
+        .findAllByType("Pressable")
+        .find((n) => n.props.accessibilityLabel === label).props.disabled;
+    const rate = "Наценка за срок, %";
+    type(rate, "15,25");
+    tap("Увеличить наценку");
+    assert.equal(input(rate), "16,25");
+    tap("Уменьшить наценку");
+    assert.equal(input(rate), "15,25");
+    type(rate, "0");
+    assert(disabled("Уменьшить наценку"));
+    type(rate, "99,9");
+    tap("Увеличить наценку");
+    assert.equal(input(rate), "100");
+    assert(disabled("Увеличить наценку"));
+    type("Платежей", "1");
+    assert(disabled("Уменьшить число платежей"));
+    tap("Увеличить число платежей");
+    assert.equal(input("Платежей"), "2");
+    type("Платежей", "120");
+    assert(disabled("Увеличить число платежей"));
+    tap("Уменьшить число платежей");
+    assert.equal(input("Платежей"), "119");
+  });
+  test(os + " • Вариант 02 • отмена меню и возврат к каталогу", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    selectPhone();
+    tap("Меню цены");
+    tap("Скидка 5%");
+    tap("Меню цены");
+    act(() => tree.root.findByType("Modal").props.onRequestClose());
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.price, 57000);
+    assert.equal(action[1].product.deposit, 11400);
+    tap("Меню цены");
+    tap("По каталогу");
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.price, undefined);
+    assert.equal(action[1].product.expectedPrice, 60000);
+  });
+  test(os + " • Цена сделки • каталог по умолчанию и отмена", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    tap("Выбрать товар или услугу");
+    type("Название или вариант", "256");
+    tap("iPhone 16");
+    assert.doesNotMatch(txt(tree.root), /Подтвердить цену|Вернуть цену/);
+    assert.equal(tree.root.findAllByType("Modal").length, 0);
+    const original = txt(tree.root);
+    tap("Изменить цену");
+    type("Новая цена, ₽", "50000");
+    act(() => tree.root.findByType("Modal").props.onRequestClose());
+    assert.equal(txt(tree.root), original);
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.expectedPrice, 72000);
+    assert.equal(action[1].product.deposit, 14400);
+  });
+  test(os + " • Цена сделки • скидка до записи договора", (t) => {
+    auditScreen(t, os);
+    const item = db.items.find((i) => i.name === "iPhone 16");
+    item.variants[0][1] = 51200;
+    screen("Calculator");
+    type("Первый взнос, ₽", "10240");
+    selectPhone();
+    tap("Изменить цену");
+    const field = tree.root
+      .findAllByType("TextInput")
+      .find((n) => n.props.accessibilityLabel === "Новая цена, ₽");
+    assert.equal(field.props.keyboardType, "number-pad");
+    for (const invalid of ["", "0", "10000", "5 00", "1000000001"]) {
+      type("Новая цена, ₽", invalid);
+      assert(
+        tree.root.findAllByType("Pressable").find((n) => txt(n) === "Применить")
+          .props.disabled,
+      );
+    }
+    type("Новая цена, ₽", "50 000");
+    const sheet = txt(tree.root.findByType("Modal"));
+    assert.match(sheet, /Скидка/);
+    assert(sheet.includes(o.money(1200)));
+    tap("Применить");
+    assert(txt(tree.root).includes(o.money(55964)));
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.expectedPrice, 51200);
+    assert.equal(action[1].product.price, 50000);
+    chooseBuyer();
+    tap("Проверить график");
+    assert.equal(action[1].price, 50000);
+    assert.equal(action[1].expectedPrice, 51200);
+    screen(...action);
+    tap("Записать рассрочку");
+    const deal = db.deals[0];
+    assert.equal(deal.total, 55964);
+    assert.equal(deal.unitPrice, 51200);
+    assert.equal(deal.deposit, 10240);
+    assert.deepEqual(deal.parts, [7620, 7620, 7620, 7620, 7620, 7624]);
+    assert.equal(db.items.find((x) => x.id === item.id).variants[0][1], 51200);
+  });
+  test(os + " • Цена сделки • повышение, возврат, смена варианта", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    selectPhone();
+    function increase() {
+      tap("Изменить цену");
+      type("Новая цена, ₽", "65000");
+      assert.match(txt(tree.root.findByType("Modal")), /Доплата/);
+      tap("Применить");
+    }
+    increase();
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.deposit, 13000);
+    assert.equal(action[1].product.price, 65000);
+    tap("Меню цены");
+    tap("По каталогу");
+    assert(txt(tree.root).includes(o.money(67200)));
+    increase();
+    tap("128 ГБ");
+    tap("256 ГБ");
+    assert.doesNotMatch(txt(tree.root), /Вернуть цену/);
+    tap("Подтвердить цену каталога");
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.expectedPrice, 72000);
+    assert.equal(action[1].product.price, undefined);
+  });
+  test(os + " • Цена сделки • услуга и смена шаблона", (t) => {
+    auditScreen(t, os);
+    const item = db.items.find((i) => i.name === "iPhone 16");
+    item.service = true;
+    item.name = "Доставка";
+    item.variants = [["По городу", 5000]];
+    screen("Calculator");
+    tap("Выбрать товар или услугу");
+    tap("Услуги");
+    tap("Доставка");
+    tap("Изменить цену");
+    type("Новая цена, ₽", "4000");
+    tap("Применить");
+    tap("Оформить по расчёту");
+    chooseBuyer();
+    tap("Стандарт");
+    tap("Проверить график");
+    assert.equal(action[1].price, 4000);
+    assert.equal(action[1].deposit, 800);
+    assert.equal(action[1].expectedPrice, 5000);
+    db.member = { rights: ["sales"] };
+    screen(...action);
+    assert.match(txt(tree.root), /Проверьте условия/);
+    assert.doesNotMatch(txt(tree.root), /Записать рассрочку/);
+  });
+  test(os + " • Цена сделки • обновление каталога во время правки", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    selectPhone();
+    tap("Изменить цену");
+    type("Новая цена, ₽", "50000");
+    db.items.find((x) => x.name === "iPhone 16").variants[0][1] = 61000;
+    act(() =>
+      tree.update(React.createElement(Wrapper, { name: "Calculator" })),
+    );
+    assert.match(txt(tree.root.findByType("Modal")), /Условия изменились/);
+    act(() => tree.root.findByType("Modal").props.onRequestClose());
+    tap("Подтвердить цену каталога");
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.expectedPrice, 61000);
+    assert.equal(action[1].product.price, undefined);
+  });
 }
 for (const os of ["ios", "android"]) {
   test(os + " • F02 • отмена сброса и сумма записанного договора", (t) => {

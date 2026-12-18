@@ -10,7 +10,35 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Effects, Surface } from "./ui";
 
+export function useMenuAnchor(finish) {
+  const button = React.useRef(null);
+  const [anchor, setAnchor] = React.useState(null);
+  const [opening, setOpening] = React.useState(false);
+  const { width, height } = useWindowDimensions();
+  function dismiss() {
+    setAnchor(null);
+  }
+  function open() {
+    finish();
+    setOpening(true);
+  }
+  // Measure after dismissing the keyboard restores the page header.
+  React.useLayoutEffect(() => {
+    if (!opening) return;
+    setOpening(false);
+    const target = button.current;
+    if (!target?.measureInWindow) return setAnchor({});
+    target.measureInWindow((x, y, w, h) => {
+      if (target === button.current)
+        setAnchor({ width, height, frame: w && h ? { x, y, w, h } : null });
+    });
+  }, [opening, width, height]);
+  return { button, anchor, open, dismiss };
+}
+
 export function AnchoredMenu({
+  visible = true,
+  onDismiss,
   anchor,
   dark = false,
   maxWidth = 344,
@@ -42,6 +70,8 @@ export function AnchoredMenu({
   );
   return (
     <Modal
+      visible={visible}
+      onDismiss={onDismiss}
       transparent
       animationType={reduceMotion ? "none" : "fade"}
       statusBarTranslucent
