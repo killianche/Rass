@@ -94,6 +94,7 @@ const mocks = {
       addEventListener: () => ({ remove() {} }),
     },
     Platform: { OS: "ios" },
+    useColorScheme: () => "light",
     StyleSheet: { create: (v) => v, hairlineWidth: 1, absoluteFill: {} },
     useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
     Keyboard: { dismiss: () => {} },
@@ -4794,6 +4795,57 @@ test("F02 • повторный выбор более дорогого вари
 });
 
 for (const os of ["ios", "android"]) {
+  test(os + " • меню договора • символы команд и доступность стекла", (t) => {
+    auditScreen(t, os);
+    const native = mocks["react-native"];
+    const original = native.useColorScheme;
+    t.after(() => {
+      native.useColorScheme = original;
+    });
+    for (const scheme of ["light", "dark"]) {
+      native.useColorScheme = () => scheme;
+      screen("Deal", { id: 124 });
+      tap("Действия");
+      const menu = tree.root.findByType("Modal");
+      const rows = menu.findByType("ScrollView").findAllByType("Pressable");
+      const symbols = new Set();
+      for (const row of rows) {
+        const label = txt(row);
+        assert.equal(row.props.accessibilityLabel, label);
+        const icons = row.findAll(
+          (el) => el.props.strokeWidth && el.props.size,
+        );
+        assert.equal(icons.length, 1, label);
+        assert.equal(icons[0].props.accessible, false);
+        symbols.add(icons[0].type);
+        assert.ok(row.props.style({ pressed: true }).minHeight >= 48);
+      }
+      assert.equal(symbols.size, rows.length);
+      const glass = menu.findAllByType("GlassView");
+      assert.equal(glass.length, os === "ios" ? 1 : 0);
+      if (os === "ios") {
+        assert.equal(glass[0].props.glassEffectStyle, "regular");
+        assert.equal(glass[0].props.colorScheme, scheme);
+      }
+      tap("Закрыть меню действий");
+    }
+    act(() => {
+      tree.unmount();
+      tree = create(
+        React.createElement(
+          o.Effects.Provider,
+          { value: { reduceTransparency: true, reduceMotion: true } },
+          React.createElement(Wrapper, { name: "Deal", params: { id: 124 } }),
+        ),
+      );
+    });
+    tap("Действия");
+    const menu = tree.root.findByType("Modal");
+    assert.equal(menu.findAllByType("GlassView").length, 0);
+    assert.equal(menu.props.animationType, "none");
+    tap("Журнал рассрочки");
+    assert.deepEqual(action, ["Journal", { id: 124 }]);
+  });
   test(
     os + " • меню договора • отмена, возврат и прямой переход к отсрочке",
     (t) => {
