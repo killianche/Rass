@@ -1048,10 +1048,35 @@ export function PassportButton({ navigation, params }) {
     </Tap>
   );
 }
-export function SearchBox({ text, set, placeholder = "Поиск по названию" }) {
+export function SearchBox({
+  text,
+  set,
+  placeholder = "Поиск по названию",
+  onPassport,
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  const available = width / fontScale;
+  const stacked = !!onPassport && available < 280;
+  const prompt = !onPassport
+    ? placeholder
+    : available < 380
+      ? "Поиск"
+      : "Имя, телефон, товар";
   return (
     <Surface interactive={false} style={{ marginBottom: 8, flexShrink: 0 }}>
-      <Row style={{ paddingHorizontal: 14 }}>
+      <Row
+        style={
+          onPassport
+            ? {
+                paddingLeft: 14,
+                paddingRight: 8,
+                columnGap: 6,
+                rowGap: 0,
+                flexWrap: stacked ? "wrap" : "nowrap",
+              }
+            : { paddingHorizontal: 14 }
+        }
+      >
         <Search color={sub} size={19} />
         <Field
           label={placeholder}
@@ -1060,7 +1085,7 @@ export function SearchBox({ text, set, placeholder = "Поиск по назва
             { paddingHorizontal: 2, backgroundColor: "transparent" },
           ]}
           value={text}
-          placeholder={placeholder}
+          placeholder={prompt}
           set={set}
           returnKeyType="search"
           autoCorrect={false}
@@ -1071,9 +1096,44 @@ export function SearchBox({ text, set, placeholder = "Поиск по назва
           <Tap
             label="Очистить поиск"
             onPress={() => set("")}
-            style={{ width: 48, alignItems: "center", marginRight: -10 }}
+            style={{
+              width: 48,
+              alignItems: "center",
+              marginRight: onPassport ? 0 : -10,
+            }}
           >
             <X size={17} color={sub} />
+          </Tap>
+        )}
+        {onPassport && (
+          <Tap
+            label="Поиск по паспорту"
+            accessibilityHint="Открывает поиск клиента по серии и номеру паспорта"
+            onPress={onPassport}
+            style={
+              stacked
+                ? {
+                    width: "100%",
+                    borderColor: border,
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                  }
+                : { paddingRight: 8 }
+            }
+          >
+            <View
+              style={
+                !stacked && {
+                  borderLeftWidth: StyleSheet.hairlineWidth,
+                  borderColor: border,
+                  paddingLeft: 12,
+                  paddingVertical: 2,
+                }
+              }
+            >
+              <T b center size={15} color={rust}>
+                По паспорту
+              </T>
+            </View>
           </Tap>
         )}
       </Row>
@@ -1300,25 +1360,37 @@ function SheetLayer({
     </Modal>
   );
 }
-export function Options({ show, close, title, labels = [], choose, index }) {
+export function OptionRows({ labels = [], choose, index, close }) {
+  return labels.map((s, i) => (
+    <Tap
+      key={i}
+      accessibilityState={{ selected: index === i }}
+      onPress={() => {
+        close();
+        choose(i);
+      }}
+      style={[styles.line, { minHeight: 55 }]}
+    >
+      <Row>
+        <T b={index === i}>{s}</T>
+        {index === i && <Check size={19} color={rust} />}
+      </Row>
+    </Tap>
+  ));
+}
+export function Options({
+  show,
+  close,
+  title,
+  labels,
+  choose,
+  index,
+  children,
+}) {
   return (
     <Sheet {...{ show, close, title }}>
-      {labels.map((s, i) => (
-        <Tap
-          key={i}
-          accessibilityState={{ selected: index === i }}
-          onPress={() => {
-            close();
-            choose(i);
-          }}
-          style={[styles.line, { minHeight: 55 }]}
-        >
-          <Row>
-            <T b={index === i}>{s}</T>
-            {index === i && <Check size={19} color={rust} />}
-          </Row>
-        </Tap>
-      ))}
+      {children}
+      <OptionRows {...{ labels, choose, index, close }} />
     </Sheet>
   );
 }

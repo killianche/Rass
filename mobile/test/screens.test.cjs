@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./src/Timeline";export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./src/Notifications";export * from "./src/Timeline";export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -237,6 +237,10 @@ function tap(t) {
   });
   check();
 }
+function showOverdue() {
+  tap("Сортировка");
+  tap("Только с просрочкой");
+}
 function type(t, v) {
   let e = tree.root
     .findAllByType("TextInput")
@@ -252,7 +256,7 @@ for (let os of ["ios", "android"])
       mocks["react-native"].Platform.OS = os;
       db = o.initial();
       screen("Deals");
-      tap("Просрочка");
+      showOverdue();
       tap("Амир Алиев");
       assert.deepEqual(action, ["Deal", { id: 124 }]);
       screen(...action);
@@ -350,7 +354,7 @@ for (const os of ["ios", "android"])
         .find((row) => txt(row) === "Сначала новые");
       assert.equal(current.props.accessibilityState.selected, true);
       act(() => tree.root.findByType("Modal").props.onRequestClose());
-      tap("Просрочка");
+      showOverdue();
       assert.deepEqual(visible(...clients), ["Амир Алиев", "Ирина Белова"]);
       select("Сначала старые");
       assert.deepEqual(visible(...clients), ["Ирина Белова", "Амир Алиев"]);
@@ -768,11 +772,11 @@ test("iOS • размытие не наследует прозрачность 
 
 for (const os of ["ios", "android"])
   test(
-    os + " • новый клиент, проверка телефона, график и продажа из рассрочек",
+    os + " • новый клиент, проверка телефона, график и продажа через «Ещё»",
     () => {
       mocks["react-native"].Platform.OS = os;
       db = o.initial();
-      screen("Deals");
+      screen("More");
       tap("Клиенты");
       screen(...action);
       tap("Новый клиент");
@@ -2648,8 +2652,8 @@ if (process.env.RASS_MATRIX === "1")
       "Вход в магазин",
       "Код не подошёл",
       "Вход сотрудника",
-      "Открытые",
-      "Просрочка",
+      "К ОПЛАТЕ",
+      "Только с просрочкой",
       "Профиль",
       "10 февраля 2027",
       "Детали взноса",
@@ -2842,7 +2846,7 @@ if (process.env.RASS_MATRIX === "1")
       if (n === 8 || n === 134) return screen("EmployeeAccess");
       if ([9, 10, 99].includes(n)) {
         screen(n === 99 ? "DealArchive" : "Deals");
-        if (n === 10) tap("Просрочка");
+        if (n === 10) showOverdue();
         return;
       }
       if (n <= 14) {
@@ -4296,7 +4300,7 @@ test("Изоляция быстрой демоверсии • только од
 
 for (const platform of ["ios", "android"]) {
   test(
-    platform + " • Glass 02 • два фильтра, архив и возврат к поиску",
+    platform + " • Glass 02 • просрочки через «К оплате», архив и возврат к поиску",
     (t) => {
       const previous = db,
         os = mocks["react-native"].Platform.OS;
@@ -4310,14 +4314,13 @@ for (const platform of ["ios", "android"]) {
       db = o.workdayDemo();
       screen("Deals");
       assert.doesNotMatch(txt(tree.root), /Архив/);
-      assert.deepEqual(
-        tree.root
-          .findAllByType("Pressable")
-          .filter((b) => b.props.accessibilityRole === "tab")
-          .map((b) => txt(b).replace(/ +/g, " ")),
-        ["Открытые 14", "Просрочка 4"],
-      );
-      tap("Просрочка");
+      assert.doesNotMatch(txt(tree.root), /Открытые|Просрочка|Только с просрочкой/);
+      assert(!tree.root.findAllByType("Pressable").some(b => b.props.accessibilityRole === "tab"));
+      assert.match(txt(tree.root), /Просрочено/);
+      tap("К ОПЛАТЕ");
+      assert.match(txt(tree.root), /Все открытые · 14Только с просрочкой · 4/);
+      tap("Только с просрочкой");
+      assert.equal((txt(tree.root).match(/Просрочено/g) || []).length, 4);
       const main = tree;
       tree = null;
       screen("More");
@@ -4339,15 +4342,13 @@ for (const platform of ["ios", "android"]) {
       assert.equal(tree.root.findByType("TextInput").props.value, "котла");
       act(() => tree.unmount());
       tree = main;
-      assert(
-        tree.root
-          .findAllByType("Pressable")
-          .some(
-            (b) =>
-              txt(b).startsWith("Просрочка") &&
-              b.props.accessibilityState?.selected,
-          ),
-      );
+      assert.match(txt(tree.root), /Только с просрочкой/);
+      tap("Сортировка");
+      assert(tree.root.findAllByType("Pressable").some(
+        b => txt(b).startsWith("Только с просрочкой") && b.props.accessibilityState?.selected,
+      ));
+      tap("Все открытые");
+      assert.doesNotMatch(txt(tree.root), /Только с просрочкой/);
       db = { ...db, deals: [] };
       screen("DealArchive");
       assert.match(txt(tree.root), /Архив пуст/);
@@ -5136,13 +5137,24 @@ for (const os of ["ios", "android"]) {
     search("№ 12");
     assert.match(txt(tree.root), /Ничего не найдено/);
     search("№ 122");
-    assert.match(txt(tree.root), /Открытые 1Просрочка 0/);
+    tap("Сортировка");
+    assert.match(txt(tree.root), /Все открытые · 1Только с просрочкой · 0/);
+    tap("Только с просрочкой");
+    assert.match(txt(tree.root), /Ничего не найдено/);
+    tap("Сортировка");
+    tap("Все открытые");
+    assert.equal(tree.root.findByType("TextInput").props.value, "№ 122");
+    tap("Адам Диев");
+    assert.deepEqual(action, ["Deal", { id: 122 }]);
     search("№ 9999");
-    assert.match(txt(tree.root), /Открытые 0Просрочка 0/);
+    tap("Сортировка");
+    assert.match(txt(tree.root), /Все открытые · 0Только с просрочкой · 0/);
+    tap("Закрыть");
     search("12");
     assert.doesNotMatch(txt(tree.root), /Ничего не найдено/);
     tap("Очистить поиск");
-    assert.match(txt(tree.root), /Открытые 14Просрочка 4/);
+    tap("Сортировка");
+    assert.match(txt(tree.root), /Все открытые · 14Только с просрочкой · 4/);
   });
   test(os + " • A03 • в архиве учитывается фактическое закрытие", (t) => {
     auditScreen(t, os);
@@ -5508,7 +5520,7 @@ for (const os of ["ios", "android"]) {
 }
 
 for (const os of ["ios", "android"]) {
-  test(os + " • Паспорт • круглая кнопка слева от плюса", (t) => {
+  test(os + " • Паспорт • в строке поиска рассрочек, рядом с плюсом в других разделах", (t) => {
     auditScreen(t, os);
     const rn = mocks["react-native"], dims = rn.useWindowDimensions;
     t.after(() => { rn.useWindowDimensions = dims; });
@@ -5530,7 +5542,19 @@ for (const os of ["ios", "android"]) {
     }
     for (const [width, fontScale] of [[320, 1], [393, 1], [360, 1.6]]) {
       rn.useWindowDimensions = () => ({ width, height: 800, fontScale });
-      pair("Deals", "Новая рассрочка");
+      screen("Deals");
+      const field = tree.root.findByType("TextInput");
+      const passport = tree.root.findAllByType("Pressable").filter(b => b.props.accessibilityLabel === label);
+      assert.equal(passport.length, 1);
+      assert.equal(txt(passport[0]), "По паспорту");
+      assert(tree.root.findByType(o.SearchBox).findAllByType("Pressable").includes(passport[0]));
+      assert.doesNotMatch(txt(tree.root), /Клиенты/);
+      assert(!tree.root.findAllByType("Pressable").some(b => b.props.accessibilityLabel === "Клиенты"));
+      type("Клиент, телефон или товар", "Амир");
+      tap("По паспорту");
+      assert.deepEqual(action, ["PassportSearch", { back: "Рассрочки" }]);
+      assert.equal(field.props.value, "Амир");
+      tap("Очистить поиск");
       tap("Новая рассрочка");
       assert.deepEqual(action, ["Clients", { pick: true }]);
       pair("Clients", "Новый клиент");
@@ -5821,6 +5845,37 @@ for (const os of ["ios", "android"]) {
   );
 }
 for (const os of ["ios", "android"]) {
+  test(os + " • кнопка выбора в каталоге и отмена на узком экране", (t) => {
+    auditScreen(t, os);
+    const rn = mocks["react-native"],
+      dimensions = rn.useWindowDimensions;
+    rn.useWindowDimensions = () => ({
+      width: 320,
+      height: 640,
+      fontScale: 1.5,
+    });
+    t.after(() => {
+      rn.useWindowDimensions = dimensions;
+    });
+    screen("Catalog");
+    function button(label) {
+      const surface = tree.root
+        .findAllByType(o.Surface)
+        .find((e) => txt(e) === label);
+      assert(surface, label);
+      const control = surface.findByType("Pressable");
+      assert.equal(control.props.accessibilityRole, "button");
+      assert.equal(control.props.accessibilityLabel, label);
+      tap(label);
+    }
+    button("Выбрать");
+    tap("iPhone 16");
+    assert.match(txt(tree.root), /Выбрано 1 из/);
+    button("Отмена");
+    assert(tree.root.findByProps({ accessibilityLabel: "Новая позиция" }));
+    button("Выбрать");
+    assert.match(txt(tree.root), /Выбрано 0 из/);
+  });
   test(
     os +
       " • каталог • массовый выбор, фильтр, витрина, корзина и восстановление",
@@ -5913,3 +5968,73 @@ test("Каталог • запас простой позиции перенос
   assert.equal(item.market.rows[0].id, previous);
   assert.equal(item.market.rows[0].sku, "D1");
 });
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • уведомления из пустого списка, сводка, выбор договора и настройки",
+    (t) => {
+      auditScreen(t, os);
+      t.after(() => {
+        accountTest = undefined;
+      });
+      const sample = db;
+      accountTest = { inbox: { count: 5 } };
+      screen("Deals");
+      const badge = tree.root.findAllByType("Pressable").find(b => b.props.accessibilityLabel === "Уведомления");
+      assert.equal(txt(badge), "Уведомления5");
+      assert.match(badge.props.accessibilityValue.text, /5/);
+      accountTest = undefined;
+      db = { ...db, deals: [] };
+      screen("Deals");
+      assert.match(txt(tree.root), /Уведомления/);
+      tap("Уведомления");
+      assert.equal(action[0], "Notifications");
+      db = sample;
+      const read = [];
+      accountTest = {
+        inbox: {
+          rows: [
+            {
+              id: "one",
+              date: o.day,
+              kind: "morning",
+              title: "Сводка на сегодня",
+              open: true,
+              time: "09:00",
+              detail: "Один взнос",
+              groups: [
+                {
+                  label: "Платежи сегодня",
+                  clients: [
+                    {
+                      id: 1,
+                      name: "Пример",
+                      amount: 5000,
+                      deals: [{ id: 124, date: o.day, amount: 5000 }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          read: (ids) => read.push(...ids),
+          reload: () => {},
+        },
+      };
+      screen("More");
+      tap("Уведомления");
+      screen(...action);
+      tap("Сводка на сегодня");
+      assert.deepEqual(read, ["one"]);
+      screen(...action);
+      tap("Пример");
+      assert.equal(action[0], "Deal");
+      assert.equal(action[1].id, 124);
+      screen("Notifications");
+      tap("Настройки");
+      screen(...action);
+      assert.match(txt(tree.root), /Тихие часы/);
+      assert.match(txt(tree.root), /09:00/);
+    },
+  );
+}

@@ -1005,3 +1005,179 @@ test("Несколько позиций • подтверждение при п
   assert.equal(saved.db.deals[0].lines[1].option, "Синее");
   assert.equal(saved.db.drafts.length, 0);
 });
+
+test("Уведомления • одна сводка, чтение между устройствами, закрытие и изоляция магазина", async (t) => {
+  let today = "2027-02-28";
+  const server = makeServer({ path: ":memory:", today: () => today });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  function device() {
+    const memory = new Map();
+    return makeClient({
+      url: "http://127.0.0.1:" + server.address().port + "/v1",
+      uuid: randomUUID,
+      vault: {
+        getItemAsync: (k) => memory.get(k),
+        setItemAsync: (k, v) => memory.set(k, v),
+        deleteItemAsync: (k) => memory.delete(k),
+      },
+    });
+  }
+  const a = device(),
+    b = device(),
+    other = device();
+  const input = {
+    phone: "+70000000061",
+    password: randomUUID(),
+    owner: "Тест",
+    name: "Магазин",
+  };
+  let state = await a.auth("register", input);
+  await b.auth("login", input);
+  await other.auth("register", { ...input, phone: "+70000000062" });
+  assert.deepEqual((await a.notices()).rows, []);
+  for (const [type, data] of [
+    [
+      "item",
+      { name: "Товар", unit: "шт.", service: false, variants: [["", 30000]] },
+    ],
+    ["client", { name: "Тест", phone: "+70000000045" }],
+    [
+      "deal",
+      {
+        key: randomUUID(),
+        item: 1,
+        qty: 1,
+        variant: 0,
+        clientId: 1,
+        months: 3,
+        pct: 0,
+        deposit: 0,
+      },
+    ],
+  ])
+    state = await a.save(state, { type, data });
+  today = "2027-03-28";
+  state = await a.read();
+  const feed = await a.notices();
+  assert.equal(feed.rows.length, 1);
+  const [event] = feed.rows;
+  assert.equal(event.amount, 10000);
+  assert.equal(event.read, false);
+  assert.equal((await other.notices({ read: [event.id] })).rows.length, 0);
+  assert.equal((await b.notices({ read: [event.id] })).rows[0].open, true);
+  assert.equal((await a.notices()).rows[0].read, true);
+  await assert.rejects(
+    b.notices({ settings: { foo: true } }),
+    (e) => e.status === 422,
+  );
+  await a.save(state, {
+    type: "payment",
+    data: {
+      id: state.db.deals[0].id,
+      event: { date: today, key: randomUUID(), value: 10000 },
+    },
+  });
+  assert.equal((await b.notices()).rows[0].open, false);
+  await a.logout();
+  await assert.rejects(a.notices(), (e) => e.status === 401);
+});
+
+test("Доставка • повтор задания, чек Expo, отзыв токена и оплата до отправки", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { notificationStore } = await import("./notifications.mjs");
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  let now = Date.parse("2027-05-02T06:00:00Z");
+  sql.exec(
+    "CREATE TABLE shops(id INTEGER PRIMARY KEY); INSERT INTO shops VALUES(1); CREATE TABLE sessions(hash TEXT PRIMARY KEY,shop INTEGER,expires INTEGER); CREATE TABLE staff_sessions(hash TEXT,member INTEGER); CREATE TABLE live_staff(hash TEXT,blocked INTEGER); INSERT INTO sessions VALUES('one',1,9999999999999)",
+  );
+  const day = "2027-05-02";
+  const deal = {
+    id: 1,
+    client: "Пример",
+    clientId: 1,
+    parts: [5000],
+    dates: [day],
+    events: [],
+    deposit: 0,
+    total: 5000,
+  };
+  const state = {
+    day,
+    shopId: 1,
+    version: 1,
+    db: { deals: [deal], items: [], shop: { timeZone: "Europe/Moscow" } },
+  };
+  const sent = [];
+  const push = async (path, msg) => {
+    sent.push([path, msg]);
+    if (path === "getReceipts")
+      return {
+        pilot: { status: "error", details: { error: "DeviceNotRegistered" } },
+      };
+    return [{ status: "ok", id: "pilot" }];
+  };
+  const api = notificationStore(
+    sql,
+    () => state,
+    (fn) => fn(),
+    push,
+    () => now,
+  );
+  const device = {
+    token: "ExpoPushToken[test_12345]",
+    installation: randomUUID(),
+  };
+  const start = api.request(state, undefined, "one", { device });
+  assert.equal(start.enabled, true);
+  await api.tick();
+  await api.tick();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1][0].data.notice, start.rows[0].id);
+  assert(!JSON.stringify(sent).includes("Пример"));
+  now += 900001;
+  await api.tick();
+  assert.equal(sent[1][0], "getReceipts");
+  assert.equal(api.request(state, undefined, "one", {}).enabled, false);
+  api.request(state, undefined, "one", { device });
+  deal.events = [{ date: day, value: 5000 }];
+  await api.tick();
+  assert.equal(sent.length, 2);
+});
+
+test("Уведомления владельцу • новый сеанс после включения центра", async (t) => {
+  const server = makeServer({ path: ":memory:" });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  function device() {
+    const memory = new Map();
+    return makeClient({
+      url: "http://127.0.0.1:" + server.address().port + "/v1",
+      uuid: randomUUID,
+      vault: {
+        getItemAsync: (k) => memory.get(k),
+        setItemAsync: (k, v) => memory.set(k, v),
+        deleteItemAsync: (k) => memory.delete(k),
+      },
+    });
+  }
+  const a = device(),
+    b = device();
+  const input = {
+    phone: "+70000000067",
+    password: randomUUID(),
+    owner: "Тест",
+    name: "Магазин",
+  };
+  await a.auth("register", input);
+  await a.notices();
+  await b.auth("login", input);
+  const { rows } = await a.notices();
+  assert.equal(rows[0].kind, "security");
+  assert(!JSON.stringify(rows).includes(input.phone));
+  const seen = await a.notices({ read: [rows[0].id] });
+  assert.equal(seen.rows[0].read, true);
+});

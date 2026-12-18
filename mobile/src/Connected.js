@@ -692,6 +692,8 @@ export function Connected({ local, Workspace }) {
         key={epoch}
         value={{
           db: state.db,
+          noticeVersion: state.version,
+          noticeRequest: api.current.notices,
           rightsUpdated,
           commit,
           remote: true,

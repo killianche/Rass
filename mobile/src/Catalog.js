@@ -32,6 +32,7 @@ import {
   Link,
   Field,
   Thumb,
+  Surface,
   Tap,
   Tabs,
   useStore,
@@ -203,6 +204,7 @@ export function Catalog({ navigation, route, staffHeader }) {
     [active, q, cat, order, filter, trash],
   );
   const selected = selection ? items.filter((i) => selection.has(i.id)) : [];
+  const selectionLabel = selection ? "Отмена" : "Выбрать";
   React.useEffect(() => {
     if (selection && selected.length !== selection.size)
       select(new Set(selected.map((i) => i.id)));
@@ -285,15 +287,32 @@ export function Catalog({ navigation, route, staffHeader }) {
               {manage && <Link onPress={() => open("preview")}>Витрина</Link>}
             </Bar>
           )}
-          <Row adapt>
+          <Row style={{ flexWrap: "wrap" }}>
             <T size={31} b style={{ letterSpacing: -1.25 }}>
               {trash ? "Корзина" : "Каталог"}
             </T>
-            <Row>
+            <Row style={{ marginLeft: "auto", flexShrink: 1, gap: 8 }}>
               {manage && (
-                <Link onPress={() => select(selection ? null : new Set())}>
-                  {selection ? "Отмена" : "Выбрать"}
-                </Link>
+                <Surface style={{ borderRadius: 24 }}>
+                  <Tap
+                    label={selectionLabel}
+                    accessibilityHint={
+                      selection
+                        ? "Снять отметки и выйти из режима выбора"
+                        : "Выбрать несколько товаров и услуг"
+                    }
+                    onPress={() => select(selection ? null : new Set())}
+                    style={{
+                      minWidth: 104,
+                      paddingHorizontal: 16,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <T b center size={16} color={selection ? rust : ink}>
+                      {selectionLabel}
+                    </T>
+                  </Tap>
+                </Surface>
               )}
               {manage && !selection && !trash && (
                 <Add

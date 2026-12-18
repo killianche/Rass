@@ -1,3 +1,4 @@
+import { InboxLink } from "./Notifications";
 import { getStaff } from "./team.mjs";
 import { weekday } from "./store.mjs";
 import { workdayDemo as initial } from "./workday.mjs";
@@ -134,6 +135,7 @@ export function More({ navigation }) {
         icon={UsersRound}
         onPress={() => navigation.push("Team")}
       />
+      <InboxLink navigation={navigation} />
       <MenuRow
         title="Мой аккаунт"
         detail={store.owner}

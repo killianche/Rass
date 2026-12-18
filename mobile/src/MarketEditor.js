@@ -138,7 +138,13 @@ export function Editor({ route, navigation }) {
     seed(original, original?.service ?? !!params.service),
   );
   const [step, go] = useState(
-    original ? "form" : params.service === undefined ? "kind" : "directory",
+    original && state.fields.length && params.stockVariant != null
+      ? "prices"
+      : original
+        ? "form"
+        : params.service === undefined
+          ? "kind"
+          : "directory",
   );
   const [busy, wait] = useState(false),
     [dirty, mark] = useState(false),
@@ -146,7 +152,11 @@ export function Editor({ route, navigation }) {
     [popup, open] = useState(null),
     [exit, leave] = useState(null);
   const { service, fields, category, rows, price, tracked } = state;
-  const [filter, search] = useState(""),
+  const [filter, search] = useState(
+      rows.length > 4 && params.stockVariant != null
+        ? rows[params.stockVariant]?.label || ""
+        : "",
+    ),
     [page, paginate] = useState(0),
     [batch, setBatch] = useState("");
   const hits =

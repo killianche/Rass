@@ -1,3 +1,4 @@
+import { notificationStore, expoPush } from "./notifications.mjs";
 import { premium } from "../mobile/src/timeline.mjs";
 import { ownerAccess } from "./owner.mjs";
 import {
@@ -84,7 +85,13 @@ async function sendSMS(phone, code) {
   )
     throw Error("SMS");
 }
-export function makeServer({ path, today = businessDate, sendCode }) {
+export function makeServer({
+  path,
+  today = businessDate,
+  sendCode,
+  push,
+  now,
+}) {
   const codes = new Map();
   async function challenge(phone, account, input) {
     const now = Date.now(),
@@ -172,6 +179,13 @@ export function makeServer({ path, today = businessDate, sendCode }) {
       day: today(db.shop?.timeZone),
     };
   }
+  const notifications = notificationStore(
+    sql,
+    snapshot,
+    transaction,
+    push,
+    now,
+  );
   function session(hash) {
     const row = get(
       "SELECT shop,blocked FROM sessions LEFT JOIN live_staff USING(hash) WHERE hash=? AND expires>?",
@@ -236,6 +250,12 @@ export function makeServer({ path, today = businessDate, sendCode }) {
     );
     if (member)
       run("INSERT INTO staff_sessions VALUES(?,?)", digest(token), member.id);
+    notifications.security(
+      id,
+      "Новый вход",
+      member ? "Сотрудник · " + member.name : "Аккаунт владельца",
+      member?.id,
+    );
     return { ...project(snapshot(id), member), token, recovery };
   }
   const owner = ownerAccess({
@@ -772,6 +792,22 @@ export function makeServer({ path, today = businessDate, sendCode }) {
         JSON.stringify(next),
         shop,
       );
+      if (c.type === "staff") {
+        const member =
+          next.staff.find((m) => m.id === c.data.id) ?? next.staff.at(-1);
+        const before = state.db.staff?.find((m) => m.id === member.id);
+        if (
+          !member.closed &&
+          member.rights.some((k) => !before?.rights.includes(k))
+        )
+          notifications.security(
+            shop,
+            "Расширен доступ",
+            member.name,
+            member.id,
+          );
+      }
+      notifications.changed(shop);
       remember();
       if (passport)
         verify(hash, c.data.id ?? next.clients[0].id, state.version + 1);
@@ -842,6 +878,18 @@ export function makeServer({ path, today = businessDate, sendCode }) {
           const state = snapshot(shop);
           return project(state, resolve(state, memberId));
         }
+        if (post && route === "notifications")
+          return send(
+            transaction(() => {
+              const state = snapshot(shop);
+              return notifications.request(
+                state,
+                resolve(state, memberId),
+                hash,
+                data,
+              );
+            }),
+          );
         if (!post && route === "state") return send(visible());
         if (post && route === "premium") {
           requireThat(!memberId, 403, "Только для владельца.");
@@ -1041,7 +1089,20 @@ export function makeServer({ path, today = businessDate, sendCode }) {
       }
     },
   );
-  server.on("close", () => sql.close());
+  const timer =
+    push &&
+    setInterval(
+      () =>
+        notifications
+          .tick()
+          .catch(() => console.error("Notification delivery deferred")),
+      30000,
+    ).unref();
+  server.on("close", () => {
+    clearInterval(timer);
+    notifications.stop();
+    sql.close();
+  });
   return server;
 }
 if (
@@ -1050,6 +1111,7 @@ if (
 ) {
   process.umask(0o077);
   const server = makeServer({
+    push: process.env.RASS_PUSH_ENABLED === "1" ? expoPush : undefined,
     sendCode: process.env.RASS_SMS_API_ID ? sendSMS : undefined,
     path: process.env.RASS_DATABASE || "rass.sqlite",
   });

@@ -1,3 +1,4 @@
+import { quiet, preferences } from "./notifications.mjs";
 import { rubles } from "./rubles.mjs";
 import { Input } from "./Controls";
 import { journal } from "./lifecycle.mjs";
@@ -1072,7 +1073,7 @@ export function TaskDetail({ navigation, route }) {
     </Page>
   );
 }
-function PickTime({ time, set }) {
+export function PickTime({ time, set, label = "Время" }) {
   const [temp, change] = useState(null),
     ios = Platform.OS === "ios",
     close = () => change(null);
@@ -1100,7 +1101,7 @@ function PickTime({ time, set }) {
   return (
     <>
       <Tap
-        label="Время"
+        label={label}
         accessibilityValue={{ text: time }}
         style={styles.field}
         onPress={() => change(time)}
@@ -1126,7 +1127,7 @@ function PickTime({ time, set }) {
   );
 }
 export function Conversation({ route, navigation }) {
-  const { db, commit } = useStore(),
+  const { db, commit, inbox } = useStore(),
     d = db.deals.find((x) => x.id === route.params.id);
   const [kind, select] = useState(summary(d).rest ? kinds[0] : kinds[4]),
     [amount, set] = useState(String(summary(d).due)),
@@ -1226,6 +1227,12 @@ export function Conversation({ route, navigation }) {
             <PickTime time={time} set={choose} />
           </View>
         </Row>
+      )}
+      {!only && quiet(inbox?.settings || preferences, time) && (
+        <Small color={rust}>
+          Тихие часы. Чтобы получить уведомление на телефон, выберите другое
+          время.
+        </Small>
       )}
       <Small style={S.label}>Итог разговора</Small>
       <Field

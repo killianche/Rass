@@ -1,3 +1,4 @@
+import { InboxLink } from "./Notifications";
 import { Catalog, Item } from "./Catalog";
 import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
@@ -132,6 +133,7 @@ export function StaffHome({ navigation }) {
     <Page refresh>
       <Header navigation={navigation} />
       <StaffTitle>Мой доступ</StaffTitle>
+      <InboxLink navigation={navigation} />
       <Locked name={member.name} detail={member.login} employee />
       {has("catalog") && (
         <MenuRow

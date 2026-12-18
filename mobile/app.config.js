@@ -4,6 +4,14 @@ module.exports = ({ config }) => {
     throw Error("Bad RASS_BUILD_NUMBER");
   return {
     ...config,
+    ...(process.env.GOOGLE_SERVICES_JSON
+      ? {
+          android: {
+            ...config.android,
+            googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
+          },
+        }
+      : {}),
     ios: {
       ...config.ios,
       buildNumber: String(build),

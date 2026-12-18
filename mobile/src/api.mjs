@@ -366,6 +366,7 @@ export function makeClient({
     retryPayment: (id) => resolvePayment(id, true),
     discardPayment: (id) => resolvePayment(id, false),
     verifyStaff: (input) => call("employee-check", input),
+    notices: (data = {}) => call("notifications", data),
     checkSession: () => call("session"),
     lookup: (number) => call("lookup/" + number),
     async phone(input) {

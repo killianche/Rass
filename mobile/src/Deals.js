@@ -1,3 +1,4 @@
+import { InboxLink } from "./Notifications";
 import { Basket } from "./Basket";
 import { Assistant } from "./Assistant";
 import { DealActions } from "./DealActions";
@@ -12,7 +13,6 @@ import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
 import {
   ChevronDown,
-  UsersRound,
   CalendarDays,
   ChevronRight,
   CircleAlert,
@@ -27,8 +27,7 @@ import {
   Pair,
   Hr,
   Bar,
-  PassportActions,
-  PassportHeading,
+  Add,
   Heading,
   Page,
   Button,
@@ -38,7 +37,7 @@ import {
   Thumb,
   Tap,
   Sheet,
-  Tabs,
+  OptionRows,
   counted,
   CardTabs,
   CardPage,
@@ -110,16 +109,17 @@ export function DealArchive({ navigation }) {
 export function Deals({ navigation, archive = false }) {
   const { db, remote, quickDemo } = useStore();
   const storeTitle = quickDemo ? "Демоверсия" : shopInfo(db).name;
-  const [index, tab] = useState(0),
+  const [filter, setFilter] = useState(0),
     [query, set] = useState(""),
     [sort, order] = useState(0),
     [modal, pick] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
   const rows = React.useMemo(() => dealIndex(db.deals), [db.deals, day]);
   if (!archive && !db.deals.length)
     return (
       <Page refresh>
         <Bar storeName={storeTitle}>
-          <Link onPress={() => navigation.push("Clients")}>Клиенты</Link>
+          <InboxLink navigation={navigation} header />
         </Bar>
         <Heading>Рассрочки</Heading>
         <PassportButton
@@ -167,13 +167,21 @@ export function Deals({ navigation, archive = false }) {
   const { list, counts } = dealResults(
     rows,
     db.clients,
-    archive ? "closed" : index ? "late" : "open",
+    archive ? "closed" : filter ? "late" : "open",
     query,
   );
   const choices = archive ? archiveOrders : orders;
   const orderLabels = choices.map((x) => x.label);
   const { compare, showCreated } = choices[sort];
+  const filters = [
+    "Все открытые · " + counts[0],
+    "Только с просрочкой · " + counts[1],
+  ];
+  const selection = [filter && filters[filter], sort && orderLabels[sort]]
+    .filter(Boolean)
+    .join(" · ");
   if (compare) list.sort(compare);
+  const close = () => pick(false);
   const header = (
     <>
       {archive ? (
@@ -184,18 +192,22 @@ export function Deals({ navigation, archive = false }) {
       ) : (
         <>
           <Bar storeName={storeTitle}>
-            <Link icon={UsersRound} onPress={() => navigation.push("Clients")}>
-              Клиенты
-            </Link>
+            <InboxLink navigation={navigation} header />
           </Bar>
-          <PassportHeading title="Рассрочки">
-            <PassportActions
-              navigation={navigation}
-              params={{ back: "Рассрочки" }}
+          <Row style={{ marginTop: 4, marginBottom: 16, flexWrap: "wrap" }}>
+            <T
+              b
+              size={width / fontScale < 340 ? 28 : 36}
+              accessibilityRole="header"
+              style={{ letterSpacing: -1.4 }}
+            >
+              Рассрочки
+            </T>
+            <Add
               label="Новая рассрочка"
-              onAdd={() => navigation.push("Clients", { pick: true })}
+              onPress={() => navigation.push("Clients", { pick: true })}
             />
-          </PassportHeading>
+          </Row>
           <PendingRow navigation={navigation} />
           <DraftsLink navigation={navigation} />
         </>
@@ -204,23 +216,22 @@ export function Deals({ navigation, archive = false }) {
         text={query}
         set={set}
         placeholder="Клиент, телефон или товар"
+        onPassport={
+          archive
+            ? undefined
+            : () => navigation.navigate("PassportSearch", { back: "Рассрочки" })
+        }
       />
-      {!archive && (
-        <Tabs
-          segmented
-          labels={["Открытые", "Просрочка"]}
-          counts={counts}
-          index={index}
-          set={tab}
-        />
-      )}
       <Row adapt style={{ marginTop: 10 }}>
         <T size={13} color={sub} style={{ letterSpacing: 1.1 }}>
           КЛИЕНТ И ТОВАР
         </T>
         <Tap
           label="Сортировка"
-          accessibilityValue={{ text: orderLabels[sort] }}
+          accessibilityHint={
+            archive ? undefined : "К оплате. Отбор по просрочке и сортировка"
+          }
+          accessibilityValue={{ text: selection || orderLabels[sort] }}
           onPress={() => pick(true)}
           style={{
             flexDirection: "row",
@@ -230,13 +241,17 @@ export function Deals({ navigation, archive = false }) {
             minWidth: 48,
           }}
         >
-          <T size={13} color={sort ? rust : sub} style={{ letterSpacing: 1.1 }}>
+          <T
+            size={13}
+            color={selection ? rust : sub}
+            style={{ letterSpacing: 1.1 }}
+          >
             {archive ? "СУММА" : "К ОПЛАТЕ"}
           </T>
-          <ChevronDown size={14} color={sort ? rust : sub} />
+          <ChevronDown size={14} color={selection ? rust : sub} />
         </Tap>
       </Row>
-      {sort !== 0 && <Small color={rust}>{orderLabels[sort]}</Small>}
+      {!!selection && <Small color={rust}>{selection}</Small>}
     </>
   );
   const renderItem = ({
@@ -288,6 +303,7 @@ export function Deals({ navigation, archive = false }) {
     <>
       <Page
         refresh
+        bg={archive ? undefined : "#fff"}
         list={{
           data: list,
           renderItem,
@@ -299,7 +315,7 @@ export function Deals({ navigation, archive = false }) {
                 ? "Ничего не найдено"
                 : archive
                   ? "Архив пуст"
-                  : index
+                  : filter
                     ? "Нет просроченных взносов"
                     : "Нет открытых рассрочек"}
             </T>
@@ -316,13 +332,31 @@ export function Deals({ navigation, archive = false }) {
         }}
       />
       <Options
-        title="Сортировка"
+        title={archive ? "Сортировка" : "К оплате"}
         labels={orderLabels}
         index={sort}
         show={modal}
-        close={() => pick(false)}
+        close={close}
         choose={order}
-      />
+      >
+        {!archive && (
+          <>
+            <OptionRows
+              labels={filters}
+              choose={setFilter}
+              index={filter}
+              close={close}
+            />
+            <Small
+              b
+              accessibilityRole="header"
+              style={{ marginTop: 20, marginBottom: 4 }}
+            >
+              Сортировка
+            </Small>
+          </>
+        )}
+      </Options>
     </>
   );
 }

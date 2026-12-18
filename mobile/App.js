@@ -1,4 +1,10 @@
 import {
+  Notifications,
+  NoticeSettings,
+  NoticeDetail,
+} from "./src/Notifications";
+import { useInbox } from "./src/useInbox";
+import {
   saveDraft,
   dayAfterMonths,
   day as businessDate,
@@ -266,6 +272,9 @@ const tabs = [
 ];
 const Stack = createNativeStackNavigator();
 const extraScreens = {
+  Notifications,
+  NoticeSettings,
+  NoticeDetail,
   DealArchive,
   PassportSearch,
   PremiumDetail,
@@ -701,6 +710,9 @@ function StaffStack({ value }) {
   }, [receipt]);
   const has = (k) => value.db.member.rights.includes(k);
   const staffScreens = {
+    Notifications,
+    NoticeSettings,
+    NoticeDetail,
     ...(has("sales") || has("clients")
       ? { PassportSearch, PremiumDetail }
       : {}),
@@ -716,6 +728,7 @@ function StaffStack({ value }) {
   return (
     <Store.Provider value={{ ...value, receipt, paid }}>
       <NavigationContainer
+        ref={value.inbox.nav}
         theme={{
           ...DefaultTheme,
           colors: { ...DefaultTheme.colors, background: paper, primary: rust },
@@ -751,6 +764,8 @@ function StaffStack({ value }) {
   );
 }
 function Workspace({ value }) {
+  const inbox = useInbox(value);
+  value = { ...value, inbox };
   const insets = useSafeAreaInsets();
   const [dark, theme] = useState(
     [
@@ -766,6 +781,7 @@ function Workspace({ value }) {
   return (
     <Store.Provider value={value}>
       <NavigationContainer
+        ref={inbox.nav}
         key="shop"
         theme={{
           ...base,

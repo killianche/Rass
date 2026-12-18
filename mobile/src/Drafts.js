@@ -1,3 +1,4 @@
+import { reminderDate } from "./notifications.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
 import {
@@ -13,6 +14,7 @@ import {
 } from "./ui";
 import { sale } from "./SaleUI";
 import {
+  day,
   pricingLabels,
   date,
   money,
@@ -43,10 +45,26 @@ export function keepDraft(commit, navigation, data) {
 }
 
 export function Drafts({ navigation, route }) {
-  const { db, commit } = useStore();
+  const { db, commit, inbox, remote } = useStore();
   const [removing, choose] = useState(null);
   if (db.member) return null;
-  const drafts = db.drafts || [];
+  const drafts = route.params?.reminder
+    ? (db.drafts || []).filter((d) => d.key === route.params.reminder)
+    : db.drafts || [];
+  function reminder(d) {
+    if (!remote || !inbox?.settings || inbox.loading) return null;
+    const active = inbox.rows.some(
+      (r) => r.kind === "draft" && r.ref === d.key && r.open,
+    );
+    const p = inbox.settings;
+    return (
+      <Link disabled={inbox.busy} onPress={() => inbox.remind(d.key, !active)}>
+        {active
+          ? "Снять напоминание"
+          : "Напомнить · " + date(reminderDate(day, p.days)) + " в " + p.at}
+      </Link>
+    );
+  }
   function resume({
     lines,
     revision,
@@ -100,6 +118,7 @@ export function Drafts({ navigation, route }) {
           ? "Продажи ещё не оформлены. Долг и поступления не изменились."
           : "Сохранённых черновиков пока нет."}
       </Small>
+      {!!inbox?.error && <Small>{inbox.error}</Small>}
       {drafts.map((d) => (
         <View key={d.key} style={sale.line}>
           <T b size={18}>
@@ -175,6 +194,7 @@ export function Drafts({ navigation, route }) {
               </Small>
             </>
           )}
+          {reminder(d)}
           <Link onPress={() => choose(d)}>Удалить черновик</Link>
         </View>
       ))}
