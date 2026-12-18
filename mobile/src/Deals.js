@@ -1,4 +1,5 @@
 import { Assistant } from "./Assistant";
+import { DealActions } from "./DealActions";
 import { DealTimeline } from "./Timeline";
 import { pricingLabels } from "./store.mjs";
 import { DraftsLink } from "./Drafts";
@@ -429,6 +430,102 @@ function PaymentSteps({ deal, rows, open }) {
     </Tap>
   );
 }
+function PaymentTimeline({ deal, rows }) {
+  const { fontScale } = useWindowDimensions();
+  const next = rows.find((r) => r.rest && r.date >= day);
+  const size = Math.ceil(34 * Math.max(1, fontScale));
+  return (
+    <>
+      {deal.returned && (
+        <Small style={sale.gap}>Исходный график до завершения договора</Small>
+      )}
+      <Pair label="Первый взнос" value={money(deal.deposit)} line />
+      {rows.map((r, i) => {
+        const closed = r.rest === 0;
+        const late = !deal.returned && !closed && r.date < day;
+        const upcoming = !deal.returned && r === next;
+        const when = date(r.date, true);
+        const amount = money(r.value);
+        const received = "Получено " + money(r.value - r.rest);
+        const status = closed
+          ? "Закрыто"
+          : deal.returned
+            ? "Отменено"
+            : (late ? "Просрочено " : "Осталось ") + money(r.rest);
+        const hint = upcoming
+          ? r.date === day
+            ? "Платёж сегодня"
+            : "Следующий взнос"
+          : "";
+        const fill = late ? rust : upcoming ? ink : soft;
+        return (
+          <View
+            key={r.date}
+            accessible
+            accessibilityLabel={[
+              "Взнос " + (i + 1) + " из " + rows.length,
+              when,
+              amount,
+              received,
+              status,
+              hint,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            style={{ flexDirection: "row", gap: 12 }}
+          >
+            <View style={{ width: size, ...styles.center }}>
+              {rows.length > 1 && (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: i === 0 ? "50%" : 0,
+                    bottom: i === rows.length - 1 ? "50%" : 0,
+                    width: 1,
+                    backgroundColor: border,
+                  }}
+                />
+              )}
+              <View
+                style={{
+                  ...styles.center,
+                  width: size,
+                  height: size,
+                  borderRadius: size / 2,
+                  backgroundColor: fill,
+                }}
+              >
+                <T b size={14} color={late || upcoming ? white : ink}>
+                  {i + 1}
+                </T>
+              </View>
+            </View>
+            <View style={[sale.line, flex]}>
+              <Row adapt style={{ flexWrap: "wrap" }}>
+                <T b color={late ? rust : ink}>
+                  {when}
+                </T>
+                <T b>{amount}</T>
+              </Row>
+              <Row adapt style={{ flexWrap: "wrap" }}>
+                <Small>{received}</Small>
+                <Small color={late ? rust : closed ? good : sub}>
+                  {status}
+                </Small>
+              </Row>
+              {!!hint && (
+                <T b size={14}>
+                  {hint}
+                </T>
+              )}
+            </View>
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
 function DealOverview({ deal, s, open, review }) {
   if (deal.returned) {
     const r = deal.returned;
@@ -531,7 +628,19 @@ export function Deal({ route, navigation }) {
   const [tab, select] = useState(route.params.tab ?? 0),
     [modal, show] = useState(""),
     [photo, pick] = useState(0);
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  const [anchor, setAnchor] = useState(
+    route.params.showActions ? { id: route.params.id } : null,
+  );
+  const actionButton = React.useRef(null);
+  function openActions() {
+    const button = actionButton.current;
+    if (!button?.measureInWindow) return setAnchor({ id: d.id });
+    button.measureInWindow((x, y, w, h) => {
+      if (button === actionButton.current && w && h)
+        setAnchor({ id: d.id, width, height, frame: { x, y, w, h } });
+    });
+  }
   const close = () => show("");
   if (!d)
     return (
@@ -684,17 +793,22 @@ export function Deal({ route, navigation }) {
                   <Row adapt style={{ gap: 10, marginBottom: 12 }}>
                     {[
                       ["Записать разговор", "Conversation"],
-                      ["Действия", "Actions"],
+                      ["Действия", null],
                     ].map(([label, screen]) => (
                       <Tap
-                        key={screen}
+                        key={label}
+                        ref={screen ? undefined : actionButton}
                         testID={
                           screen === "Conversation"
                             ? "record-conversation"
                             : "deal-actions"
                         }
                         label={label}
-                        onPress={() => navigation.push(screen, { id: d.id })}
+                        onPress={
+                          screen
+                            ? () => navigation.push(screen, { id: d.id })
+                            : openActions
+                        }
                         style={{
                           flexGrow: 1,
                           flexBasis: "auto",
@@ -715,30 +829,7 @@ export function Deal({ route, navigation }) {
                 )}
               </>
             )}
-            {tab === 1 && (
-              <>
-                <Pair label="Первый взнос" value={money(d.deposit)} line />
-                {s.rows.map((r) => (
-                  <View key={r.date} style={sale.line}>
-                    <Row adapt>
-                      <T b color={r.rest && r.date < day ? rust : ink}>
-                        {date(r.date, true)}
-                      </T>
-                      <T b>{money(r.value)}</T>
-                    </Row>
-                    <Row adapt>
-                      <Small>Получено {money(r.value - r.rest)}</Small>
-                      <Small color={!r.rest ? good : r.date < day ? rust : sub}>
-                        {r.rest ? "Осталось " + money(r.rest) : "Закрыто"}
-                      </Small>
-                    </Row>
-                  </View>
-                ))}
-                <Link onPress={() => navigation.push("Schedule", { id: d.id })}>
-                  Версия для печати
-                </Link>
-              </>
-            )}
+            {tab === 1 && <PaymentTimeline deal={d} rows={s.rows} />}
             {tab === 2 && <History d={d} navigation={navigation} />}
             {tab === 3 && (
               <View style={{ gap: 9, marginTop: 16 }}>
@@ -832,6 +923,15 @@ export function Deal({ route, navigation }) {
           </>
         )}
       </CardTabs>
+      {anchor?.id === d.id && !d.returned && (
+        <DealActions
+          deal={d}
+          totals={s}
+          anchor={anchor}
+          navigation={navigation}
+          close={() => setAnchor(null)}
+        />
+      )}
       <Sheet
         show={modal}
         close={close}

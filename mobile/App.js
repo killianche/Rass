@@ -82,7 +82,7 @@ import { Deals, Deal, DealArchive } from "./src/Deals";
 import { Catalog, Item, Editor } from "./src/Catalog";
 import { Checkout, Review } from "./src/Checkout";
 import { Clients, ClientForm, ClientCard } from "./src/Clients";
-import { Payment, Schedule } from "./src/Payments";
+import { Payment } from "./src/Payments";
 import { Calculator } from "./src/Calculator";
 import {
   Reports,
@@ -130,7 +130,6 @@ import {
   Examples,
 } from "./src/Settings";
 import {
-  Actions,
   Receipts,
   Correction,
   Destination,
@@ -243,7 +242,7 @@ const demos = {
   restorestaff: ["TeamForm", { id: 3 }],
   plans: ["Plans", {}],
   clients: ["Clients", {}],
-  actions: ["Actions", { id: 124 }],
+  actions: ["Deal", { id: 124, showActions: true }],
   ledger: ["Ledger", { period: 1 }],
   sales: ["Ledger", { sales: true, period: 1 }],
   debt: ["Balances", {}],
@@ -253,7 +252,7 @@ const demos = {
   reminder: ["TaskDetail", { id: 124 }],
   conversation: ["Conversation", { id: 124, fromTask: true }],
   deal: ["Deal", { id: 124 }],
-  schedule: ["Schedule", { id: 124 }],
+  schedule: ["Deal", { id: 124, tab: 1 }],
   item: ["Item", { id: 1, variant: 1, qty: 80 }],
   checkout: ["Checkout", { clientId: 1, item: 1, variant: 1, qty: 80 }],
   profile: ["Profile", { client: "Амир Алиев" }],
@@ -292,7 +291,6 @@ const extraScreens = {
   Plans,
   PlanForm,
   Examples,
-  Actions,
   Receipts,
   Correction,
   Destination,
@@ -322,7 +320,6 @@ const screens = {
   ClientCard,
   Review,
   Payment,
-  Schedule,
   Deal,
   Profile,
   Catalog,
@@ -843,7 +840,6 @@ function Workspace({ value }) {
                   "ClientForm",
                   "ClientCard",
                   "Deal",
-                  "Schedule",
                   "Review",
                   "Payment",
                   "Catalog",

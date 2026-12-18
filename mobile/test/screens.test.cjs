@@ -147,7 +147,6 @@ const mocks = {
   "lucide-react-native": new Proxy({}, { get: (o, k) => k }),
   "expo-image-picker": {},
   "expo-audio": {},
-  "expo-print": { printAsync: async () => {} },
   "@react-native-community/datetimepicker": "DatePicker",
   "expo-file-system": {},
   "expo-crypto": {
@@ -183,10 +182,10 @@ function Wrapper({ name, params }) {
     React.createElement(o[name], { route: { params }, navigation: nav }),
   );
 }
-function screen(name, params = {}) {
+function screen(name, params = {}, options) {
   act(() => {
     if (tree) tree.unmount();
-    tree = create(React.createElement(Wrapper, { name, params }));
+    tree = create(React.createElement(Wrapper, { name, params }), options);
   });
   check();
 }
@@ -602,7 +601,6 @@ test("Запись поступления • превышение, заметк
     /Журнал|История взносов|Возврат товара|Последний разговор/,
   );
   tap("Действия");
-  screen(...action);
   tap("Завершить договор");
   screen(...action);
   type("Основание", "Тест");
@@ -616,8 +614,51 @@ test("Запись поступления • превышение, заметк
   tree = null;
 });
 
+for (const os of ["ios", "android"]) {
+  test(os + " • хронология графика от первого до последнего взноса", (t) => {
+    auditScreen(t, os);
+    screen("Deal", { id: 124 });
+    tap("График");
+    const labels = tree.root
+      .findAllByType("View")
+      .filter((e) => !isHiddenPage(e) && e.props.accessible)
+      .map((e) => e.props.accessibilityLabel)
+      .filter((label) => /^Взнос \d+ из /.test(label));
+    assert.equal(labels.length, 6);
+    assert.match(labels[0], /^Взнос 1 из 6.*10 сентября 2026.*Закрыто/);
+    assert.match(
+      labels[3],
+      /^Взнос 4 из 6.*10 декабря 2026.*Просрочено.*5 000/,
+    );
+    assert.match(labels[4], /^Взнос 5 из 6.*10 января 2027.*Следующий взнос/);
+    assert.match(labels[5], /^Взнос 6 из 6.*10 февраля 2027.*Осталось 5 000/);
+    assert.doesNotMatch(txt(tree.root), /печат/i);
+    tap("Обзор");
+    assert.match(txt(tree.root), /Записать платёж/);
+  });
+  test(
+    os + " • хронология графика учитывает частичную оплату и возврат",
+    (t) => {
+      auditScreen(t, os);
+      const deal = db.deals.find((d) => d.id === 124);
+      deal.events.unshift({ key: "partial", value: 2000, date: o.day });
+      screen("Deal", { id: 124, tab: 1 });
+      assert.match(
+        txt(tree.root),
+        /10 декабря 2026.*Получено 2 000.*Просрочено 3 000/,
+      );
+      deal.returned = { paid: 32000, date: o.day };
+      screen("Deal", { id: 124, tab: 1 });
+      assert.match(txt(tree.root), /Исходный график.*10 февраля 2027/);
+      assert.doesNotMatch(
+        txt(tree.root),
+        /Просрочено|Следующий взнос|Осталось|печат/i,
+      );
+    },
+  );
+}
 for (const os of ["ios", "android"])
-  test(os + " • выбор даты, недельный график и подготовка печати", () => {
+  test(os + " • выбор даты, недельный график без печати", () => {
     mocks["react-native"].Platform.OS = os;
     db = o.initial();
     screen("Checkout", { clientId: 1, item: 2, variant: 1, qty: 1 });
@@ -632,18 +673,8 @@ for (const os of ["ios", "android"])
     assert.equal(action[1].rows[1].date, "2027-01-22");
     screen("Deal", { id: 124 });
     tap("График");
-    tap("Версия для печати");
-    assert.deepEqual(action, ["Schedule", { id: 124 }]);
-    let html;
-    mocks["expo-print"].printAsync = async (opts) => {
-      html = opts.html;
-    };
-    db.deals[0].name = "Товар <A&B>";
-    screen(...action);
-    tap("Печать");
-    assert(html.includes("Товар &lt;A&amp;B&gt;"));
-    assert(html.includes(o.money(15000)));
-    assert.equal((html.match(/<tbody>/g) || []).length, 1);
+    assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
+    assert.doesNotMatch(txt(tree.root), /печат/i);
     act(() => tree.unmount());
     tree = null;
   });
@@ -983,7 +1014,7 @@ for (const os of ["ios", "android"]) {
         screen(...action);
       }
       screen("Deal", { id: 124 });
-      go("Действия");
+      tap("Действия");
       go("Пересчитать график");
       type("Количество месяцев", "5");
       type("Основание изменения", "Договорились");
@@ -997,7 +1028,7 @@ for (const os of ["ios", "android"]) {
       go("Новый график");
       assert(txt(tree.root).includes("До изменения"));
       screen("Deal", { id: 124 });
-      go("Действия");
+      tap("Действия");
       go("Исправить платёж");
       go("10 ноября");
       go("Другой договор");
@@ -1006,7 +1037,7 @@ for (const os of ["ios", "android"]) {
       tap("Перенести запись");
       assert.equal(o.summary(db.deals[1]).rest, 23000);
       screen("Deal", { id: 124 });
-      go("Действия");
+      tap("Действия");
       go("Завершить договор");
       tap("Расторжение");
       type("К возврату клиенту, ₽", "19000");
@@ -1995,7 +2026,7 @@ test("04 • поиск телефона, график внутри догово
   tap(d.client);
   screen("Deal", { id: 124 });
   tap("График");
-  assert(txt(tree.root).includes("Версия для печати"));
+  assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
   tap("История");
   tap("Детали взноса");
   assert.equal(action[0], "ReceiptDetail");
@@ -2311,7 +2342,8 @@ test("Редакция 04 • цена, журнал и сверка на дву
       accountTest = undefined;
       const id = 124,
         d = db.deals.find((x) => x.id === id);
-      screen("Actions", { id });
+      screen("Deal", { id });
+      tap("Действия");
       tap("Изменить цену");
       screen(...action);
       type("Новая итоговая цена", "29999");
@@ -2357,7 +2389,7 @@ if (process.env.RASS_MATRIX === "1")
       "Открытые",
       "Просрочка",
       "Профиль",
-      "Версия для печати",
+      "10 февраля 2027",
       "Детали взноса",
       "Цена товара",
       "Амир Алиев",
@@ -2379,7 +2411,7 @@ if (process.env.RASS_MATRIX === "1")
       "Проверка",
       "Готово",
       "Рассрочка записана",
-      "Печать",
+      "Следующий взнос",
       "9 200",
       "Условия",
       "Условия рассрочки",
@@ -2634,7 +2666,7 @@ if (process.env.RASS_MATRIX === "1")
           screen("Deal", action[1].params);
           if (n === 34) {
             tap("График");
-            go("Версия для печати");
+            assert.doesNotMatch(txt(tree.root), /печат/i);
           }
         }
         return;
@@ -2716,7 +2748,10 @@ if (process.env.RASS_MATRIX === "1")
         }
         return;
       }
-      if (n === 81) return screen("Actions", contract);
+      if (n === 81) {
+        screen("Deal", contract);
+        return tap("Действия");
+      }
       if (n <= 89) {
         screen("Revision", {
           id,
@@ -3001,7 +3036,8 @@ test("UX 02 • переходы на четырёх ширинах и при к
       tap("Записать платёж");
       assert.deepEqual(action, ["Payment", { id: 124 }]);
       tap("Действия");
-      assert.deepEqual(action, ["Actions", { id: 124 }]);
+      assert.match(txt(tree.root.findByType("Modal")), /Дать отсрочку/);
+      tap("Закрыть меню действий");
       screen("Reports");
       tap("Задачи");
       assert.equal(action[0], "Tasks");
@@ -3021,7 +3057,6 @@ for (const platform of ["ios", "android"])
       db = o.workdayDemo();
       screen("Deal", { id: 124 });
       tap("Действия");
-      screen(...action);
       tap("Отметить прекращение платежей");
       screen(...action);
       type("Причина", "Нет ответа");
@@ -4069,7 +4104,7 @@ for (const platform of ["ios", "android"]) {
         graph.props.onTouchStart?.(event(70));
         graph.props.onPress(event(72));
       });
-      assert.match(txt(tree.root), /Версия для печати/);
+      assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
     },
   );
 }
@@ -4757,3 +4792,97 @@ test("F02 • повторный выбор более дорогого вари
   assert.equal(action[1].price, 72000);
   assert.equal(action[1].deposit, 10000);
 });
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • меню договора • отмена, возврат и прямой переход к отсрочке",
+    (t) => {
+      auditScreen(t, os);
+      const before = JSON.stringify(db);
+      action = undefined;
+      const { width, height } = mocks["react-native"].useWindowDimensions();
+      let y = height - 100;
+      screen(
+        "Deal",
+        { id: 124 },
+        {
+          createNodeMock: (e) =>
+            e.props.testID === "deal-actions"
+              ? { measureInWindow: (read) => read(width - 152, y, 132, 48) }
+              : null,
+        },
+      );
+      const page = tree.root.findByType("Pager");
+      const position = () =>
+        tree.root.findByType("Modal").findByProps({
+          accessibilityViewIsModal: true,
+        }).props.style;
+      tap("Действия");
+      assert.equal(position().bottom, height - y + 6);
+      assert.equal(action, undefined);
+      assert.match(
+        txt(tree.root.findByType("Modal")),
+        /Перенести срок.*Дать отсрочку.*Пересчитать график/,
+      );
+      tap("Закрыть меню действий");
+      assert.equal(tree.root.findAllByType("Modal").length, 0);
+      assert.equal(tree.root.findByType("Pager"), page);
+      y = 82;
+      tap("Действия");
+      assert.equal(position().top, y + 48 + 6);
+      act(() => tree.root.findByType("Modal").props.onRequestClose());
+      assert.equal(action, undefined);
+      assert.equal(tree.root.findAllByType("Modal").length, 0);
+      tap("Действия");
+      const button = tree.root
+        .findByType("Modal")
+        .findAllByType("Pressable")
+        .find((e) => txt(e) === "Дать отсрочку");
+      act(() => {
+        button.props.onPress();
+        assert.deepEqual(action, ["Revision", { id: 124, mode: "delay" }]);
+        action = undefined;
+        button.props.onPress();
+        assert.equal(action, undefined);
+      });
+      assert.equal(tree.root.findAllByType("Modal").length, 0);
+      assert.equal(JSON.stringify(db), before);
+      screen("Revision", { id: 124, mode: "delay" });
+      assert.match(txt(tree.root), /Рассрочка.*Отсрочка/);
+    },
+  );
+  test(
+    os +
+      " • меню договора • ограничения для ожидающего платежа, возврата и архива",
+    (t) => {
+      auditScreen(t, os);
+      t.after(() => {
+        accountTest = undefined;
+      });
+      const d = db.deals[0];
+      accountTest = { pendingDeals: [d.id], pending: { dealId: 123 } };
+      screen("Deal", { id: d.id });
+      tap("Действия");
+      assert.doesNotMatch(txt(tree.root.findByType("Modal")), /Изменить цену/);
+      tap("Проверить ожидающий платёж");
+      assert.deepEqual(action, ["PaymentCheck", { id: d.id }]);
+      accountTest = undefined;
+      d.refundRequest = { value: 3500 };
+      screen("Deal", { id: d.id });
+      tap("Действия");
+      const refund = txt(tree.root.findByType("Modal"));
+      assert.match(refund, /Ожидается выдача.*3 500/);
+      assert.doesNotMatch(
+        refund,
+        /Перенести срок|Исправить платёж|Пересчитать график/,
+      );
+      tap("Журнал рассрочки");
+      assert.deepEqual(action, ["Journal", { id: d.id }]);
+      screen("Deal", { id: 120, fromArchive: true });
+      tap("Действия");
+      const closed = txt(tree.root.findByType("Modal"));
+      assert.doesNotMatch(closed, /Перенести срок|Дать отсрочку|Изменить цену/);
+      assert.match(closed, /Исправить платёж/);
+    },
+  );
+}

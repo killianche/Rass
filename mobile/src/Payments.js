@@ -8,7 +8,6 @@ import { onDay, report } from "./workday.mjs";
 import { View, Image, useWindowDimensions } from "react-native";
 import * as Picker from "expo-image-picker";
 import { File, Paths } from "expo-file-system";
-import { printAsync } from "expo-print";
 import {
   T,
   Small,
@@ -22,7 +21,6 @@ import {
   Tap,
   Button,
   Sheet,
-  Thumb,
   useStore,
   flex,
   styles,
@@ -867,94 +865,5 @@ export function History({ d, navigation }) {
         История взносов
       </Link>
     </>
-  );
-}
-const escapeHtml = (v) =>
-  String(v)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-export function Schedule({ route }) {
-  const { db } = useStore(),
-    d = db.deals.find((x) => x.id === route.params.id),
-    s = summary(d);
-  const [error, msg] = useState("");
-  async function print() {
-    try {
-      const client = db.clients.find((c) => c.id === d.clientId);
-      await printAsync({
-        html:
-          '<!DOCTYPE html><html lang="ru"><meta charset="utf-8"><style>body{font:16px sans-serif;margin:32px}table{width:100%;text-align:left}td,th{padding:9px 2px;border-bottom:1px solid #ddd}</style><h1>График № ' +
-          d.id +
-          "</h1><p>" +
-          escapeHtml(d.client) +
-          " · " +
-          escapeHtml(client.phone) +
-          "</p><p>" +
-          escapeHtml(description(d)) +
-          "</p><p>Первый взнос " +
-          money(d.deposit) +
-          " · По договору " +
-          money(d.total) +
-          "</p><table><thead><tr><th>Дата</th><th>Взнос</th><th>Получено</th><th>Осталось</th></tr></thead><tbody>" +
-          s.rows
-            .map(
-              (r) =>
-                "<tr><td>" +
-                date(r.date, true) +
-                "</td><td>" +
-                money(r.value) +
-                "</td><td>" +
-                money(r.value - r.rest) +
-                "</td><td>" +
-                money(r.rest) +
-                "</td></tr>",
-            )
-            .join("") +
-          "</tbody></table><p>" +
-          (d.returned ? "Исходный график до завершения · " : "") +
-          "Остаток по договору " +
-          money(s.rest) +
-          "</p></html>",
-      });
-    } catch {
-      msg("Печать отменена или недоступна.");
-    }
-  }
-  return (
-    <Page>
-      <Bar back="Назад">
-        <Link onPress={print}>Печать</Link>
-      </Bar>
-      <Heading>График</Heading>
-      <Problem message={error} />
-      <Buyer d={d} />
-      <Row style={sale.line}>
-        <Thumb item={d} />
-        <View style={flex}>
-          <T b>{d.name}</T>
-          <Small>{d.spec}</Small>
-        </View>
-        <T b>{money(d.price)}</T>
-      </Row>
-      <Pair label="Первый взнос" value={money(d.deposit)} />
-      <Pair label="По договору" value={money(d.total)} />
-      <Small style={sale.label}>
-        {d.returned ? "ИСХОДНЫЙ ГРАФИК ДО ЗАВЕРШЕНИЯ" : "СРОК И ПЛАНОВЫЙ ВЗНОС"}
-      </Small>
-      {s.rows.map((r) => (
-        <View key={r.date} style={sale.line}>
-          <Row adapt>
-            <T>{date(r.date, true)}</T>
-            <T b>{money(r.value)}</T>
-          </Row>
-          <Row adapt>
-            <Small>Получено {money(r.value - r.rest)}</Small>
-            <Small color={r.rest ? sub : good}>Осталось {money(r.rest)}</Small>
-          </Row>
-        </View>
-      ))}
-      <Pair label="Остаток по договору" value={money(s.rest)} b />
-    </Page>
   );
 }

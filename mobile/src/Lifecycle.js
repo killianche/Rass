@@ -4,16 +4,7 @@ import { Trail } from "./Timeline";
 import { submitCommand } from "./commands.mjs";
 import React, { useState, useRef } from "react";
 import { View } from "react-native";
-import {
-  CalendarDays,
-  CalendarClock,
-  RefreshCw,
-  ReceiptText,
-  Archive,
-  ArrowLeftRight,
-  PenLine,
-  X,
-} from "lucide-react-native";
+import { ReceiptText, ArrowLeftRight, PenLine, X } from "lucide-react-native";
 import {
   Page,
   Sheet,
@@ -66,106 +57,6 @@ function Buyer({ d }) {
         </Small>
       </View>
     </Row>
-  );
-}
-function Duo({ d }) {
-  const s = summary(d);
-  return (
-    <Row adapt style={sale.block}>
-      {[
-        ["Остаток", s.rest],
-        ["Из него просрочено", s.late],
-      ].map(([l, v], i) => (
-        <View key={l}>
-          <Small>{l}</Small>
-          <T b size={22} color={i && v ? rust : ink}>
-            {money(v)}
-          </T>
-        </View>
-      ))}
-    </Row>
-  );
-}
-export function Actions({ navigation, route }) {
-  const { db, pending, pendingDeals } = useStore(),
-    id = route.params.id,
-    d = db.deals.find((x) => x.id === id);
-  const go = (name, mode) => navigation.push(name, { id, mode });
-  return (
-    <Page>
-      <Bar back="К договору">
-        <Link onPress={() => go("Journal")}>Журнал</Link>
-      </Bar>
-      <Heading>Действия</Heading>
-      <Buyer d={d} />
-      <Duo d={d} />
-      {d.refundRequest && (
-        <Button onPress={() => go("Closure")}>
-          Ожидается выдача · {money(d.refundRequest.value)}
-        </Button>
-      )}
-      {!d.refundRequest && !d.returned && summary(d).rest > 0 && (
-        <>
-          {!!summary(d).late && !db.member && (
-            <Link onPress={() => go("StopPayments")}>
-              {d.stop ? "Проверить отметку" : "Отметить прекращение платежей"}
-            </Link>
-          )}
-          <Small style={sale.label}>УСЛОВИЯ</Small>
-          {pending?.dealId === id || pendingDeals?.includes(id) ? (
-            <Link
-              onPress={() =>
-                navigation.push("PaymentCheck", { id: pending.dealId })
-              }
-            >
-              Проверить ожидающий платёж
-            </Link>
-          ) : (
-            <MenuRow
-              title="Изменить цену"
-              detail="Закрыть по фактически полученной сумме"
-              icon={PenLine}
-              onPress={() => go("Settlement")}
-            />
-          )}
-          <MenuRow
-            title="Перенести срок"
-            detail="Изменить одну дату"
-            icon={CalendarDays}
-            onPress={() => go("Revision", "move")}
-          />
-          <MenuRow
-            title="Дать отсрочку"
-            detail="Сдвинуть все оставшиеся даты"
-            icon={CalendarClock}
-            onPress={() => go("Revision", "delay")}
-          />
-          <MenuRow
-            title="Пересчитать график"
-            detail="Новый срок или размер взноса"
-            icon={RefreshCw}
-            onPress={() => go("Revision", "count")}
-          />
-        </>
-      )}
-      {!d.returned && !d.refundRequest && (
-        <>
-          <Small style={sale.label}>УЧЁТ</Small>
-          <MenuRow
-            title="Исправить платёж"
-            detail="Сумма, дата или другой договор"
-            icon={ReceiptText}
-            onPress={() => go("Receipts")}
-          />
-          <MenuRow
-            title="Завершить договор"
-            detail="Возврат, расторжение или ошибка"
-            icon={Archive}
-            onPress={() => go("Closure")}
-          />
-        </>
-      )}
-    </Page>
   );
 }
 function useCommit(navigation, d) {
@@ -227,7 +118,7 @@ export function Revision({ navigation, route }) {
     : result?.after.next;
   return (
     <Page>
-      <Bar back="Действия" />
+      <Bar back="Рассрочка" />
       <Heading>{changeTitles[mode]}</Heading>
       {rows
         .filter((r) => r.rest && r.value > r.rest)
@@ -470,7 +361,7 @@ export function Receipts({ navigation, route }) {
     .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <Page>
-      <Bar back="Действия" />
+      <Bar back="Рассрочка" />
       <Heading>Платежи</Heading>
       <Buyer d={d} />
       {list.map((e) => (
@@ -1005,7 +896,7 @@ export function Settlement({
   }
   return (
     <Page>
-      <Bar back="Действия" />
+      <Bar back="Рассрочка" />
       <Heading>Изменить цену</Heading>
       <Buyer d={d} />
       <View style={sale.block}>
