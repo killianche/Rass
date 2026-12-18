@@ -1042,3 +1042,98 @@ test("Один договор с несколькими позициями • �
   assert.equal(sold.lines[1].qty, 2);
   assert.equal(summary(sold).rest, 36800);
 });
+
+test("Склад • последняя единица, сверка прав и повтор после перезапуска", async (t) => {
+  const { call, restart } = await setup(t);
+  const { token } = await call("register", user);
+  const send = (v, type, data, status = 200, as = token) =>
+    call("commands", cmd(v, type, data), as, status);
+  await send(0, "client", client);
+  const login = {
+    login: "manager.stock",
+    password: randomUUID(),
+    name: "Сотрудник",
+    rights: ["sales"],
+  };
+  await send(1, "staff", login);
+  const staff = await call("employee", { ...login, liveRights: true });
+  const goods = {
+    name: "Монитор",
+    service: false,
+    unit: "шт.",
+    variants: [["", 30000]],
+    market: {
+      category: "Мониторы",
+      fields: [],
+      rows: [{ stock: 1, sku: "MON" }],
+    },
+  };
+  await send(2, "item", goods, 403, staff.token);
+  const { db } = await send(2, "item", goods);
+  const row = db.items[0].market.rows[0];
+  const order = {
+    ...deal,
+    key: randomUUID(),
+    expectedPrice: 30000,
+    revision: 1,
+    variantId: row.id,
+    sku: row.sku,
+  };
+  await send(3, "deal", { ...order, qty: 2, price: 60000 }, 422);
+  await send(3, "deal", { ...order, variantId: "fake" }, 422);
+  await send(3, "deal", { ...order, revision: undefined }, 422);
+  const c = cmd(3, "deal", order);
+  const res = await Promise.allSettled([
+    call("commands", c, staff.token),
+    send(3, "deal", { ...order, key: randomUUID() }),
+  ]);
+  assert.equal(res.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(res.find((r) => r.status === "rejected").reason.actual, 409);
+  await restart();
+  const first = await call("state", null, token);
+  assert.equal(first.db.deals.length, 1);
+  assert.equal(first.db.items[0].market.rows[0].stock, 0);
+  if (res[0].status === "fulfilled") await call("commands", c, staff.token);
+  await send(4, "deal", { ...order, key: randomUUID(), revision: 2 }, 422);
+  const closed = await send(4, "close", {
+    id: first.db.deals[0].id,
+    input: {
+      kind: "return",
+      confirmed: true,
+      reason: "Возврат",
+      method: "Карта",
+    },
+  });
+  assert.equal(closed.db.items[0].market.rows[0].stock, 1);
+  assert.equal(closed.db.stockLog.filter((x) => x.dealId).length, 2);
+});
+
+test("Массовые действия • магазин, право, повтор, запрет новой продажи", async (t) => {
+  const { call } = await setup(t);
+  const { token, shopId } = await call("register", user);
+  const send = (v, type, data, status = 200, as = token) =>
+    call("commands", cmd(v, type, data), as, status);
+  await send(0, "client", client);
+  const login = {
+    login: "manager.bulk",
+    password: randomUUID(),
+    name: "Сотрудник",
+    rights: ["sales"],
+  };
+  await send(1, "staff", login);
+  const staff = await call("employee", { ...login, liveRights: true });
+  await send(2, "item", item);
+  const change = {
+    shopId,
+    operation: "disable",
+    rows: [{ id: 1, version: 0, revision: 0 }],
+  };
+  await send(3, "bulk", change, 403, staff.token);
+  await send(3, "bulk", { ...change, shopId: "wrong" }, 403);
+  const c = cmd(3, "bulk", change);
+  const result = await call("commands", c, token);
+  assert.equal(result.db.items[0].visibility, "disabled");
+  assert.equal((await call("commands", c, token)).db.catalogLog.length, 1);
+  await send(4, "deal", deal, 422);
+  await send(4, "bulk", { ...change, operation: "enable" }, 422);
+});

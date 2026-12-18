@@ -1,27 +1,24 @@
-import { PickSeveral } from "./Basket";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePreventRemove } from "@react-navigation/native";
+import { CatalogActions, Showcase, Status } from "./CatalogActions";
+import { statusOf, statuses } from "./bulk.mjs";
+import React, { useState } from "react";
+import { View } from "react-native";
+import { Plus, Minus, Check, ChevronRight } from "lucide-react-native";
+import { PickSeveral, selectionParams } from "./Basket";
 import { rubles } from "./rubles.mjs";
 import {
   quantityPrice,
   quantityInput,
   validQuantity,
   measured,
+  money,
+  quantityLabel,
+  saleLine,
 } from "./store.mjs";
 import { ArchiveLink, ArchiveNotice, ArchiveCard } from "./Archive";
-import { MenuRow } from "./Controls";
-import { submitCommand } from "./commands.mjs";
-import React, { useState } from "react";
-import { View } from "react-native";
-import * as Picker from "expo-image-picker";
-import { File, Paths } from "expo-file-system";
-import {
-  Box,
-  Wrench,
-  Plus,
-  Minus,
-  Check,
-  Camera,
-  X,
-} from "lucide-react-native";
+import { CancelSale, Step } from "./SaleUI";
+import { useFormKeyboard } from "./FormKeyboard";
 import {
   T,
   Small,
@@ -34,7 +31,6 @@ import {
   Button,
   Link,
   Field,
-  SearchBox,
   Thumb,
   Tap,
   Tabs,
@@ -46,439 +42,569 @@ import {
   paper,
   sub,
   soft,
+  Sheet,
 } from "./ui";
-import { CancelSale, Step } from "./SaleUI";
-import { saveItem, money, key, quantityLabel } from "./store.mjs";
-export function ProductRow({ item, qty, variant = 0, choose, picker, price }) {
+import {
+  combinations,
+  categoryOf,
+  normalize,
+  searchCatalog,
+  findVariant,
+  displayPrice,
+  available,
+  variantRow,
+  negotiable,
+} from "./market.mjs";
+import { SearchField, Option, Chip, Title, muted, line } from "./MarketFields";
+export { Editor } from "./MarketEditor";
+export function ProductRow({
+  item,
+  qty,
+  variant = 0,
+  choose,
+  picker,
+  price,
+  manage,
+  checked,
+}) {
   const [label, value] = item.variants[variant],
-    multiple = item.variants.length > 1;
+    meta = variantRow(item, variant);
+  const listed = displayPrice(item);
   const detail = qty
-    ? [label, quantityLabel(qty, item.unit)].filter(Boolean).join(" · ")
+    ? [label, quantityLabel(qty, item.unit), meta?.sku]
+        .filter(Boolean)
+        .join(" · ")
     : picker
       ? label || item.unit
-      : (item.service ? "Услуга" : "Товар") +
-        (multiple ? " · " + item.variants.length + " варианта" : "");
+      : item.market?.category || categoryOf(item);
+  const amount = qty
+    ? (price ?? quantityPrice(value, qty))
+    : picker
+      ? value
+      : listed.price;
+  const empty = !qty && (picker ? !available(item, variant) : listed.empty);
   const row = (
     <Row adapt>
       <Row style={{ flexShrink: 1, gap: 12 }}>
-        <Thumb item={item} size={picker ? 48 : 58} />
+        {checked !== undefined && (
+          <View
+            style={[
+              styles.center,
+              {
+                width: 23,
+                height: 23,
+                borderWidth: 1,
+                borderColor: checked ? ink : sub,
+                borderRadius: 12,
+                backgroundColor: checked ? ink : "#fff",
+              },
+            ]}
+          >
+            {checked && <Check size={16} color="#fff" />}
+          </View>
+        )}
+        <Thumb item={item} size={picker ? 48 : 57} />
         <View style={{ gap: 5, flexShrink: 1 }}>
           <T b>{item.name}</T>
-          <Small>{detail}</Small>
+          {manage ? (
+            <Status item={item} />
+          ) : (
+            <Small color={muted} size={14}>
+              {detail}
+            </Small>
+          )}
         </View>
       </Row>
-      <View style={{ alignItems: "flex-end" }}>
-        <T b>
-          {multiple && !qty && !picker ? "от " : ""}
-          {money(
-            qty
-              ? (price ?? quantityPrice(value, qty))
-              : picker
-                ? value
-                : Math.min(...item.variants.map((x) => x[1])),
-          )}
-        </T>
-        {!qty && !picker && (
-          <Small>за {item.unit === "услуга" ? "услугу" : item.unit}</Small>
+      <Row style={{ flexShrink: 1 }}>
+        <View style={{ alignItems: "flex-end", flexShrink: 1 }}>
+          <T b size={16}>
+            {amount
+              ? (!qty && !picker && listed.from ? "от " : "") + money(amount)
+              : "По договорённости"}
+          </T>
+          {empty &&
+          (!manage || !["disabled", "trash"].includes(statusOf(item))) ? (
+            <Small size={14} color={rust}>
+              Нет в наличии
+            </Small>
+          ) : !qty &&
+            !picker &&
+            item.unit !== "шт." &&
+            item.unit !== "услуга" ? (
+            <Small>за {item.unit}</Small>
+          ) : null}
+        </View>
+        {choose && !picker && checked === undefined && (
+          <ChevronRight color={ink} size={16} />
         )}
-      </View>
+      </Row>
     </Row>
   );
-  const style = [styles.line, { paddingVertical: 13 }];
+  const style = [styles.line, { paddingVertical: 13, borderColor: line }];
   return choose ? (
-    <Tap style={style} onPress={choose}>
+    <Tap
+      style={style}
+      onPress={choose}
+      {...(checked !== undefined
+        ? { accessibilityRole: "checkbox", accessibilityState: { checked } }
+        : {})}
+    >
       {row}
     </Tap>
   ) : (
     <View style={style}>{row}</View>
   );
 }
-export function Catalog({ navigation, route }) {
+const orders = [
+  "По умолчанию",
+  "Сначала дешевле",
+  "Сначала дороже",
+  "По алфавиту",
+];
+export function Catalog({ navigation, route, staffHeader }) {
   const { db } = useStore(),
     [filter, choose] = useState(0),
-    [q, search] = useState("");
-  const clientId = route.params?.clientId;
-  if (clientId && !db.items.some((i) => !i.archivedAt))
+    [q, search] = useState(""),
+    [category, setCategory] = useState(""),
+    [order, sort] = useState(0),
+    [popup, open] = useState(""),
+    [keyword, query] = useState("");
+  const clientId = route.params?.clientId,
+    staff = !!db.member;
+  const manage = !clientId && (!staff || db.member.rights.includes("catalog"));
+  const [status, showStatus] = useState(""),
+    [selection, select] = useState(null),
+    [batch, setBatch] = useState(null);
+  const safe = useSafeAreaInsets(),
+    trash = status === "trash";
+  const active = React.useMemo(
+    () =>
+      db.items.filter((x) =>
+        manage
+          ? status
+            ? statusOf(x) === status
+            : !x.archivedAt
+          : !x.archivedAt && x.visibility !== "disabled",
+      ),
+    [db.items, manage, status],
+  );
+  const counts = React.useMemo(() => {
+    const n = new Map();
+    for (const i of active)
+      n.set(categoryOf(i), (n.get(categoryOf(i)) || 0) + 1);
+    return n;
+  }, [active]);
+  const cat = counts.has(category) ? category : "";
+  const items = React.useMemo(
+    () =>
+      searchCatalog(active, q, cat, order, trash).filter(
+        (x) => !filter || x.service === (filter === 2),
+      ),
+    [active, q, cat, order, filter, trash],
+  );
+  const selected = selection ? items.filter((i) => selection.has(i.id)) : [];
+  React.useEffect(() => {
+    if (selection && selected.length !== selection.size)
+      select(new Set(selected.map((i) => i.id)));
+  }, [items, selection]);
+  function toggle(id) {
+    const next = new Set(selection);
+    if (!next.delete(id)) next.add(id);
+    select(next);
+  }
+  function reset(value = "") {
+    showStatus(value);
+    setCategory("");
+    choose(0);
+    search("");
+    select(null);
+  }
+  usePreventRemove(!!selection || trash, () => {
+    if (batch) setBatch(null);
+    else if (selection) select(null);
+    else reset();
+  });
+  const add = () =>
+    navigation.push(
+      "Editor",
+      clientId ? { clientId, estimate: route.params?.estimate } : undefined,
+    );
+  const close = () => {
+    open("");
+    query("");
+  };
+  if (clientId && !active.length) {
+    const canCreate = !staff || db.member.rights.includes("catalog");
     return (
-      <Page>
+      <Page bg="#fff">
         <Step n={2} />
         <Heading>Товар или услуга</Heading>
-        <Small style={{ marginVertical: 16 }}>
-          Добавьте первую позицию. Она сохранится в каталоге для следующих
-          продаж.
-        </Small>
-        <MenuRow
-          icon={Box}
-          title="Товар"
-          detail="Например, телефон или холодильник"
-          onPress={() =>
-            navigation.push("Editor", { clientId, service: false })
-          }
-        />
-        <MenuRow
-          icon={Wrench}
-          title="Услуга"
-          detail="Например, монтаж отопления"
-          onPress={() => navigation.push("Editor", { clientId, service: true })}
-        />
+        {canCreate ? (
+          <>
+            <Small>Добавьте первую позицию для этой рассрочки.</Small>
+            <Option
+              title="Товар"
+              note="Категория, характеристики и цена"
+              choose={() =>
+                navigation.push("Editor", {
+                  clientId,
+                  service: false,
+                  estimate: route.params?.estimate,
+                })
+              }
+            />
+            <Option
+              title="Услуга"
+              note="Сфера услуг и стоимость"
+              choose={() =>
+                navigation.push("Editor", {
+                  clientId,
+                  service: true,
+                  estimate: route.params?.estimate,
+                })
+              }
+            />
+          </>
+        ) : (
+          <Small>Нет доступных позиций. Обратитесь к владельцу магазина.</Small>
+        )}
       </Page>
     );
-  const items = db.items
-    .filter((i) => !i.archivedAt)
-    .filter(
-      (x) =>
-        (!filter || x.service === (filter === 2)) &&
-        [x.name, ...x.variants.map((v) => v[0])]
-          .join(" ")
-          .toLowerCase()
-          .includes(q.trim().toLowerCase()),
-    );
-  return (
-    <Page>
+  }
+  const header = (
+    <>
       {clientId ? (
         <>
           <Step n={2} />
           <Heading>Товар или услуга</Heading>
-          <SearchBox text={q} set={search} placeholder="Названия и варианты" />
-          <Row adapt>
-            <PickSeveral navigation={navigation} clientId={clientId} />
-            <Link
-              style={{ alignSelf: "flex-start" }}
-              icon={Plus}
-              onPress={() => navigation.push("Editor", { clientId })}
-            >
-              Добавить в каталог
-            </Link>
-          </Row>
         </>
       ) : (
         <>
-          <Bar back={route.params?.newDeal ? "Рассрочки" : "Ещё"}>
-            <Add
-              onPress={() => navigation.push("Editor")}
-              label="Новая позиция"
+          {staffHeader ?? (
+            <Bar back={route.params?.newDeal ? "Рассрочки" : "Ещё"}>
+              {manage && <Link onPress={() => open("preview")}>Витрина</Link>}
+            </Bar>
+          )}
+          <Row adapt>
+            <T size={31} b style={{ letterSpacing: -1.25 }}>
+              {trash ? "Корзина" : "Каталог"}
+            </T>
+            <Row>
+              {manage && (
+                <Link onPress={() => select(selection ? null : new Set())}>
+                  {selection ? "Отмена" : "Выбрать"}
+                </Link>
+              )}
+              {manage && !selection && !trash && (
+                <Add
+                  label={staff ? "Добавить позицию" : "Новая позиция"}
+                  onPress={add}
+                />
+              )}
+            </Row>
+          </Row>
+          {!staff && (
+            <ArchiveNotice
+              navigation={navigation}
+              route={route}
+              restoreFilters={() => {
+                search(q);
+                choose(filter);
+                setCategory(category);
+                sort(order);
+              }}
             />
-          </Bar>
-          <Heading>Каталог</Heading>
-          <ArchiveNotice
+          )}
+        </>
+      )}
+      <SearchField
+        value={q}
+        set={search}
+        label={clientId ? "Названия и варианты" : "Название или вариант"}
+        hint="Товар, услуга или характеристика"
+      />
+      {clientId && (
+        <Row adapt>
+          <PickSeveral
             navigation={navigation}
-            route={route}
-            restoreFilters={() => {
-              search(q);
-              choose(filter);
-            }}
+            clientId={clientId}
+            estimate={route.params?.estimate}
           />
-          <SearchBox text={q} set={search} placeholder="Название или вариант" />
+          {(!staff || db.member.rights.includes("catalog")) && (
+            <Link onPress={add}>Добавить в каталог</Link>
+          )}
+        </Row>
+      )}
+      {(active.length > 0 || status) && (
+        <Row style={{ flexWrap: "wrap", justifyContent: "flex-start", gap: 7 }}>
+          {manage && (
+            <Chip
+              round
+              value={statuses[status] ?? "Все статусы"}
+              active={!!status}
+              choose={() => open("status")}
+            />
+          )}
+          {counts.size > 1 && (
+            <Chip
+              round
+              value={cat || "Категория"}
+              active={!!cat}
+              choose={() => open("category")}
+            />
+          )}
+          <Chip
+            round
+            value={order ? orders[order] : "Порядок"}
+            active={!!order}
+            choose={() => open("order")}
+          />
+        </Row>
+      )}
+      {!clientId &&
+        !status &&
+        !selection &&
+        active.every((x) => !x.market) &&
+        counts.has("Товары") &&
+        counts.has("Услуги") && (
           <Tabs
             labels={["Все", "Товары", "Услуги"]}
             index={filter}
-            set={choose}
+            set={(i) => {
+              setCategory("");
+              choose(i);
+            }}
             counts={[]}
           />
-          <Row style={{ marginTop: 8, minHeight: 48 }}>
-            <Small size={12} b>
-              ТОВАРЫ И УСЛУГИ · {items.length}
-            </Small>
-            <ArchiveLink kind="item" navigation={navigation} />
-          </Row>
-        </>
-      )}
-      {items.map((x) => (
-        <ProductRow
-          key={x.id}
-          item={x}
-          choose={() => navigation.push("Item", { id: x.id, clientId })}
-        />
-      ))}
-      <Small style={{ marginTop: 16 }}>
-        {items.length
-          ? "Выберите позицию для расчёта рассрочки."
-          : "Позиции не найдены"}
-      </Small>
-    </Page>
-  );
-}
-export function Editor({ route, navigation }) {
-  const { db, commit } = useStore(),
-    original = db.items.find((x) => x.id === route.params?.id);
-  const [item, set] = useState(
-    () =>
-      original || {
-        name: "",
-        desc: "",
-        service: !!route.params?.service,
-        unit: route.params?.service ? "услуга" : "шт.",
-        icon: route.params?.service ? "tool" : "box",
-        variants: [["", ""]],
-      },
-  );
-  const [error, msg] = useState(""),
-    [busy, wait] = useState(false);
-  const update = (patch) => {
-    set((old) => ({ ...old, ...patch }));
-    msg("");
-  };
-  const unitsList = ["услуга", "м²", "м", "час", "точку"];
-  const unitNames = [
-    "Фиксированная цена",
-    "За м²",
-    "За метр",
-    "За час",
-    "За точку",
-  ];
-  function change(i, k, str) {
-    update({
-      variants: item.variants.map((a, j) =>
-        i === j ? a.map((v, t) => (t === k ? str : v)) : a,
-      ),
-    });
-  }
-  async function photo() {
-    try {
-      wait(true);
-      const result = await Picker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        quality: 0.8,
-        base64: !!commit.remote,
-      });
-      if (!result.canceled)
-        update({
-          photo: commit.remote
-            ? "data:image/jpeg;base64," + result.assets[0].base64
-            : result.assets[0].uri,
-        });
-    } catch {
-      msg("Не удалось открыть фото. Проверьте доступ к галерее.");
-    } finally {
-      wait(false);
-    }
-  }
-  function save() {
-    try {
-      const normalized = {
-        ...item,
-        variants: item.variants.map(([label, v]) => [label, rubles(v)]),
-      };
-      const next = saveItem(db, normalized);
-      const stored = original
-        ? next.items.find((x) => x.id === original.id)
-        : next.items[0];
-      if (
-        !commit.remote &&
-        typeof item.photo === "string" &&
-        item.photo !== original?.photo
-      ) {
-        const src = new File(item.photo),
-          file = new File(
-            Paths.document,
-            "image-" + key() + (src.extension || ".jpg"),
-          );
-        src.copy(file);
-        stored.photo = file.uri;
-      }
-      submitCommand(
-        commit,
-        "item",
-        { ...normalized, photo: stored.photo },
-        (confirmed) => {
-          if (original || confirmed.member) navigation.goBack();
-          else
-            navigation.replace("Item", {
-              id: confirmed.items[0].id,
-              clientId: route.params?.clientId,
-              fromCalc: route.params?.fromCalc,
-            });
-        },
-      );
-    } catch (e) {
-      msg(e.message);
-    }
-  }
-  return (
-    <Page>
-      <Bar back="Отмена">
-        <Link disabled={busy} onPress={save}>
-          Сохранить
-        </Link>
-      </Bar>
-      <Heading>{original ? "Изменить позицию" : "Новая позиция"}</Heading>
-      <Row
-        style={{ padding: 4, borderRadius: 14, backgroundColor: soft, gap: 0 }}
-      >
-        {["Товар", "Услуга"].map((l, i) => (
-          <Tap
-            key={l}
-            accessibilityState={{ selected: item.service === !!i }}
-            style={[
-              flex,
-              {
-                borderRadius: 11,
-                backgroundColor: item.service === !!i ? paper : soft,
-              },
-            ]}
-            onPress={() => {
-              if (item.service !== !!i)
-                update({
-                  service: !!i,
-                  unit: i ? "услуга" : "шт.",
-                  icon: i ? "tool" : "box",
-                });
-            }}
-          >
-            <T b center>
-              {l}
+        )}
+      <Row adapt style={{ marginVertical: 9 }}>
+        {selection ? (
+          <>
+            <T b>
+              Выбрано {selected.length} из {items.length}
             </T>
-          </Tap>
-        ))}
-      </Row>
-      {!!error && (
-        <T color={rust} accessibilityRole="alert" style={{ marginTop: 12 }}>
-          {error}
-        </T>
-      )}
-      <Tap disabled={busy} style={{ marginVertical: 18 }} onPress={photo}>
-        <Row style={{ justifyContent: "flex-start", gap: 15 }}>
-          {item.photo != null ? (
-            <Thumb item={item} size={74} />
-          ) : (
-            <View
-              style={[
-                styles.center,
-                {
-                  width: 74,
-                  height: 74,
-                  borderRadius: 14,
-                  backgroundColor: "#efe4d4",
-                },
-              ]}
-            >
-              <Camera color={rust} size={27} />
-            </View>
-          )}
-          <View style={{ gap: 6 }}>
-            <T color={rust}>Выбрать фото</T>
-            <Small>Необязательно</Small>
-          </View>
-        </Row>
-      </Tap>
-      <Small>Название</Small>
-      <Field
-        label="Название"
-        value={item.name}
-        set={(name) => update({ name })}
-        maxLength={140}
-        style={{ marginTop: 7, marginBottom: 18 }}
-      />
-      <Small>{item.service ? "Что входит в работу" : "Описание"}</Small>
-      <Field
-        label="Описание"
-        value={item.desc}
-        set={(desc) => update({ desc })}
-        multiline
-        maxLength={1200}
-        style={{
-          minHeight: 85,
-          marginTop: 7,
-          marginBottom: 18,
-          textAlignVertical: "top",
-        }}
-      />
-      {item.service && (
-        <>
-          <Small>Как считать стоимость</Small>
-          <Row
-            style={{
-              flexWrap: "wrap",
-              justifyContent: "flex-start",
-              marginTop: 8,
-            }}
-          >
-            {unitsList.map((unit, i) => (
-              <Tap
-                key={unit}
-                accessibilityState={{ selected: item.unit === unit }}
-                style={{
-                  paddingHorizontal: 12,
-                  borderRadius: 24,
-                  backgroundColor: item.unit === unit ? ink : soft,
-                }}
-                onPress={() => update({ unit })}
-              >
-                <T b size={15} color={item.unit === unit ? paper : ink}>
-                  {unitNames[i]}
-                </T>
-              </Tap>
-            ))}
-          </Row>
-        </>
-      )}
-      <Hr space={20} />
-      <Row>
-        <T size={18} b>
-          {item.variants.length === 1 ? "Цена" : "Варианты"}
-        </T>
-        <Small>₽ за {item.unit === "услуга" ? "услугу" : item.unit}</Small>
-      </Row>
-      <Small style={{ marginTop: 6, marginBottom: 14 }}>
-        {item.variants.length === 1
-          ? "Если цена одна, достаточно указать сумму."
-          : "У каждого варианта своя цена."}
-      </Small>
-      {item.variants.map(([label, v], i) => (
-        <Row key={i} style={{ marginBottom: 10, gap: 6 }}>
-          {(item.variants.length > 1 || !!label) && (
-            <Field
-              label={"Вариант " + (i + 1)}
-              placeholder="Вариант"
-              style={flex}
-              value={label}
-              set={(s) => change(i, 0, s)}
-            />
-          )}
-          <Field
-            label={"Цена " + (i + 1)}
-            numeric
-            style={{
-              width: item.variants.length === 1 && !label ? "100%" : "36%",
-              textAlign: "right",
-            }}
-            placeholder="Цена"
-            value={
-              typeof v === "string"
-                ? v
-                : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ")
-            }
-            set={(s) => change(i, 1, s)}
-          />
-          {item.variants.length > 1 && (
-            <Tap
-              label="Убрать вариант"
-              hitSlop={4}
-              style={{ width: 32, alignItems: "center" }}
+            <Link
+              disabled={!items.length}
               onPress={() =>
-                update({ variants: item.variants.filter((_, j) => j !== i) })
+                select(
+                  new Set(
+                    selected.length === items.length
+                      ? []
+                      : items.map((i) => i.id),
+                  ),
+                )
               }
             >
-              <X size={16} color={sub} />
-            </Tap>
-          )}
-        </Row>
+              {!!items.length && selected.length === items.length
+                ? "Снять выбор"
+                : "Выбрать все"}
+            </Link>
+          </>
+        ) : (
+          <>
+            <Small>
+              {q ? "Найдено" : "Позиций"} · {items.length}
+            </Small>
+            {manage && !staff && (
+              <Link color={sub} onPress={() => reset(trash ? "" : "trash")}>
+                {trash ? "В каталог" : "Корзина"}
+              </Link>
+            )}
+          </>
+        )}
+      </Row>
+    </>
+  );
+  return (
+    <>
+      <Page
+        bg="#fff"
+        refresh={!clientId}
+        list={{
+          data: items,
+          keyExtractor: (x) => String(x.id),
+          initialNumToRender: 10,
+          windowSize: 5,
+          ListHeaderComponent: header,
+          ListEmptyComponent: (
+            <View>
+              <Small>
+                {trash
+                  ? "Корзина пуста"
+                  : status
+                    ? "Позиции не найдены"
+                    : active.length
+                      ? "Позиции не найдены"
+                      : "Добавьте первую позицию в каталог."}
+              </Small>
+              {active.length || status ? (
+                <Link
+                  onPress={() => {
+                    reset();
+                  }}
+                >
+                  Сбросить фильтры
+                </Link>
+              ) : (
+                (!staff || db.member.rights.includes("catalog")) && (
+                  <Link onPress={add}>Добавить в каталог</Link>
+                )
+              )}
+            </View>
+          ),
+          renderItem: ({ item: x }) => (
+            <ProductRow
+              item={x}
+              manage={manage}
+              checked={selection ? selection.has(x.id) : undefined}
+              choose={() => {
+                if (selection) return toggle(x.id);
+                if (trash)
+                  return navigation.push("ArchiveCard", {
+                    kind: "item",
+                    id: x.id,
+                  });
+                const variant = findVariant(x, q);
+                const opts = q.trim() || x.market ? { variant } : {};
+                if (staff)
+                  return clientId
+                    ? navigation.push("StaffVariant", {
+                        ...route.params,
+                        item: x.id,
+                        ...opts,
+                      })
+                    : navigation.push("Editor", { id: x.id });
+                navigation.push("Item", { id: x.id, clientId, ...opts });
+              }}
+            />
+          ),
+        }}
+      />
+      {selection && (
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingBottom: Math.max(12, safe.bottom),
+            paddingTop: 10,
+            backgroundColor: "#fff",
+          }}
+        >
+          <Button
+            disabled={!selected.length}
+            onPress={() => setBatch(selected)}
+          >
+            Действия · {selected.length}
+          </Button>
+        </View>
+      )}
+      {batch && (
+        <CatalogActions
+          items={batch}
+          close={() => setBatch(null)}
+          finish={() => {
+            setBatch(null);
+            select(null);
+          }}
+        />
+      )}
+      {popup === "preview" && <Showcase close={close} />}
+      <Sheet title="Статус" show={popup === "status"} close={close}>
+        {["", "shown", "hidden", "disabled"].map((k) => (
+          <Option
+            key={k}
+            title={statuses[k] ?? "Все статусы"}
+            selected={status === k}
+            choose={() => {
+              showStatus(k);
+              choose(0);
+              setCategory("");
+              close();
+            }}
+          />
+        ))}
+      </Sheet>
+      <Sheet title="Категория" show={popup === "category"} close={close}>
+        <SearchField label="Найти категорию" value={keyword} set={query} />
+        {["", ...counts.keys()]
+          .filter((x) => !x || normalize(x).includes(normalize(keyword)))
+          .map((x) => (
+            <Option
+              key={x}
+              title={x || "Все категории"}
+              detail={x ? String(counts.get(x)) : ""}
+              selected={cat === x}
+              choose={() => {
+                setCategory(x);
+                choose(0);
+                close();
+              }}
+            />
+          ))}
+      </Sheet>
+      <Sheet title="Сортировка" show={popup === "order"} close={close}>
+        {orders.map((label, i) => (
+          <Option
+            key={label}
+            title={label}
+            selected={i === order}
+            choose={() => {
+              sort(i);
+              close();
+            }}
+          />
+        ))}
+      </Sheet>
+    </>
+  );
+}
+export function Configuration({ item, index, select }) {
+  const { fields } = item.market;
+  const combos = React.useMemo(() => combinations(fields), [fields]);
+  const values = combos[index] ?? combos[0];
+  const change = (i, value) =>
+    select(
+      combos.findIndex((row) =>
+        row.every((v, j) => v === (i === j ? value : values[j])),
+      ),
+    );
+  return (
+    <>
+      {fields.map(([name, ...options], i) => (
+        <View key={name}>
+          <Title>{name}</Title>
+          <Row
+            style={{ flexWrap: "wrap", justifyContent: "flex-start", gap: 7 }}
+          >
+            {options.map((option) => (
+              <Chip
+                key={option}
+                value={option}
+                active={values[i] === option}
+                choose={() => change(i, option)}
+              />
+            ))}
+          </Row>
+        </View>
       ))}
-      <Link
-        icon={Plus}
-        style={{ alignSelf: "flex-start" }}
-        onPress={() => update({ variants: [...item.variants, ["", ""]] })}
-      >
-        Добавить вариант
-      </Link>
-    </Page>
+    </>
   );
 }
 export function Item({ navigation, route }) {
   const { db } = useStore(),
     item = db.items.find((x) => x.id === route.params.id);
-  const [choice, set] = useState(route.params.variant ?? 0),
+  const [choice, set] = useState(
+      () => route.params.variant ?? (item?.market ? findVariant(item) : 0),
+    ),
     [qty, amount] = useState(String(route.params.qty ?? 1));
+  const [agreed, agree] = useState("");
+  const form = useFormKeyboard(1);
+  const staff = !!db.member;
+  if (!item)
+    return (
+      <Page>
+        <Small>Позиция недоступна.</Small>
+      </Page>
+    );
   if (item?.archivedAt)
     return (
       <ArchiveCard
@@ -487,26 +613,38 @@ export function Item({ navigation, route }) {
       />
     );
   const v = choice < item.variants.length ? choice : 0;
-  const rate = item.variants[v][1],
+  const missing = v < 0 || variantRow(item, v)?.enabled === false;
+  const ask = negotiable(item);
+  const rate = ask ? rubles(agreed) : item.variants[v]?.[1],
     n = quantityInput(qty),
     total = quantityPrice(rate, n);
-  const ok = validQuantity(n, item.unit) && total >= 1 && total <= 1e9;
+  const ok =
+    available(item, v, n) &&
+    validQuantity(n, item.unit) &&
+    total >= 1 &&
+    total <= 1e9;
   return (
-    <Page>
-      <Bar
-        back={
-          route.params.search
-            ? "Поиск"
-            : route.params.fromCalc
-              ? "Калькулятор"
-              : "Каталог"
-        }
-      >
-        <Link onPress={() => navigation.push("Editor", { id: item.id })}>
-          Изменить
-        </Link>
-        {route.params.clientId != null && <CancelSale />}
-      </Bar>
+    <Page form={form}>
+      {staff ? (
+        <Step n={2} />
+      ) : (
+        <Bar
+          back={
+            route.params.search
+              ? "Поиск"
+              : route.params.fromCalc
+                ? "Калькулятор"
+                : "Каталог"
+          }
+        >
+          {!route.params.clientId && (
+            <Link onPress={() => navigation.push("Editor", { id: item.id })}>
+              Изменить
+            </Link>
+          )}
+          {route.params.clientId != null && <CancelSale />}
+        </Bar>
+      )}
       <Row style={{ justifyContent: "flex-start", gap: 15, marginTop: 12 }}>
         <Thumb item={item} size={80} />
         <View style={flex}>
@@ -516,6 +654,9 @@ export function Item({ navigation, route }) {
           </T>
         </View>
       </Row>
+      {item.visibility === "disabled" && (
+        <Small color={rust}>Отключено для новых продаж</Small>
+      )}
       {!!item.desc && (
         <T color={sub} style={{ marginTop: 19, lineHeight: 21 }}>
           {item.desc}
@@ -525,39 +666,99 @@ export function Item({ navigation, route }) {
       <T b size={18}>
         {item.variants.length > 1 ? "Выберите вариант" : "Цена"}
       </T>
-      {item.variants.map(([name, price], i) => (
-        <Tap
-          key={i}
-          onPress={() => set(i)}
-          accessibilityState={{ selected: v === i }}
-          style={[styles.line, { paddingVertical: 13 }]}
-        >
-          <Row>
-            <View
-              style={[
-                styles.center,
-                {
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: v === i ? rust : sub,
-                  backgroundColor: v === i ? rust : paper,
-                  width: 21,
-                  height: 21,
-                },
-              ]}
-            >
-              {v === i && <Check color={paper} size={14} />}
-            </View>
-            <T b color={v === i ? rust : ink} style={flex}>
-              {name || item.name}
-            </T>
-            <View style={{ alignItems: "flex-end" }}>
-              <T b>{money(price)}</T>
-              <Small>за {item.unit === "услуга" ? "услугу" : item.unit}</Small>
-            </View>
-          </Row>
-        </Tap>
-      ))}
+      {ask ? (
+        <Field
+          {...form.input(0)}
+          label="Стоимость услуги, ₽"
+          numeric
+          value={agreed}
+          set={agree}
+          style={{ marginVertical: 12 }}
+          placeholder="Стоимость услуги, ₽"
+        />
+      ) : item.market?.fields.length ? (
+        <Configuration
+          key={item.revision}
+          item={item}
+          index={v}
+          select={(i) => {
+            set(i);
+            amount("1");
+          }}
+        />
+      ) : (
+        item.variants.map(([name, price], i) => (
+          <Tap
+            key={i}
+            onPress={() => set(i)}
+            accessibilityState={{ selected: v === i }}
+            style={[styles.line, { paddingVertical: 13 }]}
+          >
+            <Row>
+              <View
+                style={[
+                  styles.center,
+                  {
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: v === i ? rust : sub,
+                    backgroundColor: v === i ? rust : paper,
+                    width: 21,
+                    height: 21,
+                  },
+                ]}
+              >
+                {v === i && <Check color={paper} size={14} />}
+              </View>
+              <T b color={v === i ? rust : ink} style={flex}>
+                {name || item.name}
+              </T>
+              <View style={{ alignItems: "flex-end" }}>
+                <T b>{money(price)}</T>
+                <Small>
+                  за {item.unit === "услуга" ? "услугу" : item.unit}
+                </Small>
+              </View>
+            </Row>
+          </Tap>
+        ))
+      )}
+      {item.market && !ask && (
+        <View style={{ marginTop: 16, gap: 6 }}>
+          {missing ? (
+            <Small color={rust}>Нет такого варианта</Small>
+          ) : (
+            <>
+              <Row adapt>
+                <Small>Артикул · {variantRow(item, v).sku}</Small>
+                <T b>{money(rate)}</T>
+              </Row>
+              {variantRow(item, v).stock != null && (
+                <Small color={available(item, v, n) ? sub : rust}>
+                  {variantRow(item, v).stock
+                    ? "В наличии · " + variantRow(item, v).stock + " шт."
+                    : "Нет в наличии"}
+                </Small>
+              )}
+            </>
+          )}
+          {!available(item, v) &&
+            item.variants.map(
+              ([label, price], j) =>
+                available(item, j) && (
+                  <Link
+                    key={j}
+                    onPress={() => {
+                      set(j);
+                      amount("1");
+                    }}
+                  >
+                    {label} · {money(price)}
+                  </Link>
+                ),
+            )}
+        </View>
+      )}
       {item.unit === "услуга" ? (
         <T style={{ marginVertical: 16 }}>1 услуга</T>
       ) : (
@@ -578,6 +779,7 @@ export function Item({ navigation, route }) {
               <Minus size={18} color={ink} />
             </Tap>
             <Field
+              {...form.input(0)}
               keyboardType={measured(item.unit) ? "decimal-pad" : "number-pad"}
               selectTextOnFocus
               label="Количество"
@@ -612,19 +814,28 @@ export function Item({ navigation, route }) {
       <Button
         disabled={!ok}
         style={{ marginVertical: 20 }}
-        onPress={() =>
-          route.params.clientId
-            ? navigation.push("Checkout", {
-                item: item.id,
-                qty: n,
-                variant: v,
-                clientId: route.params.clientId,
-              })
-            : navigation.push("Clients", {
-                pick: true,
-                product: { item: item.id, qty: n, variant: v },
-              })
-        }
+        onPress={() => {
+          const product =
+            item.market || ask
+              ? selectionParams([saleLine(item, v, n, total)])
+              : { item: item.id, qty: n, variant: v };
+          const estimate = route.params.estimate;
+          if (estimate) {
+            const { base, ...rest } = estimate;
+            Object.assign(product, rest);
+            if (estimate.depositRate != null)
+              product.deposit = Math.round(
+                (estimate.depositRate * total) / 100,
+              );
+            if (base !== total) delete product.fixed;
+          }
+          if (route.params.clientId)
+            navigation.push("Checkout", {
+              ...product,
+              clientId: route.params.clientId,
+            });
+          else navigation.push("Clients", { pick: true, product });
+        }}
       >
         {route.params.clientId ? "Выбрать условия" : "Выбрать покупателя"}
       </Button>

@@ -13,6 +13,7 @@ function fields(obj, names) {
       k === "photo" ||
       k === "rows" ||
       k === "lines" ||
+      k === "market" ||
       k === "variants" ||
       k === "plan" ||
       k === "input" ||
@@ -26,6 +27,7 @@ function fields(obj, names) {
         "pct",
         "qty",
         "unitRate",
+        "revision",
         "price",
         "expectedPrice",
         "fixed",
@@ -99,13 +101,45 @@ export function execute(db, cmd, media) {
       check(!x.id || Number.isInteger(x.id));
       if (media?.verifiedPassport) x.hasPassport = true;
       break;
+    case "bulk":
+      check(
+        x &&
+          typeof x.operation === "string" &&
+          Array.isArray(x.rows) &&
+          x.rows.every(
+            (r) =>
+              r &&
+              typeof r === "object" &&
+              Number.isSafeInteger(r.id) &&
+              Number.isSafeInteger(r.version) &&
+              Number.isSafeInteger(r.revision) &&
+              Object.keys(r).every((k) =>
+                [
+                  "id",
+                  "version",
+                  "revision",
+                  ...(x.operation === "prices" ? ["prices"] : []),
+                ].includes(k),
+              ),
+          ),
+      );
+      break;
     case "item":
-      fields(x, "id name desc unit service variants photo icon");
-      check(!x.id || db.items.some((i) => i.id === x.id));
+      fields(
+        x,
+        "id name desc unit service variants photo icon market revision",
+      );
+      check(x.id === undefined || db.items.some((i) => i.id === x.id));
+      check(
+        x.market === undefined ||
+          (x.market &&
+            typeof x.market === "object" &&
+            !Array.isArray(x.market)),
+      );
       check(["шт.", "услуга", "м²", "м", "час", "точку"].includes(x.unit));
       check(
         Array.isArray(x.variants) &&
-          x.variants.length <= 100 &&
+          x.variants.length <= (x.market ? 1000 : 100) &&
           x.variants.every(
             (v) =>
               Array.isArray(v) &&
@@ -125,7 +159,7 @@ export function execute(db, cmd, media) {
     case "deal":
       fields(
         x,
-        "key lines item variant qty clientId price expectedPrice deposit depositMethod months pct pricing fixed rows manual draftKey",
+        "key lines item variantId sku revision variant qty clientId price expectedPrice deposit depositMethod months pct pricing fixed rows manual draftKey",
       );
       check(
         x.key &&
@@ -139,7 +173,7 @@ export function execute(db, cmd, media) {
       x.lines?.forEach((l) =>
         fields(
           l,
-          "item variant qty expectedPrice price product option unit unitRate",
+          "item variantId sku revision variant qty expectedPrice price product option unit unitRate",
         ),
       );
       x.rows?.forEach((r) => fields(r, "date value"));

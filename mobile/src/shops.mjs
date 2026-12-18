@@ -1,3 +1,4 @@
+import { findVariant } from "./market.mjs";
 import {
   summary,
   exactDealNumber,
@@ -213,7 +214,7 @@ export function lookup(db, query) {
   const ids = new Set(clients.map((c) => c.id));
   const items = db.items
     .filter((x) => !x.archivedAt)
-    .filter((x) => match(x.name) || x.variants.some((v) => match(v[0])));
+    .filter((x) => findVariant(x, q) >= 0);
   const deals = db.deals.filter(
     (d) =>
       ids.has(d.clientId) ||

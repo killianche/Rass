@@ -1,3 +1,4 @@
+import { moveStock } from "./market.mjs";
 import { methods, divideTotal } from "./store.mjs";
 import {
   day,
@@ -436,6 +437,7 @@ export function closeDeal(db, id, a) {
   return log(
     {
       ...db,
+      ...(a.kind === "end" ? {} : moveStock(db, d, day, true)),
       deals: db.deals.map((x) =>
         x === d ? { ...d, refundRequest: null, returned } : x,
       ),

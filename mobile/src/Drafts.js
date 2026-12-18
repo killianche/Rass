@@ -49,6 +49,10 @@ export function Drafts({ navigation, route }) {
   const drafts = db.drafts || [];
   function resume({
     lines,
+    revision,
+    variantId,
+    sku,
+    expectedPrice,
     item,
     variant,
     clientId,
@@ -64,7 +68,14 @@ export function Drafts({ navigation, route }) {
     key,
   }) {
     navigation.push("Review", {
-      ...(lines ? { lines } : { item, variant, qty }),
+      ...(lines
+        ? { lines }
+        : {
+            item,
+            variant,
+            qty,
+            ...(variantId ? { revision, variantId, sku, expectedPrice } : {}),
+          }),
       clientId,
       price,
       deposit,

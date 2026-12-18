@@ -1,3 +1,5 @@
+import { bulkChange } from "./bulk.mjs";
+import { day } from "./store.mjs";
 import { editStaff } from "./team.mjs";
 import {
   archiveEntry,
@@ -78,6 +80,8 @@ function executeCommand(db, { type, data: x }) {
       return editStaff(db, x);
     case "client":
       return saveClient(db, x);
+    case "bulk":
+      return bulkChange(db, x, day);
     case "item":
       return saveItem(db, x);
     case "draft":

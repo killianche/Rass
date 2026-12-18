@@ -46,7 +46,15 @@ import {
   quote,
   dayAfterMonths,
 } from "./store.mjs";
-import { ProductRow } from "./Catalog";
+import {
+  availabilityIssue,
+  available,
+  findVariant,
+  negotiable,
+  stamp,
+  variantRow,
+} from "./market.mjs";
+import { ProductRow, Configuration } from "./Catalog";
 import { defaultPlan, salePlans } from "./shops.mjs";
 import { CalculatorProduct, DealPriceSheet } from "./CalculatorPrice";
 import { AnchoredMenu, useMenuAnchor } from "./AnchoredMenu";
@@ -404,11 +412,43 @@ function Estimate({ navigation, route, primary }) {
   const [modal, show] = useState(""),
     [input, set] = useState("");
   const lines = selection?.lines;
-  const issue = lines && basketProblem(db, lines);
+  const [choosing, choose] = useState(null);
+  const [agreed, agree] = useState("");
+  const chooserForm = useFormKeyboard(1);
+  const target =
+    choosing &&
+    db.items.find(
+      (i) =>
+        i.id === choosing.id &&
+        !i.archivedAt &&
+        i.visibility !== "disabled" &&
+        i.revision === choosing.revision,
+    );
+  const asking = negotiable(target);
+  const validChoice =
+    target &&
+    available(target, choosing.variant) &&
+    (!asking || (rubles(agreed) > 0 && rubles(agreed) <= 1e9));
+  function configure(x, variant) {
+    agree("");
+    choose({ id: x.id, revision: x.revision, variant });
+    show("catalog");
+  }
   const actualV = selection?.variant ?? 0;
   const item = db.items.find(
     (x) => x.id === selection?.id && !x.archivedAt && x.variants[actualV],
   );
+  const issue = lines
+    ? basketProblem(db, lines)
+    : selection &&
+      (selection.variantId ||
+        item?.market ||
+        item?.visibility === "disabled") &&
+      availabilityIssue(item, {
+        ...selection,
+        qty: 1,
+        expectedPrice: selection.catalogPrice,
+      });
   const [label, catalogPrice] = item?.variants[actualV] ?? [];
   const canPrice = !db.member || db.member.rights.includes("catalog");
   const stale =
@@ -458,18 +498,19 @@ function Estimate({ navigation, route, primary }) {
   const prices = {
     cost: p,
     catalogPrice,
-    blocked: stale || !canPrice,
+    blocked: stale || !!issue || !canPrice,
     fixed: pricing.manual,
     minimum: pricing.manual || deposit == null ? 0 : rubles(deposit),
     apply: applyPrice,
   };
   const paymentCount = counted(term, "платёж", "платежа", "платежей");
   function pick(x, variant) {
-    if (x.id === item?.id && variant === actualV && !stale) return;
+    if (x.id === item?.id && variant === actualV && !stale && !issue) return;
     const [label, base] = x.variants[variant];
     if (base !== p) pricing.clear();
     selectItem({
       id: x.id,
+      ...stamp(x, variant),
       variant,
       label,
       catalogPrice: base,
@@ -480,6 +521,7 @@ function Estimate({ navigation, route, primary }) {
     if (value !== p || stale) pricing.clear();
     selectItem({
       id: item.id,
+      ...stamp(item, actualV),
       variant: actualV,
       label,
       catalogPrice,
@@ -490,9 +532,12 @@ function Estimate({ navigation, route, primary }) {
   function changeLines(next) {
     if (basketTotal(next) !== p) pricing.clear();
     const [l] = next;
-    if (next.length === 1 && l.qty === 1) {
+    if (next.length === 1 && l.qty === 1 && l.expectedPrice > 0) {
       selectItem({
         id: l.item,
+        ...(l.variantId
+          ? { variantId: l.variantId, sku: l.sku, revision: l.revision }
+          : {}),
         variant: l.variant,
         label: l.option,
         catalogPrice: l.expectedPrice,
@@ -556,8 +601,11 @@ function Estimate({ navigation, route, primary }) {
   }
   function open(m) {
     if (typing) form.finish();
+    if (m === "variant" && item?.market?.fields.length)
+      return configure(item, actualV);
     show(m);
     if (m === "catalog") {
+      choose(null);
       filter(0);
       set("");
     }
@@ -593,18 +641,21 @@ function Estimate({ navigation, route, primary }) {
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 310;
   const search = input.trim().toLowerCase();
-  const matchVariant = (x) =>
-    Math.max(
-      0,
-      x.variants.findIndex(([label]) => label.toLowerCase().includes(search)),
-    );
-  const options = db.items.filter(
-    (x) =>
-      !x.archivedAt &&
-      (!kind || kind === (x.service ? 2 : 1)) &&
-      [x.name, ...x.variants.map(([title]) => title)].some((text) =>
-        text.toLowerCase().includes(search),
-      ),
+  const options = React.useMemo(
+    () =>
+      db.items
+        .filter(
+          (x) =>
+            !x.archivedAt &&
+            x.visibility !== "disabled" &&
+            (!kind || kind === (x.service ? 2 : 1)),
+        )
+        .map((x) => ({
+          x,
+          v: !search && !x.market ? 0 : findVariant(x, search),
+        }))
+        .filter(({ v }) => v >= 0),
+    [db.items, kind, search],
   );
   return (
     <Page form={form} bg={white}>
@@ -632,7 +683,7 @@ function Estimate({ navigation, route, primary }) {
           finish={form.finish}
         />
       )}
-      {item && !confirm && (
+      {item && !confirm && !issue && (
         <View style={{ alignItems: "flex-end" }}>
           <AddProducts
             finish={form.finish}
@@ -649,6 +700,7 @@ function Estimate({ navigation, route, primary }) {
           {issue}
         </T>
       )}
+      {!!issue && <Link onPress={() => open("catalog")}>Выбрать заново</Link>}
       <View>
         <EstimateChoice
           label="Условия"
@@ -835,7 +887,7 @@ function Estimate({ navigation, route, primary }) {
             </Row>
           ))}
       </View>
-      {confirm && (
+      {confirm && !issue && (
         <>
           <Pair
             label="Цена изменилась"
@@ -899,36 +951,132 @@ function Estimate({ navigation, route, primary }) {
           n === item.variants.length ? open("catalog") : pick(item, n)
         }
       />
-      <Sheet show={modal === "catalog"} close={close} title="Выбрать товар">
-        <SearchBox text={input} set={set} placeholder="Название или вариант" />
-        <Tabs labels={["Все", "Товары", "Услуги"]} index={kind} set={filter} />
-        {options.map((x) => (
-          <ProductRow
-            key={x.id}
-            picker
-            variant={matchVariant(x)}
-            item={x}
-            choose={() => {
-              pick(x, matchVariant(x));
-              close();
-            }}
-          />
-        ))}
-        {!options.length && <Small>Ничего не найдено</Small>}
-        <Link
-          icon={Plus}
-          style={{ alignSelf: "flex-start", marginVertical: 10 }}
-          onPress={() => {
-            close();
-            navigation.push("Editor", { fromCalc: true });
-          }}
-        >
-          Добавить товар
-        </Link>
-        <Small>
-          Взнос по шаблону пересчитается от цены товара. Введённая вручную сумма
-          сохранится.
-        </Small>
+      <Sheet
+        show={modal === "catalog"}
+        close={close}
+        form={asking ? chooserForm : undefined}
+        title={
+          choosing ? (target?.name ?? "Проверить позицию") : "Выбрать товар"
+        }
+      >
+        {choosing ? (
+          <>
+            {target ? (
+              <>
+                {asking ? (
+                  <>
+                    <Small>Стоимость услуги, ₽</Small>
+                    <Field
+                      {...chooserForm.input(0)}
+                      numeric
+                      label="Стоимость услуги, ₽"
+                      value={agreed}
+                      set={agree}
+                      placeholder="Введите сумму"
+                    />
+                  </>
+                ) : (
+                  <>
+                    {target.market.fields.length > 0 && (
+                      <Configuration
+                        item={target}
+                        index={choosing.variant}
+                        select={(variant) => choose({ ...choosing, variant })}
+                      />
+                    )}
+                    {variantRow(target, choosing.variant)?.enabled ? (
+                      <>
+                        <ProductRow
+                          item={target}
+                          variant={choosing.variant}
+                          picker
+                        />
+                        <Small>
+                          Артикул · {variantRow(target, choosing.variant).sku}
+                        </Small>
+                      </>
+                    ) : (
+                      <Small color={rust}>Нет такого варианта</Small>
+                    )}
+                  </>
+                )}
+                <Button
+                  disabled={!validChoice}
+                  style={{ marginVertical: 14, backgroundColor: rust }}
+                  onPress={() => {
+                    chooserForm.finish();
+                    if (asking)
+                      changeLines([
+                        saleLine(target, choosing.variant, 1, rubles(agreed)),
+                      ]);
+                    else pick(target, choosing.variant);
+                    close();
+                  }}
+                >
+                  {asking ? "Выбрать услугу" : "Выбрать вариант"}
+                </Button>
+              </>
+            ) : (
+              <Small>Каталог изменился. Выберите позицию заново.</Small>
+            )}
+            <Link
+              onPress={() => {
+                chooserForm.finish();
+                choose(null);
+              }}
+            >
+              К списку
+            </Link>
+          </>
+        ) : (
+          <>
+            <SearchBox
+              text={input}
+              set={set}
+              placeholder="Название или вариант"
+            />
+            <Tabs
+              labels={["Все", "Товары", "Услуги"]}
+              index={kind}
+              set={filter}
+            />
+            {options.map(({ x, v }) => (
+              <ProductRow
+                key={x.id}
+                picker
+                variant={v}
+                item={x}
+                choose={() => {
+                  if (
+                    negotiable(x) ||
+                    x.market?.fields.length ||
+                    !available(x, v)
+                  )
+                    return configure(x, v);
+                  pick(x, v);
+                  close();
+                }}
+              />
+            ))}
+            {!options.length && <Small>Ничего не найдено</Small>}
+            {canPrice && (
+              <Link
+                icon={Plus}
+                style={{ alignSelf: "flex-start", marginVertical: 10 }}
+                onPress={() => {
+                  close();
+                  navigation.push("Editor", { fromCalc: true });
+                }}
+              >
+                Добавить товар
+              </Link>
+            )}
+            <Small>
+              Взнос по шаблону пересчитается от цены товара. Введённая вручную
+              сумма сохранится.
+            </Small>
+          </>
+        )}
       </Sheet>
       <Sheet show={modal === "schedule"} close={close} title="График платежей">
         {q.parts?.map((value, i) => (

@@ -1,3 +1,4 @@
+import { available, matchRow, variantRow, negotiable } from "./market.mjs";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Check, ChevronRight } from "lucide-react-native";
@@ -53,6 +54,9 @@ export function selectionParams(lines) {
   const [l] = lines;
   return {
     item: l.item,
+    ...(l.variantId
+      ? { variantId: l.variantId, sku: l.sku, revision: l.revision }
+      : {}),
     variant: l.variant,
     qty: l.qty,
     expectedPrice: l.expectedPrice,
@@ -60,7 +64,7 @@ export function selectionParams(lines) {
   };
 }
 
-function Line({ line, choose, selected }) {
+function Line({ line, choose, selected, disabled = false }) {
   const { db } = useStore();
   const item = choose && db.items.find((x) => x.id === line.item);
   const content = (
@@ -74,6 +78,7 @@ function Line({ line, choose, selected }) {
           <Small size={14}>
             {[
               line.option,
+              line.sku,
               quantityLabel(line.qty, line.unit),
               line.qty !== 1 &&
               (line.unitRate != null || catalogTotal(line) === line.price)
@@ -87,7 +92,11 @@ function Line({ line, choose, selected }) {
       </Row>
       <Row style={{ gap: 7 }}>
         <T b size={16}>
-          {money(line.price)}
+          {disabled
+            ? "Нет в наличии"
+            : line.price
+              ? money(line.price)
+              : "По договорённости"}
         </T>
         {selected !== undefined ? (
           <View
@@ -115,6 +124,7 @@ function Line({ line, choose, selected }) {
   return (
     <Tap
       style={[styles.line, { paddingVertical: 9 }]}
+      disabled={disabled}
       label={label(line)}
       accessibilityHint={
         quantityLabel(line.qty, line.unit) + " · " + money(line.price)
@@ -127,7 +137,7 @@ function Line({ line, choose, selected }) {
   );
 }
 
-function Choices({ initial, picked, select }) {
+function Choices({ initial, picked, select, form }) {
   const { db } = useStore();
   const [q, search] = useState(""),
     [limit, more] = useState(20);
@@ -135,11 +145,11 @@ function Choices({ initial, picked, select }) {
   const selected = new Map(picked.map((l) => [lineKey(l), l]));
   const rows = [];
   outer: for (const item of db.items) {
-    if (item.archivedAt) continue;
+    if (item.archivedAt || item.visibility === "disabled") continue;
     for (let v = 0; v < item.variants.length; v++) {
       if (
-        query &&
-        !(item.name + " " + item.variants[v][0]).toLowerCase().includes(query)
+        variantRow(item, v)?.enabled === false ||
+        (query && !matchRow(item, v, query))
       )
         continue;
       rows.push(saleLine(item, v));
@@ -151,7 +161,15 @@ function Choices({ initial, picked, select }) {
     select((prev) =>
       prev.some((x) => lineKey(x) === id)
         ? prev.filter((x) => lineKey(x) !== id)
-        : [...prev, initial.find((x) => lineKey(x) === id) ?? l],
+        : [
+            ...prev,
+            initial.find(
+              (x) =>
+                lineKey(x) === id &&
+                x.revision === l.revision &&
+                x.expectedPrice === l.expectedPrice,
+            ) ?? l,
+          ],
     );
   }
   return (
@@ -170,12 +188,41 @@ function Choices({ initial, picked, select }) {
           ? "Выбрано · " + count(picked)
           : "Отметьте товары или услуги"}
       </Small>
+      {picked
+        .filter((l) => l.expectedPrice === 0)
+        .map((l, i) => (
+          <View key={lineKey(l)}>
+            <Small style={sale.label}>{l.product} · Стоимость услуги, ₽</Small>
+            <Field
+              {...form.input(i)}
+              numeric
+              label={"Стоимость услуги · " + l.product}
+              value={l.price || ""}
+              set={(v) =>
+                select((prev) =>
+                  prev.map((x) =>
+                    lineKey(x) === lineKey(l)
+                      ? { ...x, unitRate: undefined, price: rubles(v) || 0 }
+                      : x,
+                  ),
+                )
+              }
+            />
+          </View>
+        ))}
       {rows.slice(0, limit).map((l) => {
         const id = lineKey(l);
         return (
           <Line
             key={id}
             line={selected.get(id) ?? l}
+            disabled={
+              !selected.has(id) &&
+              !available(
+                db.items.find((x) => x.id === l.item),
+                l.variant,
+              )
+            }
             selected={selected.has(id)}
             choose={() => toggle(l)}
           />
@@ -199,7 +246,13 @@ export function AddProducts({
   const { db } = useStore();
   const [picked, select] = useState(null);
   const issue = picked?.length ? basketProblem(db, picked) : null;
-  const close = () => select(null);
+  const form = useFormKeyboard(
+    picked?.filter((l) => l.expectedPrice === 0).length ?? 0,
+  );
+  const close = () => {
+    form.finish();
+    select(null);
+  };
   return (
     <>
       <Link
@@ -212,6 +265,7 @@ export function AddProducts({
         {children}
       </Link>
       <Sheet
+        form={form}
         title="Товары и услуги"
         show={!!picked}
         close={close}
@@ -235,7 +289,14 @@ export function AddProducts({
           )
         }
       >
-        {picked && <Choices initial={lines} picked={picked} select={select} />}
+        {picked && (
+          <Choices
+            form={form}
+            initial={lines}
+            picked={picked}
+            select={select}
+          />
+        )}
       </Sheet>
     </>
   );
@@ -267,7 +328,8 @@ export function PickSeveral({ navigation, clientId, estimate }) {
 
 function EditLine({ line, save, remove, close }) {
   const { db } = useStore();
-  const editable = canSetPrice(db),
+  const product = db.items.find((x) => x.id === line.item);
+  const editable = canSetPrice(db) || negotiable(product),
     quantity = line.unit !== "услуга";
   const form = useFormKeyboard(Number(quantity) + Number(editable));
   const [qty, setQty] = useState(String(line.qty).replace(".", ","));
@@ -286,6 +348,7 @@ function EditLine({ line, save, remove, close }) {
     rate = rubles(value);
   const price = totalOnly ? rate : quantityPrice(rate, n);
   const valid =
+    available(product, line.variant, n) &&
     validQuantity(n, line.unit) &&
     Number.isSafeInteger(rate) &&
     rate > 0 &&
@@ -298,8 +361,15 @@ function EditLine({ line, save, remove, close }) {
         {label(line)}
       </T>
       <Small style={{ marginTop: 5 }}>
-        В каталоге · {money(line.expectedPrice)} за{" "}
-        {line.unit === "услуга" ? "услугу" : line.unit}
+        {line.expectedPrice
+          ? "В каталоге · " +
+            money(line.expectedPrice) +
+            " за " +
+            (line.unit === "услуга" ? "услугу" : line.unit)
+          : "По договорённости"}
+        {variantRow(product, line.variant)?.stock != null
+          ? " · Остаток " + variantRow(product, line.variant).stock + " шт."
+          : ""}
       </Small>
       {quantity && (
         <>
@@ -330,21 +400,23 @@ function EditLine({ line, save, remove, close }) {
           <Small style={{ marginTop: 6 }}>
             Цена изменится только для этой рассрочки.
           </Small>
-          {valid && price !== quantityPrice(line.expectedPrice, n) && (
-            <Link
-              onPress={() =>
-                setPrice(
-                  String(
-                    totalOnly
-                      ? quantityPrice(line.expectedPrice, n)
-                      : line.expectedPrice,
-                  ),
-                )
-              }
-            >
-              Вернуть цену каталога
-            </Link>
-          )}
+          {valid &&
+            !!line.expectedPrice &&
+            price !== quantityPrice(line.expectedPrice, n) && (
+              <Link
+                onPress={() =>
+                  setPrice(
+                    String(
+                      totalOnly
+                        ? quantityPrice(line.expectedPrice, n)
+                        : line.expectedPrice,
+                    ),
+                  )
+                }
+              >
+                Вернуть цену каталога
+              </Link>
+            )}
         </>
       )}
       <View style={sale.block}>

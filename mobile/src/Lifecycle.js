@@ -577,6 +577,9 @@ export function Closure({ navigation, route }) {
       {review ? (
         <>
           <T b>{closing[review.kind]}</T>
+          {!!d.stockLines?.length && review.kind !== "end" && (
+            <Small>Товары со складским учётом вернутся на склад.</Small>
+          )}
           <Pair label="Закрыть долг" value={money(s.rest)} />
           {review.kind === "void" ? (
             <Small>Продажа и поступления будут исключены из итогов.</Small>

@@ -1,3 +1,4 @@
+import { negotiable } from "../mobile/src/market.mjs";
 import { report } from "../mobile/src/workday.mjs";
 import {
   setBusinessDay,
@@ -12,6 +13,11 @@ export function allowed(db, member, { type, data: x }) {
       return has("clients");
     case "client":
       return has("clients") && !x?.id;
+    case "bulk":
+      return (
+        has("catalog") &&
+        ["hide", "disable", "enable", "prices"].includes(x?.operation)
+      );
     case "item":
       return has("catalog");
     case "payment":
@@ -27,7 +33,9 @@ export function allowed(db, member, { type, data: x }) {
           x.lines.every((l) => {
             if (!l || !Number.isInteger(l.variant) || typeof l.qty !== "number")
               return false;
-            const rate = items.get(l.item)?.variants[l.variant]?.[1];
+            const item = items.get(l.item);
+            if (negotiable(item)) return true;
+            const rate = item?.variants[l.variant]?.[1];
             return (
               rate != null &&
               (l.unitRate === undefined || l.unitRate === rate) &&
@@ -41,6 +49,7 @@ export function allowed(db, member, { type, data: x }) {
       ]?.[1];
       return (
         has("catalog") ||
+        negotiable(db.items.find((i) => i.id === x?.item)) ||
         x?.price === undefined ||
         (typeof x.qty === "number" && x.price === quantityPrice(price, x.qty))
       );
@@ -100,7 +109,9 @@ export function project(state, member) {
     items: [],
   };
   if (has("sales") || has("catalog"))
-    view.items = db.items.filter((i) => !i.archivedAt);
+    view.items = db.items.filter(
+      (i) => !i.archivedAt && (has("catalog") || i.visibility !== "disabled"),
+    );
   if (has("sales") || has("clients")) {
     view.clients = db.clients
       .filter((c) => !c.archivedAt)

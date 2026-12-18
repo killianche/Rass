@@ -365,7 +365,7 @@ function Change({ navigation, route, restore }) {
               {row.variants.map(([name, price], i) => (
                 <Row adapt key={i} style={sale.line}>
                   <Small style={{ flexShrink: 1 }}>{name || row.name}</Small>
-                  <T b>{money(price)}</T>
+                  <T b>{price ? money(price) : "По договорённости"}</T>
                 </Row>
               ))}
             </>

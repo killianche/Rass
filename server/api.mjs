@@ -506,6 +506,8 @@ export function makeServer({ path, today = businessDate, sendCode }) {
         /^[a-f0-9-]{36}$/.test(c.id) &&
         Number.isSafeInteger(c.version),
     );
+    if (c.type === "bulk")
+      requireThat(c.data?.shopId === shop, 403, "Проверьте магазин.");
     let credentials;
     // Never store a fast password digest in the replay table.
     let replay = c;

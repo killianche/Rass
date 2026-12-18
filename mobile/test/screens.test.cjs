@@ -130,6 +130,7 @@ const mocks = {
     },
   },
   "@react-navigation/native": {
+    usePreventRemove: () => {},
     useNavigation: () => nav,
     useIsFocused: () => true,
   },
@@ -810,6 +811,8 @@ for (const os of ["ios", "android"])
       tap("Добавить в каталог");
       screen(...action);
       tap("Услуга");
+      tap("Отопление");
+      tap("Расчёт стоимости");
       tap("За точку");
       act(() => tree.unmount());
       tree = null;
@@ -1482,6 +1485,7 @@ test("Подключение приложения • вход, создание
       ActivityIndicator: "ActivityIndicator",
     },
     "@react-navigation/native": {
+    usePreventRemove: () => {},
       ...mocks["@react-navigation/native"],
       DefaultTheme: { colors: {} },
       NavigationContainer: ({ children }) => children,
@@ -1777,6 +1781,8 @@ test("Первая продажа • пустой магазин сразу в�
   assert(action[1].service);
   assert(action[1].clientId);
   screen(...action);
+  assert(txt(tree.root).includes("Сфера услуг"));
+  tap("Отопление");
   assert(txt(tree.root).includes("Фиксированная цена"));
 });
 
@@ -2058,7 +2064,7 @@ test("Архив • 17 состояний на четырёх ширинах iO
     "15 000",
     "Проверить карточку",
     "К анкете",
-    "ТОВАРЫ И УСЛУГИ · 5",
+    "Позиций · 5",
     "В архив",
     "128 ГБ, 256 ГБ",
     "Отменить",
@@ -2678,9 +2684,9 @@ if (process.env.RASS_MATRIX === "1")
       "Монтаж",
       "iPhone",
       "Монтаж",
-      "Новая позиция",
-      "Что входит",
-      "Добавить вариант",
+      "Категория товара",
+      "Сфера услуг",
+      "Характеристики",
       "Клиенты",
       "Анкета",
       "Адрес",
@@ -5698,4 +5704,212 @@ test("Корзина • единичная цена услуги сохраня
   tap("Применить");
   tap("Проверить график");
   assert.equal(action[1].price, 17202);
+});
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • Новый каталог • телефон по коду, комплектации, последняя единица",
+    (t) => {
+      auditScreen(t, os);
+      screen("Editor");
+      tap("Товар");
+      tap("Смартфоны");
+      tap("Справочник телефонов");
+      type("Модель, бренд или код", "A3081");
+      tap("iPhone 16");
+      type("Цена, ₽", "60000");
+      tap("Цвет");
+      tap("Чёрный");
+      tap("Розовый");
+      tap("Готово");
+      tap("Память");
+      tap("128 ГБ");
+      tap("256 ГБ");
+      tap("Готово");
+      tap("Цены и остатки");
+      type("Остаток 1", "1");
+      type("Цена 2", "72000");
+      tap("Сохранить товар");
+      const phone = db.items[0];
+      assert.equal(phone.variants.length, 4);
+      assert.equal(phone.market.rows[0].stock, 1);
+      screen("Item", { id: phone.id, clientId: 1 });
+      tap("256 ГБ");
+      assert(txt(tree.root).includes("Нет в наличии"));
+      tap("128 ГБ");
+      tap("Выбрать условия");
+      screen(...action);
+      tap("Проверить график");
+      screen(...action);
+      tap("Записать рассрочку");
+      assert.equal(db.items[0].market.rows[0].stock, 0);
+    },
+  );
+  test(
+    os + " • Новый каталог • услуга со своей сферой без фиксированной цены",
+    (t) => {
+      auditScreen(t, os);
+      screen("Editor");
+      tap("Услуга");
+      type("Найти или вписать свою сферу", "Настройка сети");
+      tap("Добавить «Настройка сети»");
+      tap("Сохранить услугу");
+      const id = db.items[0].id;
+      screen("Catalog", { clientId: 1 });
+      type("Названия и варианты", "Настройка сети");
+      assert(txt(tree.root).includes("По договорённости"));
+      tap("Настройка сети");
+      screen(...action);
+      type("Стоимость услуги, ₽", "9900");
+      tap("Выбрать условия");
+      screen(...action);
+      tap("Проверить график");
+      screen(...action);
+      tap("Записать рассрочку");
+      assert.equal(db.deals[0].price, 9900);
+      assert.equal(db.deals[0].itemId, id);
+      assert.equal(db.items[0].market.rows[0].stock, null);
+    },
+  );
+}
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • Новый каталог • выбор комплектации и услуги из калькулятора",
+    (t) => {
+      auditScreen(t, os);
+      db = o.saveItem(db, {
+        name: "Монитор",
+        unit: "шт.",
+        service: false,
+        variants: [
+          ["Белый", 20000],
+          ["Чёрный", 30000],
+        ],
+        market: {
+          category: "Мониторы",
+          fields: [["Цвет", "Белый", "Чёрный"]],
+          rows: [
+            { stock: 0, sku: "p-1" },
+            { stock: 1, sku: "p-2" },
+          ],
+        },
+      });
+      db = o.saveItem(db, {
+        name: "Настройка сети",
+        service: true,
+        unit: "услуга",
+        variants: [["", 0]],
+        market: { category: "Сети", fields: [], rows: [{ stock: null }] },
+      });
+      screen("Calculator");
+      tap("Выбрать товар или услугу");
+      tap("Монитор");
+      tap("Белый");
+      assert(txt(tree.root).includes("Нет в наличии"));
+      tap("Чёрный");
+      tap("Выбрать вариант");
+      tap("Оформить по расчёту");
+      assert.equal(action[1].product.sku, "p-2");
+      screen("Calculator");
+      tap("Выбрать товар или услугу");
+      tap("Настройка сети");
+      type("Стоимость услуги, ₽", "9200");
+      tap("Выбрать услугу");
+      tap("Оформить по расчёту");
+      assert.equal(action[1].product.price, 9200);
+    },
+  );
+}
+for (const os of ["ios", "android"]) {
+  test(
+    os +
+      " • каталог • массовый выбор, фильтр, витрина, корзина и восстановление",
+    (t) => {
+      auditScreen(t, os);
+      screen("Catalog");
+      tap("Выбрать");
+      tap("Выбрать все");
+      type("Название или вариант", "iPhone 16");
+      tap("Действия · 1");
+      tap("Показать на витрине");
+      tap("Показать на витрине · 1");
+      const phone = () => db.items.find((i) => i.name === "iPhone 16");
+      assert.equal(phone().visibility, "shown");
+      tap("Витрина");
+      assert(txt(tree.root).includes("Предпросмотр для клиента · 1"));
+      screen("Catalog");
+      tap("Выбрать");
+      tap("iPhone 16");
+      tap("Действия · 1");
+      tap("Удалить");
+      tap("Удалить · 1");
+      assert(phone().archivedAt);
+      tap("Корзина");
+      tap("Выбрать");
+      tap("Выбрать все");
+      tap("Действия · 1");
+      tap("Восстановить");
+      tap("Восстановить · 1");
+      assert.equal(phone().visibility, "hidden");
+    },
+  );
+}
+test("Каталог • старые варианты сохраняются без включения учёта", (t) => {
+  auditScreen(t, "ios");
+  const item = db.items.find((i) => i.name === "iPhone 16");
+  screen("Editor", { id: item.id });
+  tap("Цены и остатки");
+  tap("Сохранить товар");
+  const saved = db.items.find((i) => i.id === item.id);
+  assert.deepEqual(saved.variants, item.variants);
+  assert(saved.market.rows.every((r) => r.stock === null));
+});
+test("Массовые цены • у услуги без цены спрашиваем сумму в калькуляторе", (t) => {
+  auditScreen(t, "ios");
+  screen("Catalog");
+  tap("Выбрать");
+  tap("Установка котла");
+  tap("Действия · 1");
+  tap("Изменить цены");
+  type("Цена · Установка котла", "");
+  tap("Сохранить цены");
+  assert.equal(
+    db.items.find((i) => i.name === "Установка котла").variants[0][1],
+    0,
+  );
+  screen("Calculator");
+  tap("Выбрать товар или услугу");
+  tap("Установка котла");
+  type("Стоимость услуги, ₽", "9000");
+  tap("Выбрать услугу");
+  tap("Оформить по расчёту");
+  assert.equal(action[1].product.price, 9000);
+});
+test("Каталог • запас простой позиции переносится ровно на один вариант", (t) => {
+  auditScreen(t, "ios");
+  db = o.saveItem(db, {
+    name: "Дверь",
+    service: false,
+    unit: "шт.",
+    variants: [["", 20000]],
+    market: { category: "Двери", fields: [], rows: [{ stock: 4, sku: "D1" }] },
+  });
+  const { id } = db.items[0],
+    previous = db.items[0].market.rows[0].id;
+  screen("Editor", { id });
+  tap("Своя");
+  type("Название характеристики", "Отделка");
+  type("Найти или добавить значение", "Лён, Дуб, дуб");
+  tap("Добавить «");
+  tap("Готово");
+  tap("Цены и остатки");
+  tap("Лён");
+  tap("Сохранить товар");
+  const item = db.items[0];
+  assert.deepEqual(
+    item.market.rows.map((r) => r.stock),
+    [4, 0],
+  );
+  assert.equal(item.market.rows[0].id, previous);
+  assert.equal(item.market.rows[0].sku, "D1");
 });

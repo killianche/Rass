@@ -1,13 +1,7 @@
-import { PickSeveral } from "./Basket";
+import { Catalog, Item } from "./Catalog";
 import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
-import {
-  quantityPrice,
-  exactDealNumber,
-  quantityInput,
-  validQuantity,
-  measured,
-} from "./store.mjs";
+import { exactDealNumber } from "./store.mjs";
 import { usePricing } from "./Pricing";
 import { PendingRow, PaymentCheck } from "./Safety";
 import React, { useState } from "react";
@@ -530,151 +524,30 @@ export function StaffClients(props) {
 export function StaffSale(props) {
   return <People {...props} pick params={props.route.params} />;
 }
-function Products({ navigation, route, pick }) {
-  const { db } = useStore();
-  const [q, set] = useState(""),
-    [index, choose] = useState(0);
-  const list = db.items.filter(
-    (i) =>
-      (!index || i.service === (index === 2)) &&
-      match(q, i.name, ...i.variants.map((v) => v[0])),
-  );
-  const add = () => navigation.push("Editor");
+export function StaffCatalog({ navigation, route }) {
   return (
-    <Page refresh={!pick}>
-      {pick ? (
-        <>
-          <Step n={2} />
-          <StaffTitle>Товар или услуга</StaffTitle>
-          <PickSeveral
-            navigation={navigation}
-            clientId={route.params.clientId}
-            estimate={route.params.estimate}
-          />
-        </>
-      ) : (
-        <>
-          {route.name === "StaffCatalog" ? (
-            <Bar back="Мой доступ" />
-          ) : (
-            <Header navigation={navigation} />
-          )}
-          <Row>
-            <StaffTitle>Каталог</StaffTitle>
-            <Add label="Добавить позицию" onPress={add} />
-          </Row>
-        </>
-      )}
-      <SearchBox text={q} set={set} placeholder="Товар или услуга" />
-      <Tabs labels={["Все", "Товары", "Услуги"]} index={index} set={choose} />
-      {list.map((i) => (
-        <Line
-          key={i.id}
-          title={i.name}
-          detail={
-            (i.service ? "Услуга" : "Товар") +
-            (i.variants.length > 1 ? " · " + i.variants.length + " вар." : "")
-          }
-          picture={<Thumb item={i} size={50} />}
-          from={i.variants.length > 1}
-          amount={Math.min(...i.variants.map((v) => v[1]))}
-          hint={"за " + i.unit}
-          onPress={() =>
-            pick
-              ? navigation.push("StaffVariant", { ...route.params, item: i.id })
-              : navigation.push("Editor", { id: i.id })
-          }
-        />
-      ))}
-      {!list.length && <Small style={sale.gap}>Нет подходящих позиций.</Small>}
-      {pick && db.member.rights.includes("catalog") && (
-        <Link onPress={add}>Добавить в каталог</Link>
-      )}
-    </Page>
+    <Catalog
+      navigation={navigation}
+      route={route}
+      staffHeader={
+        route.name === "StaffCatalog" ? (
+          <Bar back="Мой доступ" />
+        ) : (
+          <Header navigation={navigation} />
+        )
+      }
+    />
   );
-}
-export function StaffCatalog(props) {
-  return <Products {...props} />;
 }
 export function StaffItems(props) {
-  return <Products {...props} pick />;
+  return <Catalog {...props} />;
 }
 export function StaffVariant({ navigation, route }) {
-  const { db } = useStore(),
-    { clientId, item, estimate } = route.params;
-  const product = db.items.find((i) => i.id === item);
-  const [qty, count] = useState("1"),
-    [v, select] = useState(0);
-  const form = useFormKeyboard(1);
-  if (!product) return null;
-  const price = quantityPrice(product.variants[v][1], quantityInput(qty));
-  const valid =
-    validQuantity(quantityInput(qty), product.unit) &&
-    price >= 1 &&
-    price <= 1e9;
-  const begin = () => {
-    const params = { clientId, item, qty: quantityInput(qty), variant: v };
-    if (estimate)
-      Object.assign(params, {
-        ...estimate,
-        expectedPrice: product.variants[v][1],
-        deposit:
-          estimate.depositRate == null
-            ? estimate.deposit
-            : Math.round((estimate.depositRate * price) / 100),
-      });
-    if (estimate && estimate.base !== price) delete params.fixed;
-    delete params.base;
-
-    navigation.push("Checkout", params);
-  };
   return (
-    <Page form={form}>
-      <Step n={2} />
-      <StaffTitle>{product.name}</StaffTitle>
-      {product.variants.map(([label, value], i) => (
-        <Tap
-          key={i}
-          accessibilityRole="radio"
-          accessibilityState={{ checked: i === v }}
-          onPress={() => select(i)}
-        >
-          <Row style={sale.line}>
-            <T>{label || product.unit}</T>
-            <T b color={i === v ? rust : ink}>
-              {money(value)}
-            </T>
-          </Row>
-        </Tap>
-      ))}
-      {product.unit === "услуга" ? (
-        <T>1 услуга</T>
-      ) : (
-        <Input
-          {...form.input(0)}
-          label="Количество"
-          value={qty}
-          keyboardType={measured(product.unit) ? "decimal-pad" : "number-pad"}
-          set={count}
-        />
-      )}
-      {valid ? (
-        <T b style={sale.gap}>
-          {money(price)}
-        </T>
-      ) : (
-        <Problem message="Проверьте количество и стоимость." />
-      )}
-      {estimate && valid && estimate.base !== price && (
-        <Small>
-          Цена изменилась · {money(estimate.base)} → {money(price)}. Подтвердите
-          новые условия. Свою цену введите заново.
-        </Small>
-      )}
-      <Button disabled={!valid} onPress={begin}>
-        Выбрать условия
-      </Button>
-    </Page>
+    <Item
+      navigation={navigation}
+      route={{ ...route, params: { ...route.params, id: route.params.item } }}
+    />
   );
 }
 export function StaffCalculator({ navigation }) {

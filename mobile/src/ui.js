@@ -1042,7 +1042,9 @@ export function PassportButton({ navigation, params }) {
         borderRadius: 8,
       }}
     >
-      <T b size={16} center>Поиск по паспорту</T>
+      <T b size={16} center>
+        Поиск по паспорту
+      </T>
     </Tap>
   );
 }
@@ -1122,7 +1124,17 @@ export function Sheet({ show, ...content }) {
 
 const AnimatedBlur = Animated.createAnimatedComponent(BlurView);
 
-function SheetLayer({ open, title, children, dark, close, didClose, form, footer }) {
+function SheetLayer({
+  open,
+  title,
+  children,
+  dark,
+  close,
+  didClose,
+  form,
+  footer,
+  list,
+}) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const distance = useSharedValue(height);
@@ -1255,16 +1267,28 @@ function SheetLayer({ open, title, children, dark, close, didClose, form, footer
               <X color={dark ? white : ink} size={19} />
             </Tap>
           </Row>
-          <ScrollView
-            {...form?.scrollProps}
-            keyboardShouldPersistTaps="handled"
-            scrollsToTop={false}
-            contentContainerStyle={{
-              paddingBottom: footer ? 6 : Math.max(24, insets.bottom + 8),
-            }}
-          >
-            {children}
-          </ScrollView>
+          {list ? (
+            <FlatList
+              key="directory"
+              keyboardShouldPersistTaps="handled"
+              style={{ flexShrink: 1 }}
+              contentContainerStyle={{
+                paddingBottom: Math.max(24, insets.bottom + 8),
+              }}
+              {...list}
+            />
+          ) : (
+            <ScrollView
+              {...form?.scrollProps}
+              keyboardShouldPersistTaps="handled"
+              scrollsToTop={false}
+              contentContainerStyle={{
+                paddingBottom: footer ? 6 : Math.max(24, insets.bottom + 8),
+              }}
+            >
+              {children}
+            </ScrollView>
+          )}
           {footer && (
             <View style={{ paddingBottom: Math.max(24, insets.bottom + 8) }}>
               {footer}

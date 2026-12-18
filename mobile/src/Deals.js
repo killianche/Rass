@@ -861,6 +861,7 @@ export function Deal({ route, navigation }) {
                         {d.name}
                       </T>
                       <Small>{d.spec || "1 шт."}</Small>
+                      {!!d.sku && <Small>Артикул · {d.sku}</Small>}
                     </Row>
                     <Row>
                       {(d.photo === 0 ? [0, 1, 2] : [d.photo]).map((p, i) => (

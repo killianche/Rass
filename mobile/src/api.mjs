@@ -324,6 +324,9 @@ export function makeClient({
           const result = validate(
             await call("commands", {
               ...command,
+              ...(command.type === "bulk"
+                ? { data: { ...command.data, shopId } }
+                : {}),
               id,
               version: state.version,
               day: state.day,

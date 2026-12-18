@@ -1,3 +1,12 @@
+import { changeStatus } from "./bulk.mjs";
+import {
+  catalogUpdate,
+  availabilityIssue,
+  moveStock,
+  stamp,
+  variantRow,
+  negotiable,
+} from "./market.mjs";
 // The offline preview has a fixed date. Connected clients follow the API business day.
 export const demoDay = "2026-12-16";
 export let day = demoDay;
@@ -183,7 +192,10 @@ export function archiveEntry(db, { kind, id }, restore) {
       !db.deals.some((d) => d.clientId === id && summary(d).rest > 0),
       "Сначала закройте все рассрочки клиента.",
     );
-  const next = { ...row };
+  const next =
+    kind === "item" && (row.visibility || row.market)
+      ? changeStatus(row, restore ? "restore" : "trash", day)
+      : { ...row };
   if (restore) delete next.archivedAt;
   else next.archivedAt = day;
   return { ...db, [key]: db[key].map((x) => (x === row ? next : x)) };
@@ -574,12 +586,24 @@ export function saveItem(db, item) {
     !item.archivedAt && !db.items.some((x) => x.id === item.id && x.archivedAt),
     "Сначала восстановите позицию.",
   );
+  requireValue(
+    item.id === undefined || db.items.some((x) => x.id === item.id),
+    "Позиция недоступна.",
+  );
+  const previous = db.items.find((x) => x.id === item.id);
   const name = item.name.trim();
   requireValue(name && item.variants.length, "Заполните название и цену.");
   const variants = item.variants.map(([label, v]) => [label.trim(), Number(v)]);
   requireValue(
     variants.every(
-      ([label, v]) => (label || variants.length === 1) && positive(v, 99999999),
+      ([label, v]) =>
+        (label || variants.length === 1) &&
+        (positive(v, 99999999) ||
+          (item.service &&
+            (item.market || previous?.variants[0]?.[1] === 0) &&
+            item.unit === "услуга" &&
+            item.variants.length === 1 &&
+            item.variants[0][1] === 0)),
     ),
     "Укажите название каждого варианта и целую цену в рублях.",
   );
@@ -589,12 +613,19 @@ export function saveItem(db, item) {
   );
   const updated = {
     ...item,
+    ...(previous
+      ? {
+          catalogVersion: (previous.catalogVersion ?? 0) + 1,
+          visibility: previous.visibility ?? "hidden",
+        }
+      : {}),
     id: item.id ?? Math.max(0, ...db.items.map((x) => x.id)) + 1,
     name,
     variants,
   };
   return {
     ...db,
+    ...catalogUpdate(db, updated, day),
     items: item.id
       ? db.items.map((x) => (x.id === item.id ? updated : x))
       : [updated, ...db.items],
@@ -631,6 +662,7 @@ export function saleLine(item, variant = 0, qty = 1, price) {
   return {
     item: item.id,
     product: item.name,
+    ...stamp(item, variant),
     variant,
     option,
     unit: item.unit,
@@ -668,9 +700,11 @@ export function basketProblem(db, lines) {
       v[1] !== l.expectedPrice
     )
       return "Каталог изменился. Проверьте позиции и выберите их заново.";
+    const issue = availabilityIssue(item, l);
+    if (issue) return issue;
     if (
       !validQuantity(l.qty, l.unit) ||
-      !positive(catalogTotal(l)) ||
+      (!negotiable(item) && !positive(catalogTotal(l))) ||
       !positive(l.price) ||
       (l.unitRate !== undefined &&
         (!positive(l.unitRate) || quantityPrice(l.unitRate, l.qty) !== l.price))
@@ -678,6 +712,7 @@ export function basketProblem(db, lines) {
       return "Проверьте количество и цену каждой позиции.";
     if (
       !canSetPrice(db) &&
+      !negotiable(item) &&
       (l.price !== catalogTotal(l) ||
         (l.unitRate !== undefined && l.unitRate !== l.expectedPrice))
     )
@@ -692,6 +727,9 @@ function checkBasket(db, a) {
       a.variant === undefined &&
       a.qty === undefined &&
       a.expectedPrice === undefined &&
+      a.revision === undefined &&
+      a.variantId === undefined &&
+      a.sku === undefined &&
       Array.isArray(a.lines) &&
       a.lines.length >= 2,
     "Проверьте состав покупки.",
@@ -705,7 +743,14 @@ function checkBasket(db, a) {
 }
 function sameSelection(a, b) {
   if (!a.lines && !b.lines)
-    return a.item === b.item && a.variant === b.variant && a.qty === b.qty;
+    return (
+      a.item === b.item &&
+      a.variant === b.variant &&
+      a.qty === b.qty &&
+      a.variantId === b.variantId &&
+      a.revision === b.revision &&
+      a.sku === b.sku
+    );
   return (
     Array.isArray(a.lines) &&
     Array.isArray(b.lines) &&
@@ -744,15 +789,20 @@ export function saveDraft(db, a) {
     "Выберите доступного клиента и товар.",
   );
   if (a.lines !== undefined) checkBasket(db, a);
-  else
+  else {
+    const issue = availabilityIssue(item, a);
+    requireValue(!issue, issue);
     requireValue(
       item &&
         !item.archivedAt &&
         variant &&
         validQuantity(a.qty, item.unit) &&
-        positive(quantityPrice(variant[1], a.qty)),
+        (negotiable(item)
+          ? positive(a.price)
+          : positive(quantityPrice(variant[1], a.qty))),
       "Выберите доступного клиента и товар.",
     );
+  }
   requireValue(priceAllowed(db, a.pricing), "Способ расчёта отключён.");
   checkRows(
     quote(a.price, a.deposit, a.months, a.pct, a.pricing, a.fixed),
@@ -798,6 +848,7 @@ export function draftAvailable(db, draft) {
       ? !basketProblem(db, draft.lines) &&
         basketTotal(draft.lines) === draft.price
       : item &&
+        !availabilityIssue(item, draft) &&
         !item.archivedAt &&
         variant &&
         validQuantity(draft.qty, item.unit) &&
@@ -839,13 +890,18 @@ export function create(db, a) {
     "Клиент или позиция в архиве. Сначала восстановите запись.",
   );
   if (a.lines !== undefined) checkBasket(db, a);
-  else
+  else {
+    const issue = availabilityIssue(item, a);
+    requireValue(!issue, issue);
     requireValue(
       variant &&
         validQuantity(a.qty, item.unit) &&
-        positive(quantityPrice(variant[1], a.qty)),
+        (negotiable(item)
+          ? positive(a.price)
+          : positive(quantityPrice(variant[1], a.qty))),
       "Выберите позицию, вариант и количество.",
     );
+  }
   requireValue(
     priceAllowed(db, a.pricing),
     "Способ расчёта отключён. Выберите доступные условия.",
@@ -900,6 +956,7 @@ export function create(db, a) {
           unitPrice: variant[1],
           variantName: variant[0],
           itemId: a.item,
+          ...stamp(item, a.variant),
           name: item.name,
           title: item.name,
           desc: item.desc,
@@ -910,8 +967,19 @@ export function create(db, a) {
             .join(" · "),
         }),
   };
+  const stockLines = (a.lines ?? [a])
+    .filter(
+      (l) =>
+        variantRow(
+          db.items.find((i) => i.id === l.item),
+          l.variant,
+        )?.stock != null,
+    )
+    .map(({ item, variantId, qty, sku }) => ({ item, variantId, qty, sku }));
+  if (stockLines.length) d.stockLines = stockLines;
   return {
     ...(draft ? dropDraft(db, draft.key) : db),
+    ...moveStock(db, d, day),
     deals: [d, ...db.deals],
   };
 }

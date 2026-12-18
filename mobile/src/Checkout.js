@@ -1,3 +1,4 @@
+import { availabilityIssue, negotiable } from "./market.mjs";
 import { Basket, selectionParams } from "./Basket";
 import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
@@ -98,7 +99,8 @@ function FlexibleTerms({
   manual,
 }) {
   const { db } = useStore();
-  const canPrice = !multiple && canSetPrice(db);
+  const canPrice =
+    !multiple && (canSetPrice(db) || lines[0].expectedPrice === 0);
   const { mode, first } = draft;
   return (
     <>
@@ -115,7 +117,9 @@ function FlexibleTerms({
             set={(v) => update({ price: v })}
           />
           <Small style={{ marginTop: 6 }}>
-            В каталоге · {money(catalogPrice)}.{" "}
+            {catalogPrice
+              ? "В каталоге · " + money(catalogPrice) + ". "
+              : "Цена по договорённости. "}
             {canPrice
               ? "Цена изменится только для этой рассрочки."
               : "Цена установлена магазином."}
@@ -202,6 +206,7 @@ function FlexibleTerms({
 function priceRestricted(db, params, unitPrice) {
   return (
     db.member &&
+    unitPrice !== 0 &&
     !db.member.rights.includes("catalog") &&
     params.price != null &&
     params.price !== quantityPrice(unitPrice, params.qty)
@@ -216,7 +221,8 @@ export function Checkout(props) {
   if (
     (a.lines
       ? basketProblem(db, a.lines) || basketTotal(a.lines) !== a.price
-      : !price ||
+      : availabilityIssue(item, a) ||
+        (!price && !(negotiable(item) && a.price > 0)) ||
         (a.expectedPrice != null && price !== a.expectedPrice) ||
         priceRestricted(db, a, price)) ||
     (a.pricing != null && !priceAllowed(db, a.pricing))
@@ -224,14 +230,17 @@ export function Checkout(props) {
     return (
       <Page>
         <Heading>Проверьте условия</Heading>
-        {price && a.expectedPrice && price !== a.expectedPrice ? (
+        {!!price && !!a.expectedPrice && price !== a.expectedPrice ? (
           <Pair
             label="Цена за единицу"
             value={money(a.expectedPrice) + " → " + money(price)}
           />
         ) : null}
         <Small>
-          Данные изменились. Вернитесь к выбору и подтвердите расчёт заново.
+          {(a.lines
+            ? basketProblem(db, a.lines)
+            : availabilityIssue(item, a)) ||
+            "Данные изменились. Вернитесь к выбору и подтвердите расчёт заново."}
         </Small>
         <Button onPress={() => props.navigation.goBack()}>Назад</Button>
       </Page>
@@ -289,7 +298,8 @@ function CheckoutTerms({ navigation, route }) {
   );
   const active = options.find((x) => x.id === selected) ?? defaultPlan(db);
   const pricing = usePricing(db, a.pricing ?? active.pricing, a.fixed);
-  const canPrice = !multiple && canSetPrice(db);
+  const canPrice =
+    !multiple && (canSetPrice(db) || lines[0].expectedPrice === 0);
   const fieldCount = flexible ? (canPrice ? 4 : 3) : pricing.manual ? 1 : 0;
   const form = useFormKeyboard(fieldCount);
   const template = {
@@ -609,7 +619,9 @@ export function Review(props) {
   if (
     (a.lines
       ? basketProblem(db, a.lines) || basketTotal(a.lines) !== a.price
-      : !price || priceRestricted(db, a, price)) ||
+      : availabilityIssue(item, a) ||
+        (!price && !(negotiable(item) && a.price > 0)) ||
+        priceRestricted(db, a, price)) ||
     !priceAllowed(db, a.pricing) ||
     !db.clients.some((c) => c.id === a.clientId && !c.archivedAt) ||
     (a.expectedPrice !== undefined && price !== a.expectedPrice)
@@ -624,7 +636,10 @@ export function Review(props) {
           />
         )}
         <Small>
-          Данные изменились. Вернитесь к выбору и подтвердите расчёт заново.
+          {(a.lines
+            ? basketProblem(db, a.lines)
+            : availabilityIssue(item, a)) ||
+            "Данные изменились. Вернитесь к выбору и подтвердите расчёт заново."}
         </Small>
         <Button onPress={() => props.navigation.goBack()}>К условиям</Button>
       </Page>
