@@ -25,6 +25,7 @@ import {
   Link,
   Tap,
   Pair,
+  PassportButton,
   useStore,
   styles,
   flex,
@@ -157,6 +158,7 @@ export function More({ navigation }) {
         detail={remote ? "Данные на сервере" : "Данные на этом устройстве"}
         onPress={() => navigation.push("Section", { i: 7 })}
       />
+      <PassportButton navigation={navigation} params={{ back: "Ещё" }} />
       {quickDemo && <Link onPress={logout}>Выйти из демоверсии</Link>}
       {openDemo && <Link onPress={openDemo}>Открыть демоверсию</Link>}
       {!remote && (

@@ -16,7 +16,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { Plus } from "lucide-react-native";
 import {
-  Add,
+  PassportActions,
   T,
   Small,
   Row,
@@ -30,6 +30,7 @@ import {
   CardPage,
   CardHeader,
   SearchBox,
+  PassportButton,
   Thumb,
   useStore,
   flex,
@@ -74,9 +75,11 @@ export function Clients({ navigation, route }) {
         <Step n={1} review={p.review} />
       ) : (
         <Bar back={p.more ? "Ещё" : "Рассрочки"}>
-          <Add
+          <PassportActions
+            navigation={navigation}
+            params={p}
             label="Новый клиент"
-            onPress={() => navigation.push("ClientForm", p)}
+            onAdd={() => navigation.push("ClientForm", p)}
           />
         </Bar>
       )}
@@ -107,9 +110,7 @@ export function Clients({ navigation, route }) {
         restoreFilters={() => set(query)}
       />
       <SearchBox text={query} set={set} placeholder="Имя или телефон" />
-      <Link onPress={() => navigation.push("PassportSearch", p)}>
-        Поиск по паспорту
-      </Link>
+      {p.pick && <PassportButton navigation={navigation} params={p} />}
       {p.pick && (
         <Link
           style={{ alignSelf: "flex-start" }}

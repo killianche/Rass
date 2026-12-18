@@ -26,12 +26,14 @@ import {
   Pair,
   Hr,
   Bar,
-  Add,
+  PassportActions,
+  PassportHeading,
   Heading,
   Page,
   Button,
   Link,
   SearchBox,
+  PassportButton,
   Thumb,
   Tap,
   Sheet,
@@ -119,6 +121,7 @@ export function Deals({ navigation, archive = false }) {
           <Link onPress={() => navigation.push("Clients")}>Клиенты</Link>
         </Bar>
         <Heading>Рассрочки</Heading>
+        <PassportButton navigation={navigation} params={{ back: "Рассрочки" }} />
         <DraftsLink navigation={navigation} />
         <View
           style={{
@@ -181,18 +184,14 @@ export function Deals({ navigation, archive = false }) {
               Клиенты
             </Link>
           </Bar>
-          <Row style={{ marginTop: 5, marginBottom: 12 }}>
-            <Heading
-              size={36}
-              style={{ flex: 1, marginVertical: 0, marginBottom: 0 }}
-            >
-              Рассрочки
-            </Heading>
-            <Add
+          <PassportHeading title="Рассрочки">
+            <PassportActions
+              navigation={navigation}
+              params={{ back: "Рассрочки" }}
               label="Новая рассрочка"
-              onPress={() => navigation.push("Clients", { pick: true })}
+              onAdd={() => navigation.push("Clients", { pick: true })}
             />
-          </Row>
+          </PassportHeading>
           <PendingRow navigation={navigation} />
           <DraftsLink navigation={navigation} />
         </>

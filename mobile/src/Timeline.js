@@ -26,6 +26,7 @@ import {
   styles,
   counted,
 } from "./ui";
+import { useFormKeyboard } from "./FormKeyboard";
 import { Input, Toggle } from "./Controls";
 import { sale, Problem } from "./SaleUI";
 import { day, date, money, summary, key } from "./store.mjs";
@@ -636,11 +637,12 @@ export function needsPassport(db, id) {
   );
 }
 const passportLabel = "Паспорт · серия и номер";
-export function PassportFields({ digits, set, masked = false }) {
+export function PassportFields({ digits, set, masked = false, input }) {
   return (
     <View style={{ marginVertical: 12 }}>
       <Small style={{ marginBottom: 6 }}>{passportLabel}</Small>
       <Field
+        {...input}
         label={passportLabel}
         placeholder={masked ? "Другой паспорт" : "0000 000000"}
         value={digits.replace(/^(\d{4})(\d+)/, "$1 $2")}
@@ -738,6 +740,7 @@ export function VerifyPassport({ buyer, show, close }) {
   );
 }
 export function PassportSearch({ navigation, route }) {
+  const form = useFormKeyboard(1);
   const { db, commit } = useStore(),
     params = route.params ?? {};
   const [digits, set] = useState(""),
@@ -808,8 +811,8 @@ export function PassportSearch({ navigation, route }) {
       find("000000000" + params.preview);
   }, []);
   return (
-    <Page>
-      <Bar back={params.pick ? "Покупатель" : "Клиенты"} />
+    <Page form={form}>
+      <Bar back={params.back ?? (params.pick ? "Покупатель" : "Клиенты")} />
       <Heading size={30}>Поиск по паспорту</Heading>
       <Small>
         {db.member
@@ -821,6 +824,7 @@ export function PassportSearch({ navigation, route }) {
       </Small>
       <PassportFields
         digits={digits}
+        input={{ ...form.input(0), autoFocus: !params.preview }}
         masked={!!result}
         set={(v) => {
           set(v);
@@ -835,7 +839,10 @@ export function PassportSearch({ navigation, route }) {
       )}
       <Problem message={error} />
       {!result ? (
-        <Button style={sale.gap} onPress={() => find()}>
+        <Button style={sale.gap} onPress={() => {
+          form.finish();
+          return find();
+        }}>
           Найти клиента
         </Button>
       ) : (

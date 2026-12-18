@@ -43,6 +43,7 @@ import {
   Plus,
   X,
   Search,
+  FileSearch,
   Heater,
   Wrench,
   Box,
@@ -991,6 +992,58 @@ export function Field({
       ]}
       {...p}
     />
+  );
+}
+export function PassportActions({ navigation, params, label, onAdd }) {
+  return (
+    <Row style={{ gap: 8, alignSelf: "center" }}>
+      <Tap
+        label="Поиск по паспорту"
+        accessibilityHint="Открывает поиск клиента по серии и номеру паспорта"
+        onPress={() => navigation.navigate("PassportSearch", params)}
+        style={[styles.circle, { backgroundColor: ink }]}
+      >
+        <FileSearch color={paper} strokeWidth={1.8} size={25} />
+      </Tap>
+      <Add label={label} onPress={onAdd} />
+    </Row>
+  );
+}
+
+export function PassportHeading({ title, children }) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 340;
+  return (
+    <Row style={{ marginTop: 5, marginBottom: 12, flexWrap: "wrap" }}>
+      <Heading
+        size={compact ? 28 : 36}
+        style={{ marginTop: 0, marginBottom: 0 }}
+      >
+        {title}
+      </Heading>
+      <View style={{ marginLeft: "auto" }}>{children}</View>
+    </Row>
+  );
+}
+
+export function PassportButton({ navigation, params }) {
+  return (
+    <Tap
+      label="Поиск по паспорту"
+      onPress={() => navigation.navigate("PassportSearch", params)}
+      style={{
+        minHeight: 48,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        marginBottom: 12,
+        backgroundColor: white,
+        borderWidth: 1,
+        borderColor: border,
+        borderRadius: 8,
+      }}
+    >
+      <T b size={16} center>Поиск по паспорту</T>
+    </Tap>
   );
 }
 export function SearchBox({ text, set, placeholder = "Поиск по названию" }) {

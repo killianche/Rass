@@ -29,6 +29,9 @@ import {
   Button,
   useStore,
   SearchBox,
+  PassportButton,
+  PassportHeading,
+  PassportActions,
   Add,
   Tap,
   Row,
@@ -278,12 +281,18 @@ export function StaffDeals({ navigation, route }) {
   return (
     <Page refresh>
       <Header navigation={navigation} />
-      <Row>
+      {can("payments") && can("sales") ? (
+        <PassportHeading title="Рассрочки">
+          <PassportActions
+            navigation={navigation}
+            params={{ back: "Рассрочки" }}
+            label="Новая рассрочка"
+            onAdd={start}
+          />
+        </PassportHeading>
+      ) : (
         <StaffTitle>{can("sales") ? "Рассрочки" : "Платежи"}</StaffTitle>
-        {can("payments") && can("sales") && (
-          <Add label="Новая рассрочка" onPress={start} />
-        )}
-      </Row>
+      )}
       {!!notice && <Banner>{notice}</Banner>}
       {!!mine && (
         <Link
@@ -310,6 +319,9 @@ export function StaffDeals({ navigation, route }) {
             set={search}
             placeholder="Клиент, телефон или товар"
           />
+          {!can("sales") && can("clients") && (
+            <PassportButton navigation={navigation} params={{ back: "Платежи" }} />
+          )}
           <Tabs
             labels={["Все", "Просрочка", "Сегодня"]}
             counts={groups.map((g) => g.length)}
@@ -364,6 +376,11 @@ export function StaffDeals({ navigation, route }) {
               </View>
             </Row>
           </Tap>
+          {can("sales") && (
+            <View style={{ marginTop: 12 }}>
+              <PassportButton navigation={navigation} params={{ back: "Рассрочки" }} />
+            </View>
+          )}
           <Small b size={13} style={sale.label}>
             МОИ ПРОДАЖИ · {sales.length}
           </Small>
@@ -457,23 +474,19 @@ function People({ navigation, pick, params }) {
           ) : (
             <Header navigation={navigation} />
           )}
-          <Row>
-            <StaffTitle>Клиенты</StaffTitle>
-            <Add label="Новый клиент" onPress={add} />
-          </Row>
+          <PassportHeading title="Клиенты">
+            <PassportActions
+              navigation={navigation}
+              label="Новый клиент"
+              onAdd={add}
+            />
+          </PassportHeading>
         </>
       )}
       <SearchBox text={q} set={set} placeholder="Имя или телефон" />
-      <Link
-        onPress={() =>
-          navigation.push("PassportSearch", {
-            pick,
-            estimate: params?.estimate,
-          })
-        }
-      >
-        Поиск по паспорту
-      </Link>
+      {pick && (
+        <PassportButton navigation={navigation} params={{ pick, estimate: params?.estimate }} />
+      )}
       {list.map((c) => (
         <Line
           key={c.id}

@@ -1743,6 +1743,8 @@ test("Первая продажа • пустой магазин сразу в�
   });
   screen("Deals");
   assert(!txt(tree.root).includes("Открытые"));
+  tap("Поиск по паспорту");
+  assert.deepEqual(action, ["PassportSearch", { back: "Рассрочки" }]);
   tap("Новая рассрочка");
   assert.equal(action[0], "ClientForm");
   screen(...action);
@@ -3344,7 +3346,10 @@ for (const platform of ["ios", "android"])
       db = o.workdayDemo();
       const label = "Паспорт · серия и номер";
       const lookup = async (n) => {
-        screen("PassportSearch", { pick: true });
+        screen("Clients", { pick: true });
+        tap("Поиск по паспорту");
+        assert.deepEqual(action, ["PassportSearch", { pick: true }]);
+        screen(...action);
         type(label, "0000 00000" + n);
         await act(async () => tap("Найти клиента"));
         assert(!JSON.stringify(action).includes("000000000" + n));
@@ -5186,4 +5191,84 @@ for (const os of ["ios", "android"]) {
       assert.match(closed, /Исправить платёж/);
     },
   );
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • Паспорт • отдельная кнопка из поиска и выбор покупателя", async (t) => {
+    auditScreen(t, os);
+    const label = "Поиск по паспорту";
+    function open(back) {
+      assert.equal(tree.root.findAllByType("Pressable").filter(
+        x => x.props.accessibilityLabel === label && x.props.accessibilityRole === "button",
+      ).length, 1);
+      tap(label);
+      assert.equal(action[0], "PassportSearch");
+      screen(...action);
+      assert(txt(tree.root).includes(back));
+    }
+    screen("Deals");
+    open("Рассрочки");
+    type("Паспорт · серия и номер", "0000 000001");
+    await act(async () => tap("Найти клиента"));
+    tap("Открыть карточку");
+    assert.equal(action[0], "ClientCard");
+    assert.equal(action[1].id, 1);
+    screen("DealArchive");
+    assert(!txt(tree.root).includes(label));
+    screen("More");
+    open("Ещё");
+    screen("Clients");
+    open("Клиенты");
+    screen("Clients", { pick: true, product: { itemId: 9 } });
+    open("Покупатель");
+    type("Паспорт · серия и номер", "0000 000001");
+    await act(async () => tap("Найти клиента"));
+    tap("Паспорт сверен · К товарам");
+    assert.deepEqual(action, ["Checkout", { itemId: 9, clientId: 1 }]);
+    db = o.employeeSample(o.workdayDemo(), o.employeeSamples.cash);
+    screen("StaffDeals");
+    assert(!txt(tree.root).includes(label));
+    db = o.employeeSample(o.workdayDemo(), o.employeeSamples.personal);
+    screen("StaffDeals");
+    open("Рассрочки");
+    screen("StaffClients");
+    open("Клиенты");
+    screen("StaffSale", { estimate: { months: 6 } });
+    open("Покупатель");
+    assert.equal(action[1].estimate.months, 6);
+  });
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • Паспорт • круглая кнопка слева от плюса", (t) => {
+    auditScreen(t, os);
+    const rn = mocks["react-native"], dims = rn.useWindowDimensions;
+    t.after(() => { rn.useWindowDimensions = dims; });
+    const label = "Поиск по паспорту";
+    function pair(name, add) {
+      screen(name);
+      const buttons = tree.root.findAllByType("Pressable");
+      const labels = buttons.map(x => x.props.accessibilityLabel);
+      const i = labels.indexOf(label);
+      assert.equal(labels.filter(x => x === label).length, 1);
+      assert.equal(labels[i + 1], add);
+      assert.equal(txt(buttons[i]), "");
+      for (const b of buttons.slice(i, i + 2)) {
+        const style = Object.assign({}, ...b.props.style({ pressed: false }).flat(Infinity));
+        assert.deepEqual([style.width, style.height, style.borderRadius], [48, 48, 24]);
+      }
+      tap(label);
+      assert.equal(action[0], "PassportSearch");
+    }
+    for (const [width, fontScale] of [[320, 1], [393, 1], [360, 1.6]]) {
+      rn.useWindowDimensions = () => ({ width, height: 800, fontScale });
+      pair("Deals", "Новая рассрочка");
+      tap("Новая рассрочка");
+      assert.deepEqual(action, ["Clients", { pick: true }]);
+      pair("Clients", "Новый клиент");
+    }
+    db = o.employeeSample(o.workdayDemo(), o.employeeSamples.combined);
+    pair("StaffDeals", "Новая рассрочка");
+    pair("StaffClients", "Новый клиент");
+  });
 }
