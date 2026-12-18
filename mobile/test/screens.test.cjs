@@ -410,7 +410,7 @@ function textSize(label) {
 for (const os of ["ios", "android"]) {
   test(
     os +
-      " • календарь и задачи в «Ещё», касса в шапке отчёта, график в калькуляторе",
+      " • касса в шапке отчёта, каталог первым в «Ещё», график в калькуляторе",
     (t) => {
       auditScreen(t, os);
       const shortcuts = () =>
@@ -451,11 +451,25 @@ for (const os of ["ios", "android"]) {
       tap("Отчёты");
       assert.equal(back.mock.callCount(), 1);
       screen("More");
-      assert.deepEqual(shortcuts(), ["Календарь", "Задачи"]);
-      tap("Календарь");
-      assert.deepEqual(action, ["Calendar", { back: "Ещё" }]);
-      tap("Задачи");
-      assert.deepEqual(action, ["Tasks", { back: "Ещё" }]);
+      assert.deepEqual(shortcuts(), []);
+      assert.equal(tree.root.findAllByType("TextInput").length, 0);
+      assert.match(
+        txt(tree.root),
+        /ЕщёКаталог.*КлиентыЖурнал операцийПоступленияМой магазин.*Цена рассрочки/,
+      );
+      assert(!txt(tree.root).includes(o.shopInfo(db).phone));
+      for (const [label, route, params] of [
+        ["Каталог", "Catalog"],
+        ["Клиенты", "Clients", { more: true }],
+        ["Журнал операций", "Journal"],
+        ["Поступления", "Ledger", { more: true }],
+        ["Мой магазин", "Shop"],
+        ["Цена рассрочки", "Pricing"],
+      ]) {
+        tap(label);
+        assert.equal(action[0], route);
+        assert.deepEqual(action[1], params);
+      }
     },
   );
 }
@@ -1172,11 +1186,11 @@ for (const os of ["ios", "android"]) {
   test(os + " • обновление магазина • поиск, анкета и шаблоны", () => {
     mocks["react-native"].Platform.OS = os;
     db = o.workdayDemo();
+    screen("Deals");
+    type("Клиент, телефон или товар", "Амир");
+    tap("iPhone 16");
+    assert.deepEqual(action, ["Deal", { id: 124 }]);
     screen("More");
-    type("Имя, телефон, товар, №", "Амир");
-    tap("iPhone 16 · № 124");
-    assert.equal(action[1].id, 124);
-    tap("Очистить поиск");
     tap("Клиенты");
     screen(...action);
     tap("Амир Алиев");
@@ -3014,9 +3028,9 @@ if (process.env.RASS_MATRIX === "1")
         return;
       }
       if (n === 100 || [105, 106, 107].includes(n)) {
-        screen("More");
+        screen(n === 100 ? "More" : "Deals");
         if (n > 100)
-          type("Имя, телефон, товар, №", ["Амир", "iPhone", "124"][n - 105]);
+          type("Клиент, телефон или товар", ["Амир", "iPhone", "124"][n - 105]);
         return;
       }
       if (n === 101) return screen("Shop");
@@ -3258,8 +3272,14 @@ test("UX 02 • переходы на четырёх ширинах и при к
       assert.match(txt(tree.root.findByType("Modal")), /Дать отсрочку/);
       tap("Закрыть меню действий");
       screen("More");
+      tap("Каталог");
+      assert.equal(action[0], "Catalog");
+      screen("Calendar");
       tap("Задачи");
-      assert.equal(action[0], "Tasks");
+      assert.deepEqual(action, ["Tasks", { back: "Календарь" }]);
+      screen(...action);
+      tap("Календарь");
+      assert.deepEqual(action, ["Calendar", { back: "Задачи" }]);
       screen("Reports");
       tap("Сегодня");
       tap("Касса");
@@ -4894,13 +4914,13 @@ for (const os of ["ios", "android"]) {
   });
 }
 for (const os of ["ios", "android"]) {
-  test(os + " • A02 • точный номер в общем поиске и у кассира", (t) => {
+  test(os + " • A02 • точный номер у владельца и у кассира", (t) => {
     auditScreen(t, os);
-    screen("More");
-    type("Имя, телефон, товар, №", "№ 12");
+    screen("Deals");
+    type("Клиент, телефон или товар", "№ 12");
     assert.match(txt(tree.root), /Ничего не найдено/);
-    type("Имя, телефон, товар, №", "№124");
-    tap("№ 124");
+    type("Клиент, телефон или товар", "№124");
+    tap("iPhone 16");
     assert.equal(action[1].id, 124);
     db = o.employeeSample(o.workdayDemo(), o.employeeSamples.cash);
     screen("StaffDeals");

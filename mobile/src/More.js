@@ -1,10 +1,10 @@
 import { getStaff } from "./team.mjs";
 import { weekday } from "./store.mjs";
 import { workdayDemo as initial } from "./workday.mjs";
-import React, { useState } from "react";
-import { View, Image, Alert, useWindowDimensions } from "react-native";
+import React from "react";
+import { View, Alert } from "react-native";
 import {
-  Search,
+  Store,
   Archive,
   UsersRound,
   BookOpen,
@@ -25,8 +25,6 @@ import {
   Link,
   Tap,
   Pair,
-  SearchBox,
-  Tabs,
   useStore,
   styles,
   flex,
@@ -37,10 +35,9 @@ import {
   white,
   gold,
 } from "./ui";
-import { Tools } from "./WorkdayScreens";
 import { MenuRow } from "./Controls";
-import { date, day, money, summary } from "./store.mjs";
-import { shopInfo, lookup, defaultPlan, templates } from "./shops.mjs";
+import { date, day } from "./store.mjs";
+import { shopInfo, defaultPlan, templates } from "./shops.mjs";
 const links = [
   "Клиенты",
   "Задачи",
@@ -51,96 +48,14 @@ const links = [
   "Сотрудники",
   "Настройки",
 ];
-const tiles = [
+const shortcuts = [
   ["Клиенты", UsersRound, "Clients", { more: true }],
-  ["Каталог", Box, "Catalog"],
   ["Журнал операций", BookOpen, "Journal"],
   ["Поступления", Banknote, "Ledger", { more: true }],
 ];
-function Results({ query, clear, navigation }) {
-  const { db } = useStore(),
-    [idx, set] = useState(0);
-  const { clients, items, deals } = lookup(db, query);
-  const groups = [
-    [
-      "Клиенты",
-      clients,
-      (c) => (
-        <MenuRow
-          key={c.id}
-          title={c.name}
-          detail={c.phone}
-          icon={UserRound}
-          onPress={() =>
-            navigation.push("ClientCard", { id: c.id, search: true })
-          }
-        />
-      ),
-    ],
-    [
-      "Товары",
-      items,
-      (x) => (
-        <MenuRow
-          key={x.id}
-          title={x.name}
-          detail={x.service ? "Услуга" : "Товар"}
-          icon={Box}
-          amount={money(Math.min(...x.variants.map((v) => v[1])))}
-          onPress={() => navigation.push("Item", { id: x.id, search: true })}
-        />
-      ),
-    ],
-    [
-      "Договоры",
-      deals,
-      (d) => (
-        <MenuRow
-          key={d.id}
-          title={d.client}
-          detail={d.name + " · № " + d.id}
-          icon={BookOpen}
-          amount={money(summary(d).rest)}
-          onPress={() => navigation.push("Deal", { id: d.id, search: true })}
-        />
-      ),
-    ],
-  ];
-  const visible = groups.filter(
-    (g, i) => g[1].length && (!idx || idx === i + 1),
-  );
-  return (
-    <>
-      <Tabs
-        labels={["Все", "Клиенты", "Товары", "Договоры"]}
-        index={idx}
-        set={set}
-      />
-      {visible.map(([title, list, render]) => (
-        <View key={title}>
-          <Small style={{ marginTop: 20 }}>
-            {title.toUpperCase()}
-            {title === "Договоры" ? " · ОСТАТОК" : ""} · {list.length}
-          </Small>
-          {(idx ? list : list.slice(0, 3)).map(render)}
-        </View>
-      ))}
-      {!visible.length && (
-        <View style={{ marginTop: 85, alignItems: "center" }}>
-          <Search size={28} color={sub} />
-          <Heading size={25}>Ничего не найдено</Heading>
-          <Small>Проверьте написание или последние цифры номера.</Small>
-          <Link onPress={clear}>Очистить поиск</Link>
-        </View>
-      )}
-    </>
-  );
-}
 export function More({ navigation }) {
   const { db, remote, quickDemo, logout, openDemo } = useStore(),
-    store = shopInfo(db),
-    [q, set] = useState(""),
-    { width, fontScale } = useWindowDimensions();
+    store = shopInfo(db);
   return (
     <Page>
       <Bar>
@@ -148,111 +63,110 @@ export function More({ navigation }) {
           {date(day)} · {weekday()}
         </Small>
       </Bar>
-      <Row>
-        <Heading size={40}>Ещё</Heading>
-        <Tools navigation={navigation} />
-      </Row>
-      <SearchBox placeholder="Имя, телефон, товар, №" text={q} set={set} />
-      {q.trim() ? (
-        <Results query={q} clear={() => set("")} navigation={navigation} />
-      ) : (
-        <>
-          {quickDemo && <Link onPress={logout}>Выйти из демоверсии</Link>}
-          {openDemo && <Link onPress={openDemo}>Открыть демоверсию</Link>}
+      <Heading size={40}>Ещё</Heading>
+      <Tap
+        label="Каталог"
+        style={{ backgroundColor: ink, borderRadius: 20, padding: 18 }}
+        onPress={() => navigation.push("Catalog")}
+      >
+        <Row style={{ gap: 14 }}>
+          <Box size={30} color={gold} strokeWidth={1.6} />
+          <View style={[flex, { gap: 3 }]}>
+            <T title size={24} color={white}>
+              Каталог
+            </T>
+            <Small color={gold}>Товары и услуги</Small>
+          </View>
+          <ChevronRight size={18} color={white} />
+        </Row>
+      </Tap>
+      <View
+        style={{
+          backgroundColor: soft,
+          borderRadius: 16,
+          paddingHorizontal: 16,
+          marginVertical: 12,
+        }}
+      >
+        {shortcuts.map(([name, Icon, target, params], i) => (
           <Tap
-            style={{ backgroundColor: ink, borderRadius: 20, padding: 16 }}
-            onPress={() => navigation.push("Shop")}
+            key={name}
+            style={[
+              i < shortcuts.length - 1 && styles.line,
+              { paddingVertical: 15 },
+            ]}
+            onPress={() => navigation.push(target, params)}
           >
-            <Row>
-              <Image
-                source={require("../assets/mark-cream.png")}
-                style={{ width: 50, height: 50 }}
-              />
-              <View style={[flex, { gap: 4 }]}>
-                <Small color={gold}>Мой магазин</Small>
-                <T color={white} title size={23}>
-                  {store.name}
-                </T>
-                <Small color={gold}>{store.phone}</Small>
-              </View>
-              <ChevronRight size={18} color={white} />
+            <Row style={{ gap: 12 }}>
+              <Icon size={21} color={rust} />
+              <T b style={flex}>
+                {name}
+              </T>
+              <ChevronRight size={16} color={sub} />
             </Row>
           </Tap>
-          <Row style={{ flexWrap: "wrap", marginVertical: 12 }}>
-            {tiles.map(([name, Icon, target, params]) => (
-              <Tap
-                key={name}
-                style={{
-                  width: width / fontScale < 330 ? "100%" : "47%",
-                  flexGrow: 1,
-                  gap: 9,
-                  padding: 14,
-                  backgroundColor: soft,
-                  borderRadius: 16,
-                }}
-                onPress={() => navigation.push(target, params)}
-              >
-                <Icon size={22} color={rust} />
-                <T b size={16}>
-                  {name}
-                </T>
-              </Tap>
-            ))}
-          </Row>
-          <MenuRow
-            title="Цена рассрочки"
-            detail="Способы расчёта для новых продаж"
-            icon={SlidersHorizontal}
-            onPress={() => navigation.push("Pricing")}
-          />
-          <MenuRow
-            title="Условия рассрочки"
-            detail={defaultPlan(db).name + " · по умолчанию"}
-            icon={SlidersHorizontal}
-            onPress={() => navigation.push("Plans")}
-          />
-          <MenuRow
-            title="Сотрудники"
-            detail={
-              "С доступом · " + getStaff(db).filter((x) => !x.closed).length
-            }
-            icon={UsersRound}
-            onPress={() => navigation.push("Team")}
-          />
-          <MenuRow
-            title="Мой аккаунт"
-            detail={store.owner}
-            icon={UserRound}
-            onPress={() => navigation.push("Account")}
-          />
-          <Tap
-            onPress={() => navigation.push("DealArchive")}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              marginVertical: 6,
-            }}
-          >
-            <Archive size={16} color={sub} />
-            <Small>Архив рассрочек</Small>
-          </Tap>
-          <MenuRow
-            title="Настройки"
-            icon={Settings}
-            detail={remote ? "Данные на сервере" : "Данные на этом устройстве"}
-            onPress={() => navigation.push("Section", { i: 7 })}
-          />
-          {!remote && (
-            <>
-              <Link onPress={() => navigation.push("Examples")}>
-                Состояния экрана · демо
-              </Link>
-              <Link onPress={() => navigation.push("PracticeAccess")}>
-                Учебные сценарии доступа
-              </Link>
-            </>
-          )}
+        ))}
+      </View>
+      <MenuRow
+        title="Мой магазин"
+        detail={store.name}
+        icon={Store}
+        onPress={() => navigation.push("Shop")}
+      />
+      <MenuRow
+        title="Цена рассрочки"
+        detail="Способы расчёта для новых продаж"
+        icon={SlidersHorizontal}
+        onPress={() => navigation.push("Pricing")}
+      />
+      <MenuRow
+        title="Условия рассрочки"
+        detail={defaultPlan(db).name + " · по умолчанию"}
+        icon={SlidersHorizontal}
+        onPress={() => navigation.push("Plans")}
+      />
+      <MenuRow
+        title="Сотрудники"
+        detail={
+          "С доступом · " + getStaff(db).filter((x) => !x.closed).length
+        }
+        icon={UsersRound}
+        onPress={() => navigation.push("Team")}
+      />
+      <MenuRow
+        title="Мой аккаунт"
+        detail={store.owner}
+        icon={UserRound}
+        onPress={() => navigation.push("Account")}
+      />
+      <Tap
+        onPress={() => navigation.push("DealArchive")}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          marginVertical: 6,
+        }}
+      >
+        <Archive size={16} color={sub} />
+        <Small>Архив рассрочек</Small>
+      </Tap>
+      <MenuRow
+        title="Настройки"
+        icon={Settings}
+        detail={remote ? "Данные на сервере" : "Данные на этом устройстве"}
+        onPress={() => navigation.push("Section", { i: 7 })}
+      />
+      {quickDemo && <Link onPress={logout}>Выйти из демоверсии</Link>}
+      {openDemo && <Link onPress={openDemo}>Открыть демоверсию</Link>}
+      {!remote && (
+        <>
+          <Link onPress={() => navigation.push("Examples")}>
+            Состояния экрана · демо
+          </Link>
+          <Link onPress={() => navigation.push("PracticeAccess")}>
+            Учебные сценарии доступа
+          </Link>
         </>
       )}
     </Page>

@@ -98,27 +98,25 @@ const S = StyleSheet.create({
   label: { marginTop: 18, marginBottom: 8 },
   short: { flexShrink: 1, gap: 4 },
 });
-export function Tools({ navigation, calendar = true, list = true }) {
+function Tools({ navigation, calendar = false }) {
   const { db } = useStore(),
     count = tasks(db).count;
-  const back = !list ? "Задачи" : !calendar ? "Календарь" : "Ещё";
   return (
     <Row>
-      {calendar && (
+      {calendar ? (
         <Tap
           style={S.icon}
           label="Календарь"
-          onPress={() => navigation.push("Calendar", { back })}
+          onPress={() => navigation.push("Calendar", { back: "Задачи" })}
         >
           <CalendarDays size={20} color={ink} />
         </Tap>
-      )}
-      {list && (
+      ) : (
         <Tap
           style={S.icon}
           label="Задачи"
           accessibilityValue={{ text: String(count) }}
-          onPress={() => navigation.push("Tasks", { back })}
+          onPress={() => navigation.push("Tasks", { back: "Календарь" })}
         >
           <ListChecks size={21} color={ink} />
           {count > 0 && (
@@ -662,7 +660,7 @@ export function Calendar({ route, navigation }) {
       </Bar>
       <Row>
         <Heading style={flex}>Календарь</Heading>
-        <Tools calendar={false} navigation={navigation} />
+        <Tools navigation={navigation} />
       </Row>
       <Choices labels={["По графику", "Получено"]} value={mode} set={set} />
       <Row style={S.label}>
@@ -892,7 +890,7 @@ export function Tasks({ navigation, route }) {
   return (
     <Page>
       <Bar back={route.params?.back || "Назад"}>
-        <Tools list={false} navigation={navigation} />
+        <Tools calendar navigation={navigation} />
       </Bar>
       <Row>
         <Heading style={flex}>Задачи</Heading>
