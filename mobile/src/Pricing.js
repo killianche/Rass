@@ -61,6 +61,7 @@ export function usePricing(db, initial = "balance", firstValue) {
       : null;
   const manual = mode === "fixed";
   const fixed = manual ? rubles(text) : undefined;
+  const fixedInput = { value: text, set };
   function select(k, value) {
     setChoice(k ?? "balance");
     set(value == null ? "" : String(value));
@@ -75,7 +76,8 @@ export function usePricing(db, initial = "balance", firstValue) {
     clear: () => set(""),
     params: { pricing: mode, ...(manual ? { fixed } : {}) },
     chooser: <PriceChoice methods={methods} value={mode} set={select} />,
-    field: manual ? <FixedPrice value={text} set={set} /> : null,
+    fixedInput,
+    field: manual ? <FixedPrice {...fixedInput} /> : null,
   };
 }
 const descriptions = {
