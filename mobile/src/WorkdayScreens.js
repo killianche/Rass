@@ -38,6 +38,7 @@ import {
   Button,
   Field,
   Link,
+  Surface,
   Sheet,
   SearchBox,
   useStore,
@@ -100,21 +101,14 @@ const S = StyleSheet.create({
 export function Tools({ navigation, calendar = true, list = true }) {
   const { db } = useStore(),
     count = tasks(db).count;
-  const back = () =>
-    ({ More: "Ещё", Calculate: "Калькулятор" })[
-      navigation.getState().routes.at(-1)?.name
-    ] ?? "Отчёты";
+  const back = !list ? "Задачи" : !calendar ? "Календарь" : "Ещё";
   return (
     <Row>
       {calendar && (
         <Tap
           style={S.icon}
           label="Календарь"
-          onPress={() =>
-            navigation.push("Calendar", {
-              back: !list ? "Задачи" : back(),
-            })
-          }
+          onPress={() => navigation.push("Calendar", { back })}
         >
           <CalendarDays size={20} color={ink} />
         </Tap>
@@ -124,11 +118,7 @@ export function Tools({ navigation, calendar = true, list = true }) {
           style={S.icon}
           label="Задачи"
           accessibilityValue={{ text: String(count) }}
-          onPress={() =>
-            navigation.push("Tasks", {
-              back: !calendar ? "Календарь" : back(),
-            })
-          }
+          onPress={() => navigation.push("Tasks", { back })}
         >
           <ListChecks size={21} color={ink} />
           {count > 0 && (
@@ -337,6 +327,7 @@ function Chart({ r, period, navigation }) {
   );
 }
 export function Reports({ navigation }) {
+  const { width, fontScale } = useWindowDimensions();
   const { db, pending } = useStore(),
     [period, set] = useState(1),
     r = useMemo(() => report(db, period), [db, period]);
@@ -347,11 +338,23 @@ export function Reports({ navigation }) {
           {date(day)} · {weekday()}
         </Small>
       </Bar>
-      <Row>
-        <Heading size={40} style={flex}>
+      <Row style={{ flexWrap: "wrap", marginTop: 9, marginBottom: 16 }}>
+        <Heading
+          size={width / fontScale < 300 ? 32 : 40}
+          style={{ marginTop: 0, marginBottom: 0, maxWidth: "100%" }}
+        >
           Отчёты
         </Heading>
-        <Tools navigation={navigation} />
+        <Surface style={{ marginLeft: "auto", maxWidth: "100%" }}>
+          <Link
+            label="Касса"
+            accessibilityHint="Открывает сверку наличных за день"
+            style={{ paddingHorizontal: 18, paddingVertical: 8 }}
+            onPress={() => navigation.push("StoreCash")}
+          >
+            Касса
+          </Link>
+        </Surface>
       </Row>
       <Period period={period} set={set} />
       <Row adapt style={{ marginTop: 8 }}>
@@ -434,7 +437,6 @@ export function Reports({ navigation }) {
           Платежи прекращены
         </Link>
       )}
-      <Link onPress={() => navigation.push("StoreCash")}>Сверить кассу</Link>
     </Page>
   );
 }

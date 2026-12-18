@@ -410,7 +410,7 @@ function textSize(label) {
 for (const os of ["ios", "android"]) {
   test(
     os +
-      " • календарь и задачи доступны из отчётов и «Ещё», в калькуляторе остаётся график",
+      " • календарь и задачи в «Ещё», касса в шапке отчёта, график в калькуляторе",
     (t) => {
       auditScreen(t, os);
       const shortcuts = () =>
@@ -435,14 +435,27 @@ for (const os of ["ios", "android"]) {
           ),
         );
       tap("Закрыть");
-      for (const name of ["Reports", "More"]) {
-        screen(name);
-        assert.deepEqual(shortcuts(), ["Календарь", "Задачи"]);
-        tap("Календарь");
-        assert.equal(action[0], "Calendar");
-        tap("Задачи");
-        assert.equal(action[0], "Tasks");
-      }
+      screen("Reports");
+      assert.deepEqual(shortcuts(), []);
+      assert.match(txt(tree.root), /ОтчётыКассаСегодня7 днейЗа месяц/);
+      assert.doesNotMatch(txt(tree.root), /Сверить кассу/);
+      tap("Касса");
+      assert.deepEqual(action, ["StoreCash"]);
+      screen(...action);
+      assert(
+        txt(tree.root).startsWith(
+          "ОтчётыСверка кассы" + o.day.split("-").reverse().join("."),
+        ),
+      );
+      const back = t.mock.method(nav, "goBack");
+      tap("Отчёты");
+      assert.equal(back.mock.callCount(), 1);
+      screen("More");
+      assert.deepEqual(shortcuts(), ["Календарь", "Задачи"]);
+      tap("Календарь");
+      assert.deepEqual(action, ["Calendar", { back: "Ещё" }]);
+      tap("Задачи");
+      assert.deepEqual(action, ["Tasks", { back: "Ещё" }]);
     },
   );
 }
@@ -910,7 +923,8 @@ for (const os of ["ios", "android"])
       tap("1–7 дн.");
       assert(!txt(tree.root).includes("Ирина Белова"));
       screen("Reports");
-      tap("Календарь");
+      tap("Сегодня по графику");
+      assert.deepEqual(action, ["Calendar", { back: "Отчёты" }]);
       screen(...action);
       assert(txt(tree.root).includes(o.money(12000)));
       tap("Получено");
@@ -2562,7 +2576,8 @@ test("Редакция 04 • цена, журнал и сверка на дву
       screen("Ledger", { sales: true });
       assert.match(txt(tree.root), /Изменение цены/);
       screen("Reports");
-      tap("Сверить кассу");
+      tap("Касса");
+      assert.deepEqual(action, ["StoreCash"]);
       screen(...action);
       type("Наличные по факту", "3500");
       tap("Сохранить сверку");
@@ -3242,13 +3257,20 @@ test("UX 02 • переходы на четырёх ширинах и при к
       tap("Действия");
       assert.match(txt(tree.root.findByType("Modal")), /Дать отсрочку/);
       tap("Закрыть меню действий");
-      screen("Reports");
+      screen("More");
       tap("Задачи");
       assert.equal(action[0], "Tasks");
+      screen("Reports");
       tap("Сегодня");
+      tap("Касса");
+      assert.deepEqual(action, ["StoreCash"]);
       tap("Все записи");
       assert.deepEqual(action, ["Ledger", { period: 0 }]);
       tap("За месяц");
+      tap("Касса");
+      assert.deepEqual(action, ["StoreCash"]);
+      tap("Все записи");
+      assert.deepEqual(action, ["Ledger", { period: 2 }]);
       tap("Сегодня по графику");
       assert.deepEqual(action, ["Calendar", { back: "Отчёты" }]);
     }
