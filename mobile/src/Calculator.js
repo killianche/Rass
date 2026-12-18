@@ -1,21 +1,22 @@
 import { rubles } from "./rubles.mjs";
 import { useFormKeyboard } from "./FormKeyboard";
 import { usePricing } from "./Pricing";
-import { weekday } from "./store.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { Input } from "./Controls";
-import { Plus } from "lucide-react-native";
+import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react-native";
 import {
   T,
   Small,
   Row,
+  Tap,
+  soft,
   Bar,
   Heading,
   Page,
   Button,
   Link,
-  Field,
+  Hr,
   SearchBox,
   Sheet,
   Options,
@@ -27,8 +28,20 @@ import {
   white,
   Tabs,
 } from "./ui";
-import { day, date, money, quote, dayAfterMonths } from "./store.mjs";
+import {
+  availablePricing,
+  pricingLabels,
+  weekday,
+  day,
+  date,
+  money,
+  quote,
+  dayAfterMonths,
+} from "./store.mjs";
 import { ProductRow } from "./Catalog";
+import { defaultPlan, salePlans } from "./shops.mjs";
+import { AnchoredMenu } from "./AnchoredMenu";
+
 function result(...args) {
   try {
     return quote(...args);
@@ -36,9 +49,117 @@ function result(...args) {
     return { error: e.message, field: e.field };
   }
 }
-import { defaultPlan, salePlans } from "./shops.mjs";
-import { PlanChoices } from "./Checkout";
-import { Tools } from "./WorkdayScreens";
+
+function EstimateChoice({
+  label,
+  options,
+  value,
+  choose,
+  finish,
+  note,
+  renderReset,
+  stacked,
+}) {
+  const button = React.useRef(null);
+  const [anchor, setAnchor] = useState(null);
+  const [opening, setOpening] = useState(false);
+  const { width, height } = useWindowDimensions();
+  const current = options.find((option) => option.id === value);
+  const [confirm, setConfirm] = useState(false);
+  function dismiss() {
+    setAnchor(null);
+    setConfirm(false);
+  }
+  function open() {
+    finish();
+    setOpening(true);
+  }
+  // Measure after dismissing the keyboard restores the page header.
+  React.useLayoutEffect(() => {
+    if (!opening) return;
+    setOpening(false);
+    const target = button.current;
+    if (!target?.measureInWindow) return setAnchor({});
+    target.measureInWindow((x, y, w, h) => {
+      if (target === button.current)
+        setAnchor({ width, height, frame: w && h ? { x, y, w, h } : null });
+    });
+  }, [opening, width, height]);
+  return (
+    <>
+      <Tap
+        ref={button}
+        label={label}
+        accessibilityValue={{ text: current?.name ?? "Выберите" }}
+        accessibilityState={{ expanded: !!anchor }}
+        onPress={open}
+        style={{
+          flexGrow: 1,
+          flexBasis: stacked ? "auto" : 0,
+          gap: 3,
+          borderRadius: 12,
+          backgroundColor: soft,
+          padding: 12,
+        }}
+      >
+        <Small size={14}>{label}</Small>
+        <Row style={{ gap: 4 }}>
+          <T b size={16}>
+            {current?.shortName ?? current?.name ?? "Выберите"}
+          </T>
+          <ChevronDown accessible={false} size={17} color={ink} />
+        </Row>
+      </Tap>
+      {anchor && (
+        <AnchoredMenu
+          anchor={anchor}
+          maxWidth={confirm ? 344 : 278}
+          dismiss={dismiss}
+          dismissLabel="Закрыть список"
+        >
+          {confirm && renderReset ? (
+            renderReset(dismiss)
+          ) : (
+            <>
+              {options.map((option) => {
+                const active = option.id === value;
+                return (
+                  <Tap
+                    key={option.id ?? "individual"}
+                    label={option.name}
+                    accessibilityState={{ selected: active }}
+                    style={{ paddingHorizontal: 12, paddingVertical: 10 }}
+                    onPress={() => {
+                      dismiss();
+                      if (!active) choose(option.id);
+                    }}
+                  >
+                    <Row>
+                      <T b={active} color={active ? rust : ink}>
+                        {option.name}
+                      </T>
+                      {active && (
+                        <Check accessible={false} size={19} color={rust} />
+                      )}
+                    </Row>
+                  </Tap>
+                );
+              })}
+              {!!note && <Small style={{ padding: 12 }}>{note}</Small>}
+              {renderReset && (
+                <>
+                  <Hr />
+                  <Link onPress={() => setConfirm(true)}>Начать заново</Link>
+                </>
+              )}
+            </>
+          )}
+        </AnchoredMenu>
+      )}
+    </>
+  );
+}
+
 export function Calculator(props) {
   const { db } = useStore();
   const primary = defaultPlan(db);
@@ -56,20 +177,28 @@ function Estimate({ navigation, route, primary }) {
     [plan, setPlan] = useState(primary.id),
     [custom, setCustom] = useState(null);
   const form = useFormKeyboard(4);
-  const ownForm = useFormKeyboard(2);
   const typing = form.active !== null;
   const selected = plans.find((t) => t.id === plan) ?? primary;
   const pricing = usePricing(db, primary.pricing);
+  const methods = availablePricing(db);
+  const individual =
+    custom != null ||
+    deposit != null ||
+    !plans.length ||
+    pricing.mode !== (selected.pricing ?? "balance");
   function choosePlan(id) {
-    pricing.select(plans.find((t) => t.id === id)?.pricing);
-    setPlan(id);
+    if (id === null) {
+      setCustom({ months, pct: percent });
+      return;
+    }
+    const nextPlan = plans.find((t) => t.id === id) ?? primary;
+    pricing.select(nextPlan.pricing);
+    setPlan(nextPlan.id);
     setCustom(null);
     setA(null);
   }
   const [modal, show] = useState(""),
     [input, set] = useState(""),
-    [rate, change] = useState(""),
-    [error, issue] = useState(""),
     [v, variant] = useState(0);
   const item = db.items.find((x) => x.id === id && !x.archivedAt),
     actualV = item?.variants[v] ? v : 0;
@@ -93,10 +222,55 @@ function Estimate({ navigation, route, primary }) {
     pricing.mode,
     pricing.fixed,
   );
-  const resetDeposit = Math.round((p * primary.deposit) / 100);
-  const standard =
-    modal === "reset" &&
-    result(p, resetDeposit, primary.months, primary.pct, primary.pricing);
+  const paymentCount = counted(term, "платёж", "платежа", "платежей");
+  function renderReset(close) {
+    const resetDeposit = Math.round((p * primary.deposit) / 100);
+    const standard = result(
+      p,
+      resetDeposit,
+      primary.months,
+      primary.pct,
+      primary.pricing,
+    );
+    return (
+      <View style={{ padding: 12, gap: 6 }}>
+        <T b accessibilityRole="header">
+          Сбросить условия?
+        </T>
+        <Small>
+          Стоимость останется прежней. Шаблон «{primary.name}» заменит текущие
+          условия.
+        </Small>
+        <Pair
+          label="Сейчас"
+          value={q.error ? "Проверьте поля" : money(q.total)}
+        />
+        {!standard.error ? (
+          <>
+            <Pair label="Первый взнос" value={money(resetDeposit)} />
+            <Pair label="Платежей" value={String(primary.months)} />
+            <Pair label="Итого по шаблону" value={money(standard.total)} b />
+          </>
+        ) : (
+          <Small>
+            {primary.pricing === "fixed"
+              ? "Итоговую цену нужно будет ввести заново."
+              : "Для нового расчёта проверьте стоимость и условия."}
+          </Small>
+        )}
+        <Button
+          style={{ marginVertical: 12 }}
+          onPress={() => {
+            choosePlan(primary.id);
+            close();
+          }}
+        >
+          Применить шаблон
+        </Button>
+        <Link onPress={close}>Оставить расчёт</Link>
+      </View>
+    );
+  }
   function hint(field) {
     if (q.field !== field) return undefined;
     return typing && field === "months" && !(term >= 1 && term <= 120)
@@ -118,13 +292,13 @@ function Estimate({ navigation, route, primary }) {
       </View>
     );
   }
-  function open(m, val = "") {
+  function open(m) {
     if (typing) form.finish();
     show(m);
-    if (m === "catalog") filter(0);
-    set(String(val));
-    issue("");
-    change(String(percent));
+    if (m === "catalog") {
+      filter(0);
+      set("");
+    }
   }
   // Simulator capture only. Drive the same modal state as the two user actions.
   React.useEffect(() => {
@@ -142,7 +316,7 @@ function Estimate({ navigation, route, primary }) {
     const poll = setInterval(() => {
       if (!opened && signal("open").exists) {
         opened = true;
-        open("own", months);
+        open("schedule");
         signal("shown").write("1");
       } else if (opened && signal("close").exists) {
         clearInterval(poll);
@@ -152,24 +326,7 @@ function Estimate({ navigation, route, primary }) {
     }, 200);
     return () => clearInterval(poll);
   }, []);
-  const close = () => {
-    if (modal === "own") ownForm.finish();
-    show("");
-  };
-  function apply() {
-    const r = Number(rate.replace(",", ".")),
-      n = Number(input);
-    if (
-      !/^\d+([.,]\d{1,2})?$/.test(rate) ||
-      !/^\d+$/.test(input) ||
-      n < 1 ||
-      n > 120 ||
-      r > 100
-    )
-      return issue("Введите срок 1–120 месяцев и наценку 0–100%.");
-    setCustom({ months: n, pct: r });
-    close();
-  }
+  const close = () => show("");
   const [kind, filter] = useState(0);
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 355;
@@ -196,61 +353,37 @@ function Estimate({ navigation, route, primary }) {
           </Small>
         </Bar>
       )}
-      <Row adapt>
-        <Heading size={32}>Калькулятор</Heading>
-        <Tools navigation={navigation} />
-      </Row>
-      <PlanChoices
-        plans={plans}
-        selected={custom ? null : plan}
-        choose={choosePlan}
-      />
-      {pricing.chooser}
-      {q.error && !q.field && <T color={rust}>{q.error}</T>}
-      <View
-        style={{
-          padding: 16,
-          gap: 8,
-          borderRadius: 12,
-          backgroundColor: ink,
-          marginVertical: 12,
-        }}
-      >
-        <Row adapt>
-          <Small color={white}>Платёж в месяц</Small>
-          <Small b color={white}>
-            {q.error
-              ? "Проверьте поля"
-              : counted(term, "платёж", "платежа", "платежей")}
-          </Small>
-        </Row>
-        <T color={white} b size={34} numberOfLines={1} adjustsFontSizeToFit>
-          {q.error ? "—" : money(q.parts[0])}
-        </T>
-        {!typing &&
-          !q.error &&
-          [
-            ...(q.parts.at(-1) !== q.parts[0]
-              ? [["Последний платёж", q.parts.at(-1)]]
-              : []),
-            [
-              pricing.manual
-                ? q.extra < 0
-                  ? "Ниже цены товара на"
-                  : "Разница с ценой товара"
-                : "Наценка",
-              Math.abs(q.extra),
-            ],
-            ["После первого взноса", q.total - a],
-            ["Итого к оплате", q.total],
-          ].map(([label, value]) => (
-            <Row adapt key={label}>
-              <Small color={white}>{label}</Small>
-              <T b color={white}>
-                {money(value)}
-              </T>
-            </Row>
-          ))}
+      <Heading size={compact ? 28 : 32}>Калькулятор</Heading>
+      <View style={{ flexDirection: compact ? "column" : "row", gap: 10 }}>
+        <EstimateChoice
+          label="Условия"
+          value={individual ? null : selected.id}
+          options={[
+            ...plans,
+            { id: null, name: "Индивидуальные", shortName: "Вручную" },
+          ]}
+          choose={choosePlan}
+          renderReset={
+            individual || plan !== primary.id || pricing.manual
+              ? renderReset
+              : null
+          }
+          stacked={compact}
+          finish={form.finish}
+        />
+        <EstimateChoice
+          label="Способ расчёта"
+          value={pricing.mode}
+          options={methods.map((id) => ({ id, name: pricingLabels[id] }))}
+          choose={pricing.switchMethod}
+          stacked={compact}
+          finish={form.finish}
+          note={
+            methods.length === 1
+              ? "Другие способы можно включить в «Ещё» → «Цена рассрочки»."
+              : null
+          }
+        />
       </View>
       {item && (
         <Link onPress={() => open("catalog")}>{item.name} · Сменить товар</Link>
@@ -346,14 +479,67 @@ function Estimate({ navigation, route, primary }) {
         </View>
       </View>
       {item && <Small>Изменение цены вернёт ручной расчёт.</Small>}
-      <Row adapt>
-        {!q.error && (
-          <Link onPress={() => open("schedule")}>График платежей</Link>
-        )}
-        {!pricing.manual && (
-          <Link onPress={() => open("own", months)}>Свои условия</Link>
-        )}
-      </Row>
+      {q.error && !q.field && <T color={rust}>{q.error}</T>}
+      <View
+        style={{
+          padding: 16,
+          gap: 8,
+          borderRadius: 12,
+          backgroundColor: ink,
+          marginVertical: 12,
+        }}
+      >
+        <Tap
+          label={q.error ? "Проверьте поля" : "Показать даты платежей"}
+          accessibilityValue={
+            q.error
+              ? undefined
+              : { text: paymentCount + ", платёж в месяц " + money(q.parts[0]) }
+          }
+          onPress={() => open("schedule")}
+          disabled={!!q.error}
+          style={{ gap: 8 }}
+        >
+          <Row adapt>
+            <Small color={white}>Платёж в месяц</Small>
+            <Row style={{ gap: 3 }}>
+              <Small b color={white}>
+                {q.error ? "Проверьте поля" : paymentCount}
+              </Small>
+              {!q.error && (
+                <ChevronRight accessible={false} size={17} color={white} />
+              )}
+            </Row>
+          </Row>
+          <T color={white} b size={34} numberOfLines={1} adjustsFontSizeToFit>
+            {q.error ? "—" : money(q.parts[0])}
+          </T>
+        </Tap>
+        {!typing &&
+          !q.error &&
+          [
+            ...(q.parts.at(-1) !== q.parts[0]
+              ? [["Последний платёж", q.parts.at(-1)]]
+              : []),
+            [
+              pricing.manual
+                ? q.extra < 0
+                  ? "Ниже цены товара на"
+                  : "Разница с ценой товара"
+                : "Наценка",
+              Math.abs(q.extra),
+            ],
+            ["После первого взноса", q.total - a],
+            ["Итого к оплате", q.total],
+          ].map(([label, value]) => (
+            <Row adapt key={label}>
+              <Small color={white}>{label}</Small>
+              <T b color={white}>
+                {money(value)}
+              </T>
+            </Row>
+          ))}
+      </View>
       {!!(item && prior && prior !== cost) && (
         <>
           <Pair
@@ -380,7 +566,7 @@ function Estimate({ navigation, route, primary }) {
                   pct: pricing.manual ? 0 : pct,
                   ...pricing.params,
                   plan,
-                  custom: custom != null,
+                  custom: individual,
                 },
               })
             : open("catalog")
@@ -388,45 +574,6 @@ function Estimate({ navigation, route, primary }) {
       >
         {item ? "Оформить по расчёту" : "Выбрать товар или услугу"}
       </Button>
-      <Small center>
-        {item
-          ? "Нажмите на название, чтобы сменить товар"
-          : "Выберите позицию из каталога, чтобы оформить рассрочку по расчёту."}
-      </Small>
-      <Link onPress={() => open("reset")}>Начать заново</Link>
-      <Sheet show={modal === "reset"} title="Сбросить условия?" close={close}>
-        <Small>
-          Стоимость останется прежней. Шаблон «{primary.name}» заменит текущие
-          условия.
-        </Small>
-        <Pair
-          label="Сейчас"
-          value={q.error ? "Проверьте поля" : money(q.total)}
-        />
-        {standard && !standard.error ? (
-          <>
-            <Pair label="Первый взнос" value={money(resetDeposit)} />
-            <Pair label="Платежей" value={String(primary.months)} />
-            <Pair label="Итого по шаблону" value={money(standard.total)} b />
-          </>
-        ) : (
-          <Small>
-            {primary.pricing === "fixed"
-              ? "Итоговую цену нужно будет ввести заново."
-              : "Для нового расчёта проверьте стоимость и условия."}
-          </Small>
-        )}
-        <Button
-          style={{ marginVertical: 12 }}
-          onPress={() => {
-            choosePlan(primary.id);
-            close();
-          }}
-        >
-          Применить шаблон
-        </Button>
-        <Link onPress={close}>Оставить расчёт</Link>
-      </Sheet>
       <Options
         title="Вариант"
         show={modal === "variant"}
@@ -486,45 +633,6 @@ function Estimate({ navigation, route, primary }) {
             value={money(value)}
           />
         ))}
-      </Sheet>
-      <Sheet
-        form={ownForm}
-        show={modal === "own"}
-        title="Свои условия"
-        close={close}
-      >
-        <Small>Срок в месяцах</Small>
-        <Field
-          autoFocus
-          selectTextOnFocus
-          numeric
-          {...ownForm.input(0)}
-          label="Срок в месяцах"
-          value={input}
-          set={set}
-          style={{ marginVertical: 10 }}
-        />
-
-        <Small style={{ marginBottom: 8 }}>
-          {pricing.mode === "base"
-            ? "Наценка от полной цены, %"
-            : "Наценка на остаток, %"}
-        </Small>
-        <Field
-          {...ownForm.input(1)}
-          label="Наценка"
-          keyboardType="decimal-pad"
-          value={rate}
-          set={change}
-        />
-        {!!error && (
-          <T accessibilityRole="alert" color={rust}>
-            {error}
-          </T>
-        )}
-        <Button style={{ marginTop: 16 }} onPress={apply}>
-          Применить
-        </Button>
       </Sheet>
     </Page>
   );

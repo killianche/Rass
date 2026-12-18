@@ -407,22 +407,148 @@ function textSize(label) {
   assert(t, label);
   return font(t);
 }
+for (const os of ["ios", "android"]) {
+  test(
+    os +
+      " • календарь и задачи доступны из отчётов и «Ещё», в калькуляторе остаётся график",
+    (t) => {
+      auditScreen(t, os);
+      const shortcuts = () =>
+        tree.root
+          .findAllByType("Pressable")
+          .map((button) => button.props.accessibilityLabel)
+          .filter((label) => label === "Календарь" || label === "Задачи");
+      screen("Calculator");
+      assert.deepEqual(shortcuts(), []);
+      assert.doesNotMatch(
+        txt(tree.root),
+        /График платежей|Свои условия|Начать заново|Новая рассрочка/,
+      );
+      assert(txt(tree.root).endsWith("Выбрать товар или услугу"));
+      tap("6 платежей");
+      const schedule = txt(tree.root.findByType("Modal"));
+      assert.match(schedule, /График платежей/);
+      for (let i = 1; i <= 6; i++)
+        assert(
+          schedule.includes(
+            o.date(o.dayAfterMonths(o.day, i), true) + o.money(9200),
+          ),
+        );
+      tap("Закрыть");
+      for (const name of ["Reports", "More"]) {
+        screen(name);
+        assert.deepEqual(shortcuts(), ["Календарь", "Задачи"]);
+        tap("Календарь");
+        assert.equal(action[0], "Calendar");
+        tap("Задачи");
+        assert.equal(action[0], "Tasks");
+      }
+    },
+  );
+}
+
+for (const os of ["ios", "android"]) {
+  test(
+    os +
+      " • калькулятор • списки условий, расчёт под полями и переход к индивидуальным",
+    (t) => {
+      auditScreen(t, os);
+      const before = JSON.stringify(db);
+      screen("Calculator");
+      assert.match(
+        txt(tree.root),
+        /Стоимость, ₽.*Наценка за срок, %.*Платёж в месяц.*Итого к оплате.*Выбрать товар или услугу/,
+      );
+      assert.doesNotMatch(txt(tree.root), /Короткая|На год/);
+      const menu = () => tree.root.findByType("Modal");
+      tap("Способ расчёта");
+      assert.match(txt(menu()), /От остатка/);
+      assert.doesNotMatch(txt(menu()), /Своя цена|От цены/);
+      act(() => menu().props.onRequestClose());
+      tap("Условия");
+      assert.match(txt(menu()), /Стандарт.*Короткая.*На год.*Индивидуальные/);
+      tap("Индивидуальные");
+      assert.equal(tree.root.findAllByType("Modal").length, 0);
+      const current = () =>
+        tree.root
+          .findAllByType("Pressable")
+          .find((button) => button.props.accessibilityLabel === "Условия");
+      assert.equal(current().props.accessibilityValue.text, "Индивидуальные");
+      assert.match(txt(current()), /Вручную/);
+      assert(txt(tree.root).includes(o.money(67200)));
+      type("Первый взнос, ₽", "10000");
+      type("Платежей", "5");
+      type("Наценка за срок, %", "2,5");
+      tap("Условия");
+      tap("Закрыть список");
+      assert(txt(tree.root).includes(o.money(61250)));
+      tap("Условия");
+      tap("Короткая");
+      assert(txt(tree.root).includes(o.money(21600)));
+      assert.equal(JSON.stringify(db), before);
+    },
+  );
+
+  test(
+    os +
+      " • калькулятор • сброс без доступных шаблонов сохраняет разрешённый способ",
+    (t) => {
+      auditScreen(t, os);
+      db.pricing = ["base", "fixed"];
+      screen("Calculator");
+      assert.match(txt(tree.root), /Вручную.*От цены/);
+      type("Наценка за срок, %", "5");
+      tap("Условия");
+      assert.doesNotMatch(
+        txt(tree.root.findByType("Modal")),
+        /Стандарт|Короткая|На год/,
+      );
+      tap("Начать заново");
+      tap("Применить шаблон");
+      assert.match(txt(tree.root), /Вручную.*От цены/);
+      assert(txt(tree.root).includes(o.money(60000)));
+    },
+  );
+
+  test(os + " • калькулятор • способ расчёта сохраняет ручной ввод", (t) => {
+    auditScreen(t, os);
+    db.pricing = ["base", "balance", "fixed"];
+    screen("Calculator");
+    const method = (value) => {
+      tap("Способ расчёта");
+      tap(value);
+    };
+    method("Своя цена");
+    type("Итоговая цена с первым взносом", "64123");
+    method("От цены");
+    assert(txt(tree.root).includes(o.money(69000)));
+    method("Своя цена");
+    assert(txt(tree.root).includes(o.money(64123)));
+    tap("Выбрать товар или услугу");
+    tap("iPhone 16");
+    assert(txt(tree.root).endsWith("Оформить по расчёту"));
+    tap("Оформить по расчёту");
+    assert.equal(action[1].product.fixed, 64123);
+  });
+}
+
 test("Калькулятор • размер текста, подписи и поля", () => {
   screen("Calculator");
   assert.equal(textSize("Первый взнос, ₽"), 15);
   assert.equal(textSize("Платёж в месяц"), 15);
-  assert.equal(textSize("Свои условия"), 16);
+  assert.equal(textSize("Стандарт"), 16);
   assert.equal(textSize("Выбрать товар или услугу"), 17);
-  tap("Свои условия");
-  assert.equal(textSize("Срок в месяцах"), 15);
+  assert.equal(textSize("Платежей"), 15);
   assert.equal(font(tree.root.findAllByType("TextInput")[0]), 17);
   act(() => tree.unmount());
   tree = null;
 });
 
-test("Условия • фон закреплён, опускается только форма, содержимое сохраняется до закрытия", () => {
+test("График • фон закреплён, опускается только форма, содержимое сохраняется до закрытия", () => {
   screen("Calculator");
-  tap("Свои условия");
+  type("Платежей", "3");
+  type("Наценка за срок, %", "8");
+  tap("3 платежа");
   const modal = tree.root.findByType("Modal");
   assert.equal(modal.props.animationType, "none");
   const layer = (id) => tree.root.findByProps({ testID: id });
@@ -432,18 +558,17 @@ test("Условия • фон закреплён, опускается тол�
   assert.equal(bg.props.style.transform, undefined);
   assert.equal(layer("sheet-dim").props.style.at(-1).opacity, 1);
   assert.equal(panel.props.style[0].transform[0].translateY, 0);
-  type("Срок в месяцах", "3");
-  type("Наценка", "8");
+  assert(txt(modal).includes(o.money(17280)));
   holdExit = true;
-  tap("Применить");
-  assert(txt(tree.root).includes("Срок в месяцах"));
+  tap("Закрыть");
+  assert(txt(tree.root).includes("График платежей"));
   assert.equal(layer("sheet-dim").props.style.at(-1).opacity, 0);
   assert(layer("sheet-panel").props.style[0].transform[0].translateY > 0);
   act(() => finishExit(true));
   holdExit = false;
   assert.equal(tree.root.findAllByType("Modal").length, 0);
   assert(txt(tree.root).includes("17 280"));
-  tap("Свои условия");
+  tap("3 платежа");
   act(() => tree.root.findByType("Modal").props.onRequestClose());
   assert.equal(tree.root.findAllByType("Modal").length, 0);
   act(() => tree.unmount());
@@ -468,16 +593,32 @@ test("Компактный экран • крупный текст, умень�
         ),
       );
     });
+    const choice = tree.root
+      .findAllByType("Pressable")
+      .find((button) => button.props.accessibilityLabel === "Условия");
+    const style = Object.assign(
+      {},
+      ...choice.props.style({ pressed: false }).flat(Infinity),
+    );
+    assert.equal(textSize("Калькулятор"), 28);
+    assert.notEqual(
+      style.flexBasis,
+      0,
+      "Крупный текст должен определять высоту списка",
+    );
+    tap("Условия");
+    assert.match(txt(tree.root.findByType("Modal")), /Индивидуальные/);
+    tap("Закрыть список");
     const view = tree.root
       .findAllByType("View")
       .find(
         (e) =>
-          txt(e).startsWith("Калькулятор") &&
+          txt(e).startsWith("Платёж в месяц") &&
           Array.isArray(e.props.style) &&
           e.props.style.some((s) => s?.flexDirection === "column"),
       );
     assert(view);
-    tap("Свои условия");
+    tap("6 платежей");
     const layer = tree.root.findByProps({ testID: "sheet-panel" });
     assert.equal(layer.props.style[0].transform[0].translateY, 0);
     assert.equal(layer.props.style[0].opacity, 1);
@@ -487,17 +628,14 @@ test("Компактный экран • крупный текст, умень�
         .findAllByType("BlurView").length,
       0,
     );
-    type("Срок в месяцах", "0");
-    tap("Применить");
-    assert(txt(tree.root).includes("Введите срок"));
     tap("Закрыть окно");
     assert.equal(tree.root.findAllByType("Modal").length, 0);
-    tap("Свои условия");
-    assert.equal(
-      tree.root.findByProps({ accessibilityLabel: "Срок в месяцах" }).props
-        .value,
-      "6",
-    );
+    type("Платежей", "0");
+    assert.match(txt(tree.root), /от 1 до 120 платежей/);
+    assert.doesNotMatch(txt(tree.root), /6 платежей/);
+    type("Платежей", "6");
+    tap("6 платежей");
+    assert.match(txt(tree.root.findByType("Modal")), /График платежей/);
     tap("Закрыть");
   } finally {
     act(() => tree.unmount());
@@ -509,7 +647,7 @@ test("Компактный экран • крупный текст, умень�
 test("iOS • размытие не наследует прозрачность затемнения", () => {
   mocks["react-native"].Platform.OS = "ios";
   screen("Calculator");
-  tap("Свои условия");
+  tap("6 платежей");
   const bg = tree.root.findByProps({ testID: "sheet-background" });
   assert.equal(bg.props.style.opacity, undefined);
   const blur = bg.findByType("BlurView");
@@ -1130,6 +1268,7 @@ test("Калькулятор • ручной расчёт и оформлени
   assert(txt(tree.root).includes(o.money(31200)));
   type("Платежей", "0");
   assert(txt(tree.root).includes("от 1 до 120 платежей"));
+  tap("Условия");
   tap("Короткая");
   assert(txt(tree.root).includes(o.money(10800)));
   tap("Выбрать товар или услугу");
@@ -2139,7 +2278,7 @@ test("04 • выбор позиции по варианту и типу в ка
   db = o.workdayDemo();
   screen("Calculator");
   const body = txt(tree.root);
-  assert(body.indexOf("Платёж в месяц") < body.indexOf("Стоимость, ₽"));
+  assert.match(body, /Стоимость, ₽.*Платёж в месяц/);
   assert(body.includes("Итого к оплате"));
   tap("Выбрать товар или услугу");
   type("Название или вариант", "256");
@@ -2249,8 +2388,10 @@ test("05.03 • владелец выбирает способы, калькул
   type("Платежей", "10");
   type("Наценка за срок, %", "30");
   assert(txt(tree.root).includes(o.money(10400)));
+  tap("Способ расчёта");
   tap("От цены");
   assert(txt(tree.root).includes(o.money(11000)));
+  tap("Способ расчёта");
   tap("Своя цена");
   type("Итоговая цена с первым взносом", "125000");
   assert(txt(tree.root).includes(o.money(10500)));
@@ -4163,7 +4304,7 @@ for (const platform of ["ios", "android"]) {
       assert.doesNotMatch(txt(tree.root), /Итого к оплате/);
       focus("Платежей");
       type("Платежей", "58856");
-      assert.match(txt(tree.root), /Проверьте поля.*От 1 до 120.*Поле 3 из 4/);
+      assert.match(txt(tree.root), /От 1 до 120.*Проверьте поля.*Поле 3 из 4/);
       type("Платежей", "6");
       focus("Наценка за срок, %");
       assert.equal(input("Наценка за срок, %").keyboardType, "decimal-pad");
@@ -4505,6 +4646,7 @@ for (const os of ["ios", "android"]) {
     auditScreen(t, os);
     manualEstimate();
     assert.doesNotMatch(txt(tree.root), /Новая рассрочка/);
+    tap("Условия");
     tap("Начать заново");
     const modal = tree.root.findByType("Modal");
     for (const n of [61250, 67200]) assert(txt(modal).includes(o.money(n)));
@@ -4524,6 +4666,7 @@ for (const os of ["ios", "android"]) {
   test(os + " • F02 • стандартный шаблон только после подтверждения", (t) => {
     auditScreen(t, os);
     manualEstimate();
+    tap("Условия");
     tap("Начать заново");
     tap("Применить шаблон");
     assert(txt(tree.root).includes(o.money(67200)));
@@ -4544,6 +4687,7 @@ for (const os of ["ios", "android"]) {
       auditScreen(t, os);
       db.pricing = ["balance", "fixed"];
       screen("Calculator");
+      tap("Способ расчёта");
       tap("Своя цена");
       type("Итоговая цена с первым взносом", "64123");
       tap("Выбрать товар или услугу");
@@ -4587,9 +4731,10 @@ for (const os of ["ios", "android"]) {
     screen("ClientForm");
     focus("Другой телефон · по желанию", 3, 3);
     screen("Calculator");
-    tap("Свои условия");
-    focus("Срок в месяцах", 1, 2);
-    focus("Наценка", 2, 2);
+    tap("Условия");
+    tap("Индивидуальные");
+    focus("Платежей", 3, 4);
+    focus("Наценка за срок, %", 4, 4);
     screen("Checkout", {
       clientId: 1,
       item: db.items[0].id,

@@ -70,6 +70,8 @@ export function usePricing(db, initial = "balance", firstValue) {
     manual,
     fixed,
     select,
+    // Switching methods in the same estimate keeps the fixed-price draft.
+    switchMethod: setChoice,
     clear: () => set(""),
     params: { pricing: mode, ...(manual ? { fixed } : {}) },
     chooser: <PriceChoice methods={methods} value={mode} set={select} />,
