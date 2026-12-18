@@ -626,7 +626,12 @@ function Estimate({ navigation, route, primary }) {
       )}
       <Button
         disabled={!!q.error || !!(item && prior && prior !== cost)}
-        style={{ marginTop: 16, minHeight: 57, borderRadius: 12 }}
+        style={{
+          marginTop: 16,
+          minHeight: 57,
+          borderRadius: 12,
+          backgroundColor: item ? ink : rust,
+        }}
         onPress={() =>
           item
             ? navigation.push("Clients", {

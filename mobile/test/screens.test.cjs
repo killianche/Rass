@@ -475,6 +475,24 @@ for (const os of ["ios", "android"]) {
 }
 
 for (const os of ["ios", "android"]) {
+  test(os + " • калькулятор • акцент только на выборе товара или услуги", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    const background = (label) => {
+      const button = tree.root
+        .findAllByType("Pressable")
+        .find((node) => txt(node) === label);
+      return Object.assign(
+        {},
+        ...button.props.style({ pressed: false }).flat(Infinity),
+      ).backgroundColor;
+    };
+    assert.equal(background("Выбрать товар или услугу"), o.rust);
+    tap("Выбрать товар или услугу");
+    tap("iPhone 16");
+    assert.equal(background("Оформить по расчёту"), o.ink);
+  });
+
   test(os + " • калькулятор • строки выбора отделены от полей ввода", (t) => {
     auditScreen(t, os);
     screen("Calculator");
