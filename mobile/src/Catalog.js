@@ -1,3 +1,4 @@
+import { PickSeveral } from "./Basket";
 import { rubles } from "./rubles.mjs";
 import {
   quantityPrice,
@@ -139,13 +140,16 @@ export function Catalog({ navigation, route }) {
           <Step n={2} />
           <Heading>Товар или услуга</Heading>
           <SearchBox text={q} set={search} placeholder="Названия и варианты" />
-          <Link
-            style={{ alignSelf: "flex-start" }}
-            icon={Plus}
-            onPress={() => navigation.push("Editor", { clientId })}
-          >
-            Добавить в каталог
-          </Link>
+          <Row adapt>
+            <PickSeveral navigation={navigation} clientId={clientId} />
+            <Link
+              style={{ alignSelf: "flex-start" }}
+              icon={Plus}
+              onPress={() => navigation.push("Editor", { clientId })}
+            >
+              Добавить в каталог
+            </Link>
+          </Row>
         </>
       ) : (
         <>

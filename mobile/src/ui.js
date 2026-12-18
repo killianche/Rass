@@ -1122,7 +1122,7 @@ export function Sheet({ show, ...content }) {
 
 const AnimatedBlur = Animated.createAnimatedComponent(BlurView);
 
-function SheetLayer({ open, title, children, dark, close, didClose, form }) {
+function SheetLayer({ open, title, children, dark, close, didClose, form, footer }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const distance = useSharedValue(height);
@@ -1260,11 +1260,16 @@ function SheetLayer({ open, title, children, dark, close, didClose, form }) {
             keyboardShouldPersistTaps="handled"
             scrollsToTop={false}
             contentContainerStyle={{
-              paddingBottom: Math.max(24, insets.bottom + 8),
+              paddingBottom: footer ? 6 : Math.max(24, insets.bottom + 8),
             }}
           >
             {children}
           </ScrollView>
+          {footer && (
+            <View style={{ paddingBottom: Math.max(24, insets.bottom + 8) }}>
+              {footer}
+            </View>
+          )}
           {form?.toolbar}
         </Animated.View>
       </KeyboardAvoidingView>

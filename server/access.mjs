@@ -19,6 +19,23 @@ export function allowed(db, member, { type, data: x }) {
     case "deal": {
       if (x?.draftKey) return false;
       if (!has("sales")) return false;
+      if (x?.lines !== undefined) {
+        if (has("catalog")) return true;
+        const items = new Map(db.items.map((i) => [i.id, i]));
+        return (
+          Array.isArray(x.lines) &&
+          x.lines.every((l) => {
+            if (!l || !Number.isInteger(l.variant) || typeof l.qty !== "number")
+              return false;
+            const rate = items.get(l.item)?.variants[l.variant]?.[1];
+            return (
+              rate != null &&
+              (l.unitRate === undefined || l.unitRate === rate) &&
+              l.price === quantityPrice(rate, l.qty)
+            );
+          })
+        );
+      }
       const price = db.items.find((i) => i.id === x?.item)?.variants[
         x?.variant
       ]?.[1];

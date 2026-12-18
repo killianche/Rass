@@ -12,6 +12,7 @@ function fields(obj, names) {
       k === "enabled" ||
       k === "photo" ||
       k === "rows" ||
+      k === "lines" ||
       k === "variants" ||
       k === "plan" ||
       k === "input" ||
@@ -24,6 +25,7 @@ function fields(obj, names) {
         "deposit",
         "pct",
         "qty",
+        "unitRate",
         "price",
         "expectedPrice",
         "fixed",
@@ -123,14 +125,22 @@ export function execute(db, cmd, media) {
     case "deal":
       fields(
         x,
-        "key item variant qty clientId price expectedPrice deposit depositMethod months pct pricing fixed rows manual draftKey",
+        "key lines item variant qty clientId price expectedPrice deposit depositMethod months pct pricing fixed rows manual draftKey",
       );
       check(
         x.key &&
           x.clientId &&
-          Number.isInteger(x.variant) &&
+          (x.lines === undefined
+            ? Number.isInteger(x.variant)
+            : Array.isArray(x.lines)) &&
           Array.isArray(x.rows ?? []) &&
           (x.rows?.length ?? 0) <= 120,
+      );
+      x.lines?.forEach((l) =>
+        fields(
+          l,
+          "item variant qty expectedPrice price product option unit unitRate",
+        ),
       );
       x.rows?.forEach((r) => fields(r, "date value"));
       break;

@@ -48,6 +48,7 @@ export function Drafts({ navigation, route }) {
   if (db.member) return null;
   const drafts = db.drafts || [];
   function resume({
+    lines,
     item,
     variant,
     clientId,
@@ -63,10 +64,8 @@ export function Drafts({ navigation, route }) {
     key,
   }) {
     navigation.push("Review", {
-      item,
-      variant,
+      ...(lines ? { lines } : { item, variant, qty }),
       clientId,
-      qty,
       price,
       deposit,
       months,
@@ -97,9 +96,9 @@ export function Drafts({ navigation, route }) {
           </T>
           <Small>
             {[
-              d.product,
+              d.lines ? d.lines.map((l) => l.product).join(", ") : d.product,
               d.option,
-              quantityLabel(d.qty, d.unit ?? "шт."),
+              !d.lines && quantityLabel(d.qty, d.unit ?? "шт."),
               date(d.savedOn, true),
             ]
               .filter(Boolean)
@@ -116,6 +115,15 @@ export function Drafts({ navigation, route }) {
             <Button onPress={() => resume(d)}>Продолжить</Button>
           ) : (
             <>
+              {d.lines && (
+                <Link
+                  onPress={() =>
+                    navigation.push("Catalog", { clientId: d.clientId })
+                  }
+                >
+                  Выбрать позиции заново
+                </Link>
+              )}
               {db.items
                 .filter(
                   (i) =>

@@ -1,3 +1,4 @@
+import { Basket } from "./Basket";
 import { Assistant } from "./Assistant";
 import { DealActions } from "./DealActions";
 import { DealTimeline } from "./Timeline";
@@ -121,7 +122,10 @@ export function Deals({ navigation, archive = false }) {
           <Link onPress={() => navigation.push("Clients")}>Клиенты</Link>
         </Bar>
         <Heading>Рассрочки</Heading>
-        <PassportButton navigation={navigation} params={{ back: "Рассрочки" }} />
+        <PassportButton
+          navigation={navigation}
+          params={{ back: "Рассрочки" }}
+        />
         <DraftsLink navigation={navigation} />
         <View
           style={{
@@ -681,7 +685,7 @@ export function Deal({ route, navigation }) {
       />
       <CardTabs
         key={d.id}
-        labels={["Обзор", "График", "История", "Товар"]}
+        labels={["Обзор", "График", "История", d.lines ? "Товары" : "Товар"]}
         index={tab}
         set={select}
         pinTabs
@@ -698,6 +702,17 @@ export function Deal({ route, navigation }) {
                 {route.params.notice}
               </T>
             )}
+            {route.params.notice === "Рассрочка записана" &&
+              !d.returned &&
+              db.clients.some((c) => c.id === d.clientId && !c.archivedAt) && (
+                <Link
+                  onPress={() =>
+                    navigation.push("Catalog", { clientId: d.clientId })
+                  }
+                >
+                  Ещё одна рассрочка этому клиенту
+                </Link>
+              )}
             <Tap label="Данные договора" onPress={() => show("details")}>
               <Row style={{ justifyContent: "flex-start", marginBottom: 8 }}>
                 <Thumb item={d} size={70} />
@@ -709,7 +724,12 @@ export function Deal({ route, navigation }) {
                     {d.name}
                   </Heading>
                   <Small>
-                    {[d.spec, date(d.start, true)].filter(Boolean).join(" · ")}
+                    {[
+                      d.lines ? "Договор № " + d.id : d.spec,
+                      date(d.start, true),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Small>
                 </View>
               </Row>
@@ -832,44 +852,52 @@ export function Deal({ route, navigation }) {
             {tab === 2 && <History d={d} navigation={navigation} />}
             {tab === 3 && (
               <View style={{ gap: 9, marginTop: 16 }}>
-                <Row>
-                  <T b size={18}>
-                    {d.name}
-                  </T>
-                  <Small>{d.spec || "1 шт."}</Small>
-                </Row>
-                <Row>
-                  {(d.photo === 0 ? [0, 1, 2] : [d.photo]).map((p, i) => (
-                    <Tap
-                      key={i}
-                      style={[flex, { maxWidth: 112 }]}
-                      onPress={() => {
-                        pick(p);
-                        show("photo");
-                      }}
-                    >
-                      <Thumb
-                        item={{ ...d, photo: p }}
-                        size={80}
-                        style={{
-                          width: "100%",
-                          borderWidth: 1,
-                          borderColor: soft,
-                        }}
-                      />
-                    </Tap>
-                  ))}
-                </Row>
-                <Small>
-                  Договор № {d.id} · {date(d.start, true)}
-                </Small>
-                <T>
-                  {d.title}
-                  {d.spec ? ", " + d.spec : ""}
-                </T>
-                <Small>{d.desc}</Small>
+                {d.lines ? (
+                  <Basket lines={d.lines} />
+                ) : (
+                  <>
+                    <Row>
+                      <T b size={18}>
+                        {d.name}
+                      </T>
+                      <Small>{d.spec || "1 шт."}</Small>
+                    </Row>
+                    <Row>
+                      {(d.photo === 0 ? [0, 1, 2] : [d.photo]).map((p, i) => (
+                        <Tap
+                          key={i}
+                          style={[flex, { maxWidth: 112 }]}
+                          onPress={() => {
+                            pick(p);
+                            show("photo");
+                          }}
+                        >
+                          <Thumb
+                            item={{ ...d, photo: p }}
+                            size={80}
+                            style={{
+                              width: "100%",
+                              borderWidth: 1,
+                              borderColor: soft,
+                            }}
+                          />
+                        </Tap>
+                      ))}
+                    </Row>
+                    <Small>
+                      Договор № {d.id} · {date(d.start, true)}
+                    </Small>
+                    <T>
+                      {d.title}
+                      {d.spec ? ", " + d.spec : ""}
+                    </T>
+                    <Small>{d.desc}</Small>
+                  </>
+                )}
                 <Hr />
-                <Pair small label="Цена товара" value={money(d.price)} />
+                {!d.lines && (
+                  <Pair small label="Цена товара" value={money(d.price)} />
+                )}
                 {d.pricing && (
                   <Pair
                     small
@@ -880,7 +908,11 @@ export function Deal({ route, navigation }) {
                 <Pair
                   small
                   label={
-                    d.pricing === "fixed" ? "Разница с ценой товара" : "Наценка"
+                    d.pricing === "fixed"
+                      ? d.lines
+                        ? "Разница со стоимостью позиций"
+                        : "Разница с ценой товара"
+                      : "Наценка"
                   }
                   value={money(d.extra)}
                 />

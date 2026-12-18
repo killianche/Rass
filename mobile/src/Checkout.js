@@ -1,6 +1,17 @@
+import { Basket, selectionParams } from "./Basket";
 import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
-import { priceAllowed, methods, quantityPrice } from "./store.mjs";
+import {
+  priceAllowed,
+  methods,
+  quantityPrice,
+  basketTotal,
+  basketProblem,
+  saleLine,
+  catalogTotal,
+  pricingLabels,
+  canSetPrice,
+} from "./store.mjs";
 import { VerifyPassport, needsPassport } from "./Timeline";
 import { usePricing } from "./Pricing";
 import { keepDraft } from "./Drafts";
@@ -23,6 +34,7 @@ import {
   useStore,
   ink,
   white,
+  counted,
   border,
   rust,
 } from "./ui";
@@ -82,29 +94,34 @@ function FlexibleTerms({
   price,
   deposit,
   catalogPrice,
+  multiple,
   manual,
 }) {
   const { db } = useStore();
-  const canPrice = !db.member || db.member.rights.includes("catalog");
+  const canPrice = !multiple && canSetPrice(db);
   const { mode, first } = draft;
   return (
     <>
-      <Small style={sale.label}>Цена за всё, ₽</Small>
-      <Field
-        {...(canPrice ? form.input(0) : {})}
-        editable={canPrice}
-        label="Цена за всё"
-        numeric
-        selectTextOnFocus
-        value={draft.price}
-        set={(v) => update({ price: v })}
-      />
-      <Small style={{ marginTop: 6 }}>
-        В каталоге · {money(catalogPrice)}.{" "}
-        {canPrice
-          ? "Цена изменится только для этой рассрочки."
-          : "Цена установлена магазином."}
-      </Small>
+      {!multiple && (
+        <>
+          <Small style={sale.label}>Цена за всё, ₽</Small>
+          <Field
+            {...(canPrice ? form.input(0) : {})}
+            editable={canPrice}
+            label="Цена за всё"
+            numeric
+            selectTextOnFocus
+            value={draft.price}
+            set={(v) => update({ price: v })}
+          />
+          <Small style={{ marginTop: 6 }}>
+            В каталоге · {money(catalogPrice)}.{" "}
+            {canPrice
+              ? "Цена изменится только для этой рассрочки."
+              : "Цена установлена магазином."}
+          </Small>
+        </>
+      )}
       <Small style={sale.label}>Полученный первый взнос, ₽</Small>
       <Field
         {...form.input(canPrice ? 1 : 0)}
@@ -197,9 +214,11 @@ export function Checkout(props) {
   const item = db.items.find((i) => i.id === a.item && !i.archivedAt);
   const price = item?.variants[a.variant]?.[1];
   if (
-    !price ||
-    (a.expectedPrice != null && price !== a.expectedPrice) ||
-    priceRestricted(db, a, price) ||
+    (a.lines
+      ? basketProblem(db, a.lines) || basketTotal(a.lines) !== a.price
+      : !price ||
+        (a.expectedPrice != null && price !== a.expectedPrice) ||
+        priceRestricted(db, a, price)) ||
     (a.pricing != null && !priceAllowed(db, a.pricing))
   ) {
     return (
@@ -227,21 +246,29 @@ function CheckoutTerms({ navigation, route }) {
   const { db } = useStore(),
     a = route.params,
     x = db.items.find((i) => i.id === a.item);
-  const catalogPrice = quantityPrice(x.variants[a.variant][1], a.qty);
+  const [lines, setLines] = useState(
+    () => a.lines ?? [saleLine(x, a.variant, a.qty, a.price)],
+  );
+  const multiple = lines.length > 1;
+  const catalogPrice = lines.reduce((sum, l) => sum + catalogTotal(l), 0);
+  const issue = basketProblem(db, lines);
+  const buyer = db.clients.find((c) => c.id === a.clientId && !c.archivedAt);
   const plans = salePlans(db);
   const fromCalc = a.months != null;
-  const salePrice = fromCalc ? (a.price ?? catalogPrice) : catalogPrice;
+  const salePrice = basketTotal(lines);
   const inherited = plans.find((x) => x.id === a.plan);
+  const originalPrice =
+    a.price ?? quantityPrice(x.variants[a.variant][1], a.qty);
   const custom =
     fromCalc &&
-    (a.price != null ||
+    ((!a.lines && a.price != null) ||
       a.custom ||
       !inherited ||
       a.pricing === "fixed" ||
       (a.pricing ?? "balance") !== (inherited.pricing ?? "balance") ||
       inherited.months !== a.months ||
       a.pct !== inherited.pct ||
-      a.deposit !== Math.round((catalogPrice * inherited.deposit) / 100));
+      a.deposit !== Math.round((originalPrice * inherited.deposit) / 100));
   const options = custom
     ? [
         {
@@ -254,6 +281,7 @@ function CheckoutTerms({ navigation, route }) {
         ...plans,
       ]
     : plans;
+  const [expanded, expand] = useState(false);
   const [mode, setMode] = useState(modes[0]);
   const flexible = mode === modes[1];
   const [selected, select] = useState(
@@ -261,14 +289,16 @@ function CheckoutTerms({ navigation, route }) {
   );
   const active = options.find((x) => x.id === selected) ?? defaultPlan(db);
   const pricing = usePricing(db, a.pricing ?? active.pricing, a.fixed);
-  const canPrice = !db.member || db.member.rights.includes("catalog");
+  const canPrice = !multiple && canSetPrice(db);
   const fieldCount = flexible ? (canPrice ? 4 : 3) : pricing.manual ? 1 : 0;
   const form = useFormKeyboard(fieldCount);
   const template = {
     price: String(salePrice),
     deposit: String(
       active.id === "calc"
-        ? a.deposit
+        ? a.depositRate == null
+          ? a.deposit
+          : Math.round((salePrice * a.depositRate) / 100)
         : Math.round((salePrice * active.deposit) / 100),
     ),
     term: String(active.months),
@@ -285,18 +315,26 @@ function CheckoutTerms({ navigation, route }) {
     form.finish();
     pricing.select(
       options.find((x) => x.id === n)?.pricing,
-      n === "calc" ? a.fixed : undefined,
+      n === "calc" && salePrice === originalPrice ? a.fixed : undefined,
     );
     select(n);
     setEdits(({ term, percent, ...rest }) => rest);
   }
+  const displayPrice = rubles(draft.price);
+  const current =
+    multiple || displayPrice === lines[0].price
+      ? lines
+      : [{ ...lines[0], price: displayPrice, unitRate: undefined }];
+  function changeLines(next) {
+    if (basketTotal(next) !== displayPrice) pricing.clear();
+    setLines(next);
+    setEdits(({ price, ...rest }) => rest);
+    draftId.current = null;
+  }
   const data = {
-    item: a.item,
+    ...selectionParams(current),
     clientId: a.clientId,
-    qty: a.qty,
-    variant: a.variant,
-    price: rubles(draft.price),
-    expectedPrice: x.variants[a.variant][1],
+    price: displayPrice,
     deposit: rubles(draft.deposit),
     months: /^\d+$/.test(draft.term) ? Number(draft.term) : NaN,
     ...pricing.params,
@@ -308,6 +346,7 @@ function CheckoutTerms({ navigation, route }) {
   };
   let q, error;
   try {
+    if (issue || !buyer) throw Error(issue || "Выберите доступного клиента.");
     q = quote(
       data.price,
       data.deposit,
@@ -319,6 +358,10 @@ function CheckoutTerms({ navigation, route }) {
   } catch (e) {
     error = e.message;
   }
+  React.useEffect(() => {
+    if (!q && multiple) expand(true);
+  }, [multiple, !!q]);
+  const controlsVisible = !multiple || expanded || !q;
   function review(save = false) {
     if (!q) return;
     const rows = schedule(
@@ -343,87 +386,204 @@ function CheckoutTerms({ navigation, route }) {
   return (
     <Page form={form}>
       <Step n={3} />
-      <Heading>Условия</Heading>
-      <ProductRow
-        item={x}
-        qty={a.qty}
-        variant={a.variant}
-        price={data.price > 0 && data.price <= 1e9 ? data.price : undefined}
-      />
-      <View style={{ marginTop: 16 }}>
-        <Choices
-          labels={modes}
-          value={mode}
-          set={(v) => {
-            form.finish();
-            setMode(v);
-          }}
-        />
-      </View>
-      {pricing.chooser}
-      {flexible ? (
-        <FlexibleTerms
-          form={form}
-          draft={draft}
-          manual={pricing.manual}
-          update={(patch) => {
-            if ("price" in patch) pricing.clear();
-            update(patch);
-          }}
-          price={data.price}
-          deposit={data.deposit}
-          catalogPrice={catalogPrice}
-        />
-      ) : (
-        <>
-          <PlanChoices plans={options} selected={selected} choose={choose} />
-          <View>
-            <Pair label="Срок" value={active.months + " мес."} />
-            {!pricing.manual && (
-              <Pair label="Наценка за весь срок" value={active.pct + "%"} />
+      <Heading>{multiple ? "Новая рассрочка" : "Условия"}</Heading>
+      {buyer && (
+        <T b size={18} style={{ marginBottom: 6 }}>
+          {buyer.name}
+        </T>
+      )}
+      <Basket
+        lines={
+          multiple || (displayPrice > 0 && displayPrice <= 1e9)
+            ? current
+            : lines
+        }
+        onChange={changeLines}
+        finish={form.finish}
+        disabled={!multiple && !(displayPrice > 0 && displayPrice <= 1e9)}
+      >
+        <View style={[sale.block, { backgroundColor: ink, gap: 12 }]}>
+          <Row adapt>
+            <View style={{ flexShrink: 1 }}>
+              <Small size={14} color={white}>
+                Стоимость позиций
+              </Small>
+              <T size={27} b color={white}>
+                {money(salePrice)}
+              </T>
+            </View>
+            {q && (
+              <Link
+                color={white}
+                accessibilityState={{ expanded: controlsVisible }}
+                style={{
+                  paddingHorizontal: 15,
+                  minHeight: 48,
+                  borderRadius: 24,
+                  backgroundColor: "#ffffff18",
+                  borderWidth: 1,
+                  borderColor: "#ffffff30",
+                  alignSelf: "center",
+                }}
+                onPress={() => {
+                  form.finish();
+                  expand(!controlsVisible);
+                }}
+              >
+                {controlsVisible ? "Свернуть" : "Условия"}
+              </Link>
             )}
-            <Pair label="Первый взнос" value={money(data.deposit)} />
-            <Pair label="Дата платежа" value={date(draft.first, true)} />
+          </Row>
+          <Row
+            adapt
+            style={{
+              borderTopWidth: 1,
+              borderColor: "#ffffff30",
+              paddingTop: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <Small color={white}>{flexible ? "Вручную" : active.name}</Small>
+            <Small color={white}>
+              {Number.isInteger(data.months)
+                ? counted(data.months, "платёж", "платежа", "платежей")
+                : "—"}
+            </Small>
+            <Small color={white}>
+              {[
+                pricingLabels[pricing.mode],
+                !pricing.manual && draft.percent + "%",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Small>
+          </Row>
+        </View>
+      </Basket>
+      {controlsVisible && (
+        <>
+          <View style={{ marginTop: 16 }}>
+            <Choices
+              labels={modes}
+              value={mode}
+              set={(v) => {
+                form.finish();
+                setMode(v);
+              }}
+            />
           </View>
+          {pricing.chooser}
+          {flexible ? (
+            <FlexibleTerms
+              form={form}
+              draft={draft}
+              manual={pricing.manual}
+              update={(patch) => {
+                if ("price" in patch) pricing.clear();
+                update(patch);
+              }}
+              price={data.price}
+              deposit={data.deposit}
+              catalogPrice={catalogPrice}
+              multiple={multiple}
+            />
+          ) : (
+            <>
+              <PlanChoices
+                plans={options}
+                selected={selected}
+                choose={choose}
+              />
+              <View>
+                <Pair label="Срок" value={active.months + " мес."} />
+                {!pricing.manual && (
+                  <Pair label="Наценка за весь срок" value={active.pct + "%"} />
+                )}
+                <Pair label="Первый взнос" value={money(data.deposit)} />
+                <Pair label="Дата платежа" value={date(draft.first, true)} />
+              </View>
+            </>
+          )}
+          {pricing.manual &&
+            React.cloneElement(pricing.field, form.input(fieldCount - 1))}
         </>
       )}
-      {pricing.manual &&
-        React.cloneElement(pricing.field, form.input(fieldCount - 1))}
       <Problem message={error} />
-      {q && (
-        <View style={sale.block}>
+      {q && multiple ? (
+        <View style={[sale.block, { marginTop: 4, gap: 0 }]}>
+          <Row
+            adapt
+            style={{
+              paddingBottom: 12,
+              borderBottomWidth: 1,
+              borderColor: border,
+              marginBottom: 6,
+            }}
+          >
+            <View style={{ flexShrink: 1 }}>
+              <Small>
+                {draft.mode === periods[2] || q.parts[0] !== q.parts.at(-1)
+                  ? "Первый платёж"
+                  : draft.mode === periods[1]
+                    ? "Платёж в неделю"
+                    : "Платёж в месяц"}
+              </Small>
+              <T b size={29}>
+                {money(q.parts[0])}
+              </T>
+            </View>
+            <Small color={ink}>{date(draft.first, true)}</Small>
+          </Row>
+          <Pair small label="Первый взнос" value={money(q.deposit)} />
           <Pair
-            label={
-              draft.mode === periods[2] || q.parts[0] !== q.parts.at(-1)
-                ? "Первый платёж"
-                : draft.mode === periods[1]
-                  ? "Платёж в неделю"
-                  : "Платёж в месяц"
-            }
-            value={money(q.parts[0])}
-            b
-          />
-          <Pair
-            label={
-              pricing.manual
-                ? q.extra < 0
-                  ? "Ниже цены товара на"
-                  : "Разница с ценой товара"
-                : pricing.mode === "base"
-                  ? "Наценка от полной цены"
-                  : "Наценка на остаток"
-            }
-            value={money(Math.abs(q.extra))}
             small
+            label={
+              pricing.manual ? "Разница с ценой позиций" : "Наценка за срок"
+            }
+            value={money(q.extra)}
           />
-          <Pair label="Цена по договору" value={money(q.total)} b />
-          <Pair
-            label="После первого взноса"
-            value={money(q.total - q.deposit)}
-          />
+          <Pair b label="Итого к оплате" value={money(q.total)} />
         </View>
+      ) : (
+        q && (
+          <View style={sale.block}>
+            <Pair
+              label={
+                draft.mode === periods[2] || q.parts[0] !== q.parts.at(-1)
+                  ? "Первый платёж"
+                  : draft.mode === periods[1]
+                    ? "Платёж в неделю"
+                    : "Платёж в месяц"
+              }
+              value={money(q.parts[0])}
+              b
+            />
+            <Pair
+              label={
+                pricing.manual
+                  ? q.extra < 0
+                    ? "Ниже цены товара на"
+                    : "Разница с ценой товара"
+                  : pricing.mode === "base"
+                    ? "Наценка от полной цены"
+                    : "Наценка на остаток"
+              }
+              value={money(Math.abs(q.extra))}
+              small
+            />
+            <Pair label="Цена по договору" value={money(q.total)} b />
+            <Pair
+              label="После первого взноса"
+              value={money(q.total - q.deposit)}
+            />
+          </View>
+        )
       )}
-      <Button disabled={!q} onPress={() => review()}>
+      <Button
+        style={{ backgroundColor: rust, borderRadius: 12, minHeight: 57 }}
+        disabled={!q}
+        onPress={() => review()}
+      >
         Проверить график
       </Button>
       <Problem message={problem} />
@@ -447,8 +607,9 @@ export function Review(props) {
   const item = db.items.find((i) => i.id === a.item && !i.archivedAt),
     price = item?.variants[a.variant]?.[1];
   if (
-    !price ||
-    priceRestricted(db, a, price) ||
+    (a.lines
+      ? basketProblem(db, a.lines) || basketTotal(a.lines) !== a.price
+      : !price || priceRestricted(db, a, price)) ||
     !priceAllowed(db, a.pricing) ||
     !db.clients.some((c) => c.id === a.clientId && !c.archivedAt) ||
     (a.expectedPrice !== undefined && price !== a.expectedPrice)
@@ -526,8 +687,20 @@ function ReviewTerms({ navigation, route }) {
         (next) => {
           if (next.member) {
             done.current = true;
-            navigation.popToTop();
-            Alert.alert("Рассрочка записана");
+            Alert.alert("Рассрочка записана", buyer.name, [
+              {
+                text: "Готово",
+                style: "cancel",
+                onPress: () => navigation.popToTop(),
+              },
+              {
+                text: "Ещё одна рассрочка этому клиенту",
+                onPress: () => {
+                  navigation.popToTop();
+                  navigation.push("StaffItems", { clientId: buyer.id });
+                },
+              },
+            ]);
             return;
           }
           const found = next.deals.find((d) => d.key === token.current);
@@ -561,12 +734,16 @@ function ReviewTerms({ navigation, route }) {
           </Link>
         )}
       </Row>
-      <ProductRow
-        item={x}
-        variant={a.variant}
-        qty={a.qty}
-        price={terms.price}
-      />
+      {a.lines ? (
+        <Basket lines={a.lines} />
+      ) : (
+        <ProductRow
+          item={x}
+          variant={a.variant}
+          qty={a.qty}
+          price={terms.price}
+        />
+      )}
       <Pair
         label={
           a.pricing === "fixed"
@@ -663,7 +840,13 @@ function ReviewTerms({ navigation, route }) {
           />
         </>
       )}
-      <Button style={sale.gap} onPress={() => post()}>
+      <Button
+        style={[
+          sale.gap,
+          { backgroundColor: rust, borderRadius: 12, minHeight: 57 },
+        ]}
+        onPress={() => post()}
+      >
         Записать рассрочку
       </Button>
       {!db.member && (

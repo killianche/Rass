@@ -599,7 +599,9 @@ export function ClientCard({ navigation, route }) {
                             <T b color={white}>
                               {d.name}
                             </T>
-                            <Small color={dim}>{date(d.start, true)}</Small>
+                            <Small color={dim}>
+                              № {d.id} · {date(d.start, true)}
+                            </Small>
                           </View>
                         </Row>
                         <View style={{ alignItems: "flex-end" }}>
@@ -617,6 +619,26 @@ export function ClientCard({ navigation, route }) {
                           </Small>
                         </View>
                       </Row>
+                      {!!s.rest && (
+                        <>
+                          <Row adapt style={{ marginTop: 10 }}>
+                            <Small color={dim}>Остаток</Small>
+                            <T b color={white}>
+                              {money(s.rest)}
+                            </T>
+                          </Row>
+                          {!!s.next && (
+                            <Row adapt style={{ marginTop: 5 }}>
+                              <Small color={s.late ? gold : dim}>
+                                {s.late ? "Просрочено с" : "Ближайший платёж"}
+                              </Small>
+                              <T color={s.late ? gold : white}>
+                                {date(s.next.date, true)}
+                              </T>
+                            </Row>
+                          )}
+                        </>
+                      )}
                     </Tap>
                   );
                 })}

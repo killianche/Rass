@@ -1,3 +1,4 @@
+import { PickSeveral } from "./Basket";
 import { useFormKeyboard } from "./FormKeyboard";
 import { rubles } from "./rubles.mjs";
 import {
@@ -320,7 +321,10 @@ export function StaffDeals({ navigation, route }) {
             placeholder="Клиент, телефон или товар"
           />
           {!can("sales") && can("clients") && (
-            <PassportButton navigation={navigation} params={{ back: "Платежи" }} />
+            <PassportButton
+              navigation={navigation}
+              params={{ back: "Платежи" }}
+            />
           )}
           <Tabs
             labels={["Все", "Просрочка", "Сегодня"]}
@@ -378,7 +382,10 @@ export function StaffDeals({ navigation, route }) {
           </Tap>
           {can("sales") && (
             <View style={{ marginTop: 12 }}>
-              <PassportButton navigation={navigation} params={{ back: "Рассрочки" }} />
+              <PassportButton
+                navigation={navigation}
+                params={{ back: "Рассрочки" }}
+              />
             </View>
           )}
           <Small b size={13} style={sale.label}>
@@ -485,7 +492,10 @@ function People({ navigation, pick, params }) {
       )}
       <SearchBox text={q} set={set} placeholder="Имя или телефон" />
       {pick && (
-        <PassportButton navigation={navigation} params={{ pick, estimate: params?.estimate }} />
+        <PassportButton
+          navigation={navigation}
+          params={{ pick, estimate: params?.estimate }}
+        />
       )}
       {list.map((c) => (
         <Line
@@ -536,6 +546,11 @@ function Products({ navigation, route, pick }) {
         <>
           <Step n={2} />
           <StaffTitle>Товар или услуга</StaffTitle>
+          <PickSeveral
+            navigation={navigation}
+            clientId={route.params.clientId}
+            estimate={route.params.estimate}
+          />
         </>
       ) : (
         <>
@@ -610,7 +625,7 @@ export function StaffVariant({ navigation, route }) {
       });
     if (estimate && estimate.base !== price) delete params.fixed;
     delete params.base;
-    delete params.depositRate;
+
     navigation.push("Checkout", params);
   };
   return (

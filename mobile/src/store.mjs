@@ -515,7 +515,13 @@ export function dealIndex(deals) {
       overdueCount: overdue.length,
       next: next?.date,
       shownAmount: closed ? deal.total : due,
-      search: [deal.client, deal.name, deal.title, deal.id]
+      search: [
+        deal.client,
+        deal.name,
+        deal.title,
+        deal.id,
+        ...(deal.lines ?? []).flatMap((l) => [l.product, l.option]),
+      ]
         .join(" ")
         .toLowerCase(),
     };
@@ -619,6 +625,101 @@ export function quantityLabel(qty, unit) {
   if (!teen && last >= 2 && last <= 4) return qty + " услуги";
   return qty + " услуг";
 }
+// The catalog is mutable. Keep the selected variant and its price on each line.
+export function saleLine(item, variant = 0, qty = 1, price) {
+  const [option, expectedPrice] = item.variants[variant];
+  return {
+    item: item.id,
+    product: item.name,
+    variant,
+    option,
+    unit: item.unit,
+    expectedPrice,
+    qty,
+    price: price ?? quantityPrice(expectedPrice, qty),
+  };
+}
+export const lineKey = (l) => l.item + ":" + l.variant;
+export const basketTotal = (lines) =>
+  lines.reduce((sum, l) => sum + l.price, 0);
+export const catalogTotal = (l) => quantityPrice(l.expectedPrice, l.qty);
+export const canSetPrice = (db) =>
+  !db.member || db.member.rights.includes("catalog");
+export function basketProblem(db, lines) {
+  if (!Array.isArray(lines) || !lines.length)
+    return "Выберите хотя бы одну позицию.";
+  const seen = new Set();
+  const index =
+    lines.length > 10 ? new Map(db.items.map((i) => [i.id, i])) : null;
+  for (const l of lines) {
+    if (!l || !Number.isInteger(l.variant) || seen.has(lineKey(l)))
+      return "Проверьте выбранные варианты. Повторите товар через количество.";
+    seen.add(lineKey(l));
+    const item = index
+      ? index.get(l.item)
+      : db.items.find((x) => x.id === l.item);
+    const v = item?.variants[l.variant];
+    if (
+      !v ||
+      item.archivedAt ||
+      item.unit !== l.unit ||
+      item.name !== l.product ||
+      v[0] !== l.option ||
+      v[1] !== l.expectedPrice
+    )
+      return "Каталог изменился. Проверьте позиции и выберите их заново.";
+    if (
+      !validQuantity(l.qty, l.unit) ||
+      !positive(catalogTotal(l)) ||
+      !positive(l.price) ||
+      (l.unitRate !== undefined &&
+        (!positive(l.unitRate) || quantityPrice(l.unitRate, l.qty) !== l.price))
+    )
+      return "Проверьте количество и цену каждой позиции.";
+    if (
+      !canSetPrice(db) &&
+      (l.price !== catalogTotal(l) ||
+        (l.unitRate !== undefined && l.unitRate !== l.expectedPrice))
+    )
+      return "Цена установлена магазином.";
+  }
+  if (!positive(basketTotal(lines)))
+    return "Сумма покупки должна быть от 1 до 1 000 000 000 ₽.";
+}
+function checkBasket(db, a) {
+  requireValue(
+    a.item === undefined &&
+      a.variant === undefined &&
+      a.qty === undefined &&
+      a.expectedPrice === undefined &&
+      Array.isArray(a.lines) &&
+      a.lines.length >= 2,
+    "Проверьте состав покупки.",
+  );
+  const problem = basketProblem(db, a.lines);
+  requireValue(!problem, problem);
+  requireValue(
+    a.price === basketTotal(a.lines),
+    "Стоимость позиций изменилась. Проверьте расчёт.",
+  );
+}
+function sameSelection(a, b) {
+  if (!a.lines && !b.lines)
+    return a.item === b.item && a.variant === b.variant && a.qty === b.qty;
+  return (
+    Array.isArray(a.lines) &&
+    Array.isArray(b.lines) &&
+    a.lines.length === b.lines.length &&
+    a.lines.every(
+      (l, i) =>
+        l.unitRate === b.lines[i]?.unitRate &&
+        Object.keys(l).every((k) => l[k] === b.lines[i]?.[k]),
+    )
+  );
+}
+function basketName(lines) {
+  return lines[0].product + " и ещё " + (lines.length - 1);
+}
 // A saved draft has no monetary effect. It can only become the original buyer's sale.
 export function saveDraft(db, a) {
   const drafts = db.drafts || [];
@@ -632,25 +733,26 @@ export function saveDraft(db, a) {
   const existing = drafts.find((d) => d.key === a.key);
   requireValue(
     !existing ||
-      (existing.clientId === a.clientId &&
-        existing.item === a.item &&
-        existing.variant === a.variant &&
-        existing.qty === a.qty),
+      (existing.clientId === a.clientId && sameSelection(existing, a)),
     "Черновик относится к другой продаже.",
   );
   const buyer = db.clients.find((c) => c.id === a.clientId),
     item = db.items.find((i) => i.id === a.item),
     variant = item?.variants[a.variant];
   requireValue(
-    buyer &&
-      !buyer.archivedAt &&
-      item &&
-      !item.archivedAt &&
-      variant &&
-      validQuantity(a.qty, item.unit) &&
-      positive(quantityPrice(variant[1], a.qty)),
+    buyer && !buyer.archivedAt,
     "Выберите доступного клиента и товар.",
   );
+  if (a.lines !== undefined) checkBasket(db, a);
+  else
+    requireValue(
+      item &&
+        !item.archivedAt &&
+        variant &&
+        validQuantity(a.qty, item.unit) &&
+        positive(quantityPrice(variant[1], a.qty)),
+      "Выберите доступного клиента и товар.",
+    );
   requireValue(priceAllowed(db, a.pricing), "Способ расчёта отключён.");
   checkRows(
     quote(a.price, a.deposit, a.months, a.pct, a.pricing, a.fixed),
@@ -666,10 +768,14 @@ export function saveDraft(db, a) {
     shopName: db.shop?.name,
     rulesVersion: "rub-04",
     buyer: buyer.name,
-    product: item.name,
-    option: variant[0],
-    catalogPrice: variant[1],
-    unit: item.unit,
+    ...(a.lines
+      ? { product: basketName(a.lines) }
+      : {
+          product: item.name,
+          option: variant[0],
+          catalogPrice: variant[1],
+          unit: item.unit,
+        }),
     savedOn: day,
   };
   return { ...db, drafts: [saved, ...drafts.filter((d) => d.key !== a.key)] };
@@ -688,14 +794,17 @@ export function draftAvailable(db, draft) {
     (!draft.rulesVersion || draft.rulesVersion === "rub-04") &&
     priceAllowed(db, draft.pricing) &&
     db.clients.some((c) => c.id === draft.clientId && !c.archivedAt) &&
-    item &&
-    !item.archivedAt &&
-    variant &&
-    validQuantity(draft.qty, item.unit) &&
-    (!draft.unit || item.unit === draft.unit) &&
-    item.name === draft.product &&
-    variant[0] === draft.option &&
-    variant[1] === draft.catalogPrice
+    (draft.lines
+      ? !basketProblem(db, draft.lines) &&
+        basketTotal(draft.lines) === draft.price
+      : item &&
+        !item.archivedAt &&
+        variant &&
+        validQuantity(draft.qty, item.unit) &&
+        (!draft.unit || item.unit === draft.unit) &&
+        item.name === draft.product &&
+        variant[0] === draft.option &&
+        variant[1] === draft.catalogPrice)
   );
 }
 export function create(db, a) {
@@ -718,9 +827,7 @@ export function create(db, a) {
       draft &&
         a.draftKey === a.key &&
         draft.clientId === a.clientId &&
-        draft.item === a.item &&
-        draft.variant === a.variant &&
-        draft.qty === a.qty &&
+        sameSelection(draft, a) &&
         draftAvailable(db, draft),
       "Черновик изменился. Проверьте клиента и товар.",
     );
@@ -731,12 +838,14 @@ export function create(db, a) {
     !buyer.archivedAt && !item?.archivedAt,
     "Клиент или позиция в архиве. Сначала восстановите запись.",
   );
-  requireValue(
-    variant &&
-      validQuantity(a.qty, item.unit) &&
-      positive(quantityPrice(variant[1], a.qty)),
-    "Выберите позицию, вариант и количество.",
-  );
+  if (a.lines !== undefined) checkBasket(db, a);
+  else
+    requireValue(
+      variant &&
+        validQuantity(a.qty, item.unit) &&
+        positive(quantityPrice(variant[1], a.qty)),
+      "Выберите позицию, вариант и количество.",
+    );
   requireValue(
     priceAllowed(db, a.pricing),
     "Способ расчёта отключён. Выберите доступные условия.",
@@ -771,25 +880,35 @@ export function create(db, a) {
     signature: JSON.stringify(a),
     rulesVersion: "rub-04",
     currency: "RUB",
-    unit: item.unit,
     depositMethod: a.depositMethod,
-    quantity: a.qty,
-    unitPrice: variant[1],
-    variantName: variant[0],
-    itemId: a.item,
     buyerAtSale: { id: buyer.id, name: buyer.name, phone: buyer.phone },
     actor: db.actingAs || db.shop?.owner || "Алина",
     loggedAt: Date.now(),
     start: day,
     events: [],
-    name: item.name,
-    title: item.name,
-    desc: item.desc,
-    photo: item.photo,
-    icon: item.icon,
-    spec: [variant[0], quantityLabel(a.qty, item.unit)]
-      .filter(Boolean)
-      .join(" · "),
+    ...(a.lines
+      ? {
+          lines: a.lines.map((l) => ({ ...l })),
+          name: basketName(a.lines),
+          title: basketName(a.lines),
+          spec: a.lines.map((l) => l.product).join(", "),
+          icon: "box",
+        }
+      : {
+          unit: item.unit,
+          quantity: a.qty,
+          unitPrice: variant[1],
+          variantName: variant[0],
+          itemId: a.item,
+          name: item.name,
+          title: item.name,
+          desc: item.desc,
+          photo: item.photo,
+          icon: item.icon,
+          spec: [variant[0], quantityLabel(a.qty, item.unit)]
+            .filter(Boolean)
+            .join(" · "),
+        }),
   };
   return {
     ...(draft ? dropDraft(db, draft.key) : db),

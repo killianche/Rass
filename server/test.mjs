@@ -950,3 +950,95 @@ test("04 • запрет подмены цены, отложенная выда
   assert.equal(report(result.db).gross, 6000);
   assert.equal(report(result.db).adjustment, -20000);
 });
+
+test("Один договор с несколькими позициями • проверка каждой цены, прав, повтора и истории", async (t) => {
+  const { call, restart } = await setup(t);
+  const { token } = await call("register", user);
+  const send = (v, type, data, status = 200, as = token) =>
+    call("commands", cmd(v, type, data), as, status);
+  await send(0, "client", client);
+  await send(1, "item", item);
+  await send(2, "item", {
+    name: "Полка",
+    unit: "шт.",
+    service: false,
+    variants: [["Дуб", 5000]],
+  });
+  const login = {
+    login: "seller.cart",
+    password: randomUUID(),
+    name: "Продавец",
+    rights: ["sales"],
+  };
+  await send(3, "staff", login);
+  const employee = await call("employee", { ...login, liveRights: true });
+  const a = {
+    item: 1,
+    variant: 0,
+    qty: 1,
+    expectedPrice: 30000,
+    price: 30000,
+    product: "Установка",
+    unit: "услуга",
+    option: "",
+  };
+  const b = {
+    item: 2,
+    variant: 0,
+    qty: 2,
+    expectedPrice: 5000,
+    price: 10000,
+    product: "Полка",
+    unit: "шт.",
+    option: "Дуб",
+  };
+  const data = {
+    key: randomUUID(),
+    clientId: 1,
+    months: 6,
+    pct: 15,
+    deposit: 8000,
+    price: 40000,
+    lines: [a, b],
+  };
+  const negotiated = {
+    ...data,
+    lines: [
+      { ...a, price: 31000 },
+      { ...b, price: 9000 },
+    ],
+  };
+  await send(4, "deal", negotiated, 403, employee.token);
+  for (const patch of [
+    { price: 39999 },
+    { lines: [a, { ...b, expectedPrice: 4999 }] },
+    { lines: [a, { ...b, option: "Ясень" }] },
+    { lines: [a, { ...b, qty: 1.25 }] },
+    { lines: [a, { ...b, actor: "x" }] },
+    { lines: [a, a], price: 60000 },
+    { item: 1, qty: 1, variant: 0 },
+    { lines: [] },
+  ]) {
+    await send(4, "deal", { ...data, ...patch }, 422);
+  }
+  const order = cmd(4, "deal", data);
+  await call("commands", order, employee.token);
+  await restart();
+  await call("commands", order, employee.token);
+  await send(5, "deal", data, 409);
+  const state = await send(5, "item", {
+    id: 2,
+    name: "Шкаф",
+    unit: "шт.",
+    service: false,
+    variants: [["Дуб", 6000]],
+  });
+  assert.equal(state.db.deals.length, 1);
+  const [sold] = state.db.deals;
+  assert.equal(sold.total, 44800);
+  assert.deepEqual(sold.parts, Array(6).fill(6133).with(5, 6135));
+  assert.equal(sold.lines[1].product, "Полка");
+  assert.equal(sold.lines[1].price, 10000);
+  assert.equal(sold.lines[1].qty, 2);
+  assert.equal(summary(sold).rest, 36800);
+});

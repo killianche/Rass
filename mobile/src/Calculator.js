@@ -1,3 +1,5 @@
+import { AddProducts, Basket, selectionParams } from "./Basket";
+import { basketProblem, basketTotal, saleLine } from "./store.mjs";
 import { rubles } from "./rubles.mjs";
 import { useFormKeyboard } from "./FormKeyboard";
 import { usePricing } from "./Pricing";
@@ -401,6 +403,8 @@ function Estimate({ navigation, route, primary }) {
   }
   const [modal, show] = useState(""),
     [input, set] = useState("");
+  const lines = selection?.lines;
+  const issue = lines && basketProblem(db, lines);
   const actualV = selection?.variant ?? 0;
   const item = db.items.find(
     (x) => x.id === selection?.id && !x.archivedAt && x.variants[actualV],
@@ -413,16 +417,18 @@ function Estimate({ navigation, route, primary }) {
       label !== selection.label ||
       (!canPrice && selection.price != null));
   const changed = !!item && !stale && selection.price != null;
-  const cost = item
-    ? changed
-      ? selection.price
-      : catalogPrice
-    : (price ?? 60000);
+  const cost = lines
+    ? basketTotal(lines)
+    : item
+      ? changed
+        ? selection.price
+        : catalogPrice
+      : (price ?? 60000);
   const prior = stale
     ? (selection.price ?? selection.catalogPrice)
     : selection?.prior;
   const confirm = !!item && (stale || !!prior);
-  const first = item ? 0 : 1;
+  const first = item || lines ? 0 : 1;
   const form = useFormKeyboard(first + 3);
   const typing = form.active !== null;
   const amount = (x) => (/^\d+$/.test(String(x)) ? Number(x) : NaN);
@@ -480,6 +486,19 @@ function Estimate({ navigation, route, primary }) {
       price: value === catalogPrice ? undefined : value,
     });
     close();
+  }
+  function changeLines(next) {
+    if (basketTotal(next) !== p) pricing.clear();
+    const [l] = next;
+    if (next.length === 1 && l.qty === 1) {
+      selectItem({
+        id: l.item,
+        variant: l.variant,
+        label: l.option,
+        catalogPrice: l.expectedPrice,
+        price: l.price === l.expectedPrice ? undefined : l.price,
+      });
+    } else selectItem({ lines: next });
   }
   function renderReset(close) {
     const resetDeposit = Math.round((p * primary.deposit) / 100);
@@ -613,6 +632,23 @@ function Estimate({ navigation, route, primary }) {
           finish={form.finish}
         />
       )}
+      {item && !confirm && (
+        <View style={{ alignItems: "flex-end" }}>
+          <AddProducts
+            finish={form.finish}
+            lines={[saleLine(item, actualV, 1, p)]}
+            onChange={changeLines}
+          />
+        </View>
+      )}
+      {lines && (
+        <Basket lines={lines} finish={form.finish} onChange={changeLines} />
+      )}
+      {!!issue && (
+        <T color={rust} accessibilityRole="alert">
+          {issue}
+        </T>
+      )}
       <View>
         <EstimateChoice
           label="Условия"
@@ -644,7 +680,7 @@ function Estimate({ navigation, route, primary }) {
         />
       </View>
       <Hr />
-      {!item && (
+      {!item && !lines && (
         <>
           <EstimateInput
             editing={form.active === 0}
@@ -811,7 +847,7 @@ function Estimate({ navigation, route, primary }) {
         </>
       )}
       <Button
-        disabled={!!q.error || confirm}
+        disabled={!!q.error || confirm || !!issue}
         style={{
           marginTop: 16,
           minHeight: 57,
@@ -819,15 +855,12 @@ function Estimate({ navigation, route, primary }) {
           backgroundColor: rust,
         }}
         onPress={() =>
-          item
+          item || lines
             ? navigation.push("Clients", {
                 pick: true,
                 product: {
-                  item: item.id,
-                  expectedPrice: catalogPrice,
-                  ...(changed ? { price: p } : {}),
-                  qty: 1,
-                  variant: actualV,
+                  ...selectionParams(lines ?? [saleLine(item, actualV, 1, p)]),
+                  ...(deposit == null ? { depositRate: selected.deposit } : {}),
                   deposit: a,
                   months: term,
                   pct: pricing.manual ? 0 : pct,
@@ -839,7 +872,7 @@ function Estimate({ navigation, route, primary }) {
             : open("catalog")
         }
       >
-        {item ? "Оформить по расчёту" : "Выбрать товар или услугу"}
+        {item || lines ? "Оформить по расчёту" : "Выбрать товар или услугу"}
       </Button>
       {item && (
         <DealPriceSheet

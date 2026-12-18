@@ -641,6 +641,14 @@ export function makeServer({ path, today = businessDate, sendCode }) {
           403,
           "Доступно только исправление своего платежа за первые 24 часа. Обратитесь к владельцу.",
         );
+      if (c.type === "deal" && c.data?.key) {
+        const prior = state.db.deals.find((d) => d.key === c.data.key);
+        requireThat(
+          !prior || prior.actorId === member?.id,
+          409,
+          "Запись уже изменена.",
+        );
+      }
       if (c.type === "deal" && state.db.shop.passportRequired) {
         const p = proofs.get(hash);
         requireThat(

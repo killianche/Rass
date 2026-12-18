@@ -923,3 +923,85 @@ test("F02 R06 R07 D02 • восстановление копии с фото, �
   assert.equal(vaultData.size, 0);
   assert.equal(await makeClient(cfg).restore(), null);
 });
+
+test("Несколько позиций • подтверждение при потере ответа, без повторного договора и взноса", async (t) => {
+  const s = makeServer({ path: ":memory:", today: () => "2026-12-16" });
+  s.listen(0, "127.0.0.1");
+  await once(s, "listening");
+  t.after(() => s.close());
+  const storage = new Map();
+  let sales = 0;
+  const api = makeClient({
+    url: "http://127.0.0.1:" + s.address().port + "/v1",
+    uuid: randomUUID,
+    vault: {
+      getItemAsync: (k) => storage.get(k),
+      setItemAsync: (k, v) => storage.set(k, v),
+      deleteItemAsync: (k) => storage.delete(k),
+    },
+    request: async (url, init) => {
+      const res = await fetch(url, init);
+      if (url.endsWith("/commands") && JSON.parse(init.body).type === "deal") {
+        sales++;
+        throw Error("lost");
+      }
+      return res;
+    },
+  });
+  let state = await api.auth("register", {
+    phone: "+70000000064",
+    password: randomUUID(),
+    owner: "Тест",
+    name: "Магазин",
+  });
+  state = await api.save(state, {
+    type: "client",
+    data: { name: "Тест", phone: "+70000000065" },
+  });
+  state = await api.save(state, {
+    type: "item",
+    data: {
+      name: "Кресло",
+      unit: "шт.",
+      service: false,
+      variants: [
+        ["Серое", 6000],
+        ["Синее", 7000],
+      ],
+    },
+  });
+  const lines = ["Серое", "Синее"].map((option, variant) => ({
+    item: 1,
+    product: "Кресло",
+    qty: 1,
+    variant,
+    option,
+    price: 6000 + 1000 * variant,
+    expectedPrice: 6000 + 1000 * variant,
+    unit: "шт.",
+  }));
+  const order = {
+    key: randomUUID(),
+    clientId: 1,
+    lines,
+    price: 13000,
+    deposit: 3000,
+    months: 2,
+    pct: 0,
+    rows: [
+      { date: "2027-01-16", value: 5000 },
+      { date: "2027-02-16", value: 5000 },
+    ],
+  };
+  state = await api.save(state, { type: "draft", data: order });
+  const saved = await api.save(state, {
+    type: "deal",
+    data: { ...order, draftKey: order.key },
+  });
+  assert.ok(saved.applied && saved.reconciled);
+  assert.equal(sales, 1);
+  assert.equal(saved.db.deals.length, 1);
+  assert.equal(saved.db.deals[0].deposit, 3000);
+  assert.equal(saved.db.deals[0].lines[1].option, "Синее");
+  assert.equal(saved.db.drafts.length, 0);
+});

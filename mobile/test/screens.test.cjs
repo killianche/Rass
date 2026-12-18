@@ -1060,6 +1060,8 @@ for (const os of ["ios", "android"]) {
     (t) => {
       mocks["react-native"].Platform.OS = os;
       db = o.initial();
+      // Two units require a measurable service, not a flat installation fee.
+      db.items.find((x) => x.id === 4).unit = "м²";
       const before = JSON.stringify(db);
       const routes = [
         { name: "More" },
@@ -3961,7 +3963,7 @@ test("Помощник • из профиля выбор договора, ос
   const start = assistantFixture();
   screen("ClientCard", { id: 1 });
   tap("ИИ");
-  tap("№ 124");
+  tap("iPhone 16 · № 124");
   type("Напишите задачу", "Покажи остаток");
   tap("Отправить");
   assert(txt(tree.root.findByType("Modal")).includes(o.money(23000)));
@@ -5532,3 +5534,168 @@ for (const os of ["ios", "android"]) {
     pair("StaffClients", "Новый клиент");
   });
 }
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • корзина • три позиции, следующий договор и карточка клиента",
+    (t) => {
+      auditScreen(t, os);
+      screen("Catalog", { clientId: 1 });
+      tap("Выбрать несколько");
+      tap("iPhone 16 · 128 ГБ");
+      tap("Установка котла");
+      tap("Радиатор · 6 секций");
+      tap("Готово");
+      assert.equal(action[0], "Checkout");
+      screen(...action);
+      tap("Радиатор · 6 секций");
+      type("Количество", "2");
+      type("Цена за единицу", "4500");
+      tap("Применить");
+      tap("Проверить график");
+      assert.equal(action[1].price, 84000);
+      assert.equal(action[1].deposit, 16800);
+      assert.equal(action[1].lines.length, 3);
+      screen(...action);
+      tap("Записать рассрочку");
+      const first = db.deals[0];
+      assert.equal(first.total, 94080);
+      screen("Deal", action[1].params);
+      tap("Ещё одна рассрочка этому клиенту");
+      assert.deepEqual(action, ["Catalog", { clientId: 1 }]);
+      screen(...action);
+      tap("Выбрать несколько");
+      tap("Холодильник LG");
+      tap("Установка котла");
+      tap("Готово");
+      screen(...action);
+      assert(!txt(tree.root).includes("Короткая"));
+      tap("Условия");
+      tap("Короткая");
+      tap("Проверить график");
+      screen(...action);
+      tap("Записать рассрочку");
+      assert.equal(db.deals[0].lines.length, 2);
+      assert.equal(db.deals[0].total, 100440);
+      assert.equal(db.deals[0].clientId, first.clientId);
+      screen("ClientCard", { id: 1 });
+      for (const id of [first.id, db.deals[0].id])
+        assert(txt(tree.root).includes("№ " + id));
+      screen("Deal", { id: first.id });
+      tap("Товары");
+      assert(txt(tree.root).includes(o.money(9000)));
+    },
+  );
+  test(os + " • корзина • из калькулятора в черновик и обратно", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    tap("Выбрать товар или услугу");
+    tap("iPhone 16");
+    tap("Меню цены");
+    tap("Скидка 10%");
+    tap("Добавить товар");
+    tap("Установка котла");
+    tap("Готово");
+    tap("Оформить по расчёту");
+    chooseBuyer();
+    tap("Сохранить и выйти");
+    assert.equal(db.drafts[0].price, 69000);
+    screen("Drafts");
+    tap("Продолжить");
+    screen(...action);
+    tap("Записать рассрочку");
+    assert.equal(db.deals[0].lines[0].price, 54000);
+    assert.equal(db.deals[0].deposit, 13800);
+    assert.equal(db.drafts.length, 0);
+  });
+}
+test("Корзина продавца • без права менять цену, отмена выбора и пересчёт взноса", (t) => {
+  auditScreen(t, "android");
+  db = o.employeeSample(db, o.employeeSamples.personal);
+  screen("StaffItems", {
+    clientId: 1,
+    estimate: {
+      base: 60000,
+      months: 6,
+      deposit: 12000,
+      depositRate: 20,
+      pct: 15,
+      plan: "standard",
+    },
+  });
+  tap("Выбрать несколько");
+  tap("Радиатор · 6 секций");
+  tap("Установка котла");
+  tap("Готово");
+  screen(...action);
+  tap("Радиатор · 6 секций");
+  assert(
+    !tree.root
+      .findAllByType("TextInput")
+      .some((n) => n.props.accessibilityLabel === "Цена за единицу"),
+  );
+  type("Количество", "2");
+  tap("Применить");
+  tap("Добавить товар");
+  tap("iPhone 16 · 128 ГБ");
+  tap("Закрыть");
+  tap("Проверить график");
+  assert.equal(action[1].price, 24600);
+  assert.equal(action[1].deposit, 4920);
+  assert.equal(action[1].lines.length, 2);
+});
+test("Корзина • фиксированный итог очищается после добавления, ручной взнос сохраняется", (t) => {
+  auditScreen(t, "ios");
+  db.pricing = ["balance", "fixed"];
+  screen("Checkout", {
+    item: 2,
+    clientId: 1,
+    variant: 0,
+    qty: 1,
+    pricing: "fixed",
+    fixed: 68000,
+    deposit: 13000,
+    months: 6,
+    pct: 0,
+  });
+  tap("Добавить товар");
+  tap("Установка котла");
+  tap("Готово");
+  type("Итоговая цена с первым взносом", "80000");
+  tap("Проверить график");
+  assert.equal(action[1].price, 75000);
+  assert.equal(action[1].deposit, 13000);
+  assert.equal(action[1].fixed, 80000);
+  db.items.find((i) => i.id === 4).variants[0][1]++;
+  screen(...action);
+  assert(!txt(tree.root).includes("Записать рассрочку"));
+});
+test("Корзина • дробное количество не меняет цену за метр при повторном вводе", (t) => {
+  auditScreen(t, "ios");
+  const meter = db.items.find((i) => i.id === 1);
+  meter.variants[0][1] = 1201;
+  screen("Checkout", { item: 1, variant: 0, qty: 0.25, clientId: 1 });
+  tap("Монтаж отопления · Базовый");
+  type("Количество", "2");
+  tap("Применить");
+  tap("Проверить график");
+  assert.equal(action[1].price, 2402);
+});
+test("Корзина • единичная цена услуги сохраняется при смене площади", (t) => {
+  auditScreen(t, "ios");
+  screen("Catalog", { clientId: 1 });
+  tap("Выбрать несколько");
+  tap("Монтаж отопления · Базовый");
+  tap("Установка котла");
+  tap("Готово");
+  screen(...action);
+  tap("Монтаж отопления · Базовый");
+  type("Количество", "0,25");
+  type("Цена за единицу", "1101");
+  tap("Применить");
+  tap("Монтаж отопления · Базовый");
+  type("Количество", "2");
+  tap("Применить");
+  tap("Проверить график");
+  assert.equal(action[1].price, 17202);
+});
