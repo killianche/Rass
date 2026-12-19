@@ -144,7 +144,7 @@ export function buildNotices(db, day, time, p = preferences, reminders = []) {
               ? "Проверить просрочку"
               : stage === 3
                 ? "Связаться с клиентом"
-                : "Просроченный взнос",
+                : "Просроченный платёж",
           detail: client + " · № " + id + " · дней просрочки " + age,
           amount: overdue.reduce((s, x) => s + x.rest, 0),
         });
@@ -199,7 +199,7 @@ export function buildNotices(db, day, time, p = preferences, reminders = []) {
       title: "Сводка на сегодня",
       groups,
       detail: [
-        due.length && "Взносов " + due.length + " · клиентов " + clients,
+        due.length && "Платежей " + due.length + " · клиентов " + clients,
         late.length && "Новых просрочек " + late.length,
       ]
         .filter(Boolean)
@@ -263,7 +263,7 @@ export function buildNotices(db, day, time, p = preferences, reminders = []) {
       date: day,
       time: p.close,
       title: "Итоги дня",
-      detail: "Поступления · завтра взносов " + tomorrow.length,
+      detail: "Поступления · завтра платежей " + tomorrow.length,
       amount: received,
     });
   }

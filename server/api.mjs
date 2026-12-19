@@ -25,6 +25,7 @@ import {
   addShop,
   editShop,
   businessDate,
+  SHOP_ZONE,
 } from "../mobile/src/shops.mjs";
 import { allowed, project, staffCorrection } from "./access.mjs";
 import { summary, phoneKey, setBusinessDay } from "../mobile/src/store.mjs";
@@ -172,6 +173,8 @@ export function makeServer({
   function snapshot(id) {
     const row = get("SELECT state,version FROM shops WHERE id=?", id);
     const db = JSON.parse(row.state);
+    // Apply Moscow time to legacy stores without rewriting recorded dates.
+    db.shop.timeZone = SHOP_ZONE;
     return {
       shopId: id,
       db,
@@ -265,7 +268,7 @@ export function makeServer({
         const shop = get("SELECT id FROM shops WHERE phone=?", phone);
         return shop ? issue(shop.id) : null;
       }),
-    create: (phone, name, timeZone) =>
+    create: (phone, name) =>
       transaction(() => {
         requireThat(
           !get("SELECT id FROM shops WHERE phone=?", phone),
@@ -274,7 +277,7 @@ export function makeServer({
         );
         const db = addShop(
           { shops: [] },
-          { login: phone, name, timeZone, owner: "Владелец" },
+          { login: phone, name, owner: "Владелец" },
         ).shops[0];
         // SMS-only accounts have no usable password or recovery code.
         db.shop.smsOnly = true;
@@ -403,7 +406,6 @@ export function makeServer({
           { shops: [] },
           {
             login: phone,
-            timeZone: data.timeZone,
             name: data.name,
             owner: data.owner,
           },

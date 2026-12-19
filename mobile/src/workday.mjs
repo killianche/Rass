@@ -57,7 +57,7 @@ export function report(db, period = 1) {
         deal: d,
         date: d.start,
         value: d.deposit,
-        method: d.depositMethod || "Первый взнос",
+        method: d.depositMethod || "Первый платёж",
       });
     for (const e of d.events)
       if (e.value)
@@ -322,7 +322,7 @@ export function dayTotals(db, iso) {
       (e) => e.value,
     ),
     unknown: movements.some(
-      (m) => m.method === "Первый взнос" || (m.value < 0 && !m.knownMethod),
+      (m) => m.method === "Первый платёж" || (m.value < 0 && !m.knownMethod),
     ),
   };
 }

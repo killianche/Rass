@@ -93,7 +93,7 @@ export function quote(price, deposit, months, pct, pricing = "balance", fixed) {
     pricing === "fixed"
       ? positive(fixed, 2e9) && pct === 0
       : fixed === undefined,
-    "Укажите итоговую цену в целых рублях, включая первый взнос.",
+    "Укажите итоговую цену в целых рублях, включая первый платёж.",
     "fixed",
   );
 
@@ -102,7 +102,7 @@ export function quote(price, deposit, months, pct, pricing = "balance", fixed) {
     Number.isInteger(deposit) &&
       deposit >= 0 &&
       deposit < (pricing === "fixed" ? fixed : price),
-    "Первый взнос должен быть меньше цены.",
+    "Первый платёж должен быть меньше цены.",
     "deposit",
   );
   requireValue(
@@ -275,7 +275,7 @@ export function validDate(v) {
 export function schedule(terms, first, mode) {
   requireValue(
     validDate(first) && first > day,
-    "Первый платёж должен быть после оформления.",
+    "Первый платёж по графику должен быть после оформления.",
   );
   return terms.parts.map((value, i) => ({
     value,
@@ -923,7 +923,7 @@ export function create(db, a) {
   );
   requireValue(
     a.depositMethod === undefined || methods.includes(a.depositMethod),
-    "Укажите способ первого взноса.",
+    "Укажите способ первого платежа.",
   );
   if (a.rows) checkRows(terms, a.rows);
   const d = {

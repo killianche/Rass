@@ -427,7 +427,7 @@ export function StaffReports({ navigation }) {
         <T b color={white} size={34}>
           {money(r.today)}
         </T>
-        <Small color={gold}>С учётом первых взносов</Small>
+        <Small color={gold}>С учётом первых платежей</Small>
       </View>
       <Small size={12} b style={sale.label}>
         СОСТОЯНИЕ НА {date(day).toUpperCase()}
@@ -674,7 +674,7 @@ export function StaffCalculator({ navigation }) {
                 : "Наценка",
               Math.abs(terms.extra),
             ],
-            ["После первого взноса", terms.total - terms.deposit],
+            ["После первого платежа", terms.total - terms.deposit],
             ["Итого к оплате", terms.total],
           ].map(([k, v]) => (
             <Row key={k} adapt>
@@ -690,7 +690,7 @@ export function StaffCalculator({ navigation }) {
       )}
       <View style={{ flexDirection: col ? "row" : "column", gap: 10 }}>
         {field("base", "Стоимость, ₽")}
-        {field("deposit", "Первый взнос, ₽")}
+        {field("deposit", "Первый платёж, ₽")}
       </View>
       <View style={{ flexDirection: col ? "row" : "column", gap: 10 }}>
         {field("months", "Платежей")}
@@ -723,7 +723,7 @@ export function StaffCalculator({ navigation }) {
         Выбрать товар или услугу
       </Button>
       <Small>
-        При смене цены взнос по шаблону пересчитается. Введённая вручную сумма
+        При смене цены платёж по шаблону пересчитается. Введённая вручную сумма
         сохранится.
       </Small>
     </Page>

@@ -508,7 +508,7 @@ export function NoticeSettings({ navigation }) {
         {time("end", "Окончание")}
       </View>
       <Small style={{ marginTop: 10 }}>
-        Время магазина · {db.shop?.timeZone || "Europe/Moscow"}.{" "}
+        Московское время (UTC+3).{" "}
         {p.start === p.end
           ? "Тишина выключена."
           : "В эти часы уведомления останутся в приложении."}

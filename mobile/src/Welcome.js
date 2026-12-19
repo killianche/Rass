@@ -29,7 +29,7 @@ import {
 } from "./ui";
 import { sale, Problem } from "./SaleUI";
 import { Input } from "./Controls";
-import { validPhone } from "./shops.mjs";
+import { SHOP_ZONE, validPhone } from "./shops.mjs";
 export function Brand() {
   return (
     <Image
@@ -193,7 +193,7 @@ export function Welcome({ navigation, returning, error, client, openDemo }) {
       <T color={sub} style={{ lineHeight: 25, marginTop: 9, marginBottom: 34 }}>
         {returning
           ? "Выберите, как войти в Rass Business."
-          : "Следите за платежами и вовремя замечайте, кому пора напомнить о взносе."}
+          : "Следите за графиком и вовремя напоминайте клиентам об оплате."}
       </T>
       <Problem message={error} />
       <Button onPress={() => go("owner")}>Я владелец</Button>
@@ -222,9 +222,6 @@ export function Stamp({ icon: Icon = BookText }) {
     </View>
   );
 }
-function localZone() {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
-}
 export function OwnerStart({
   navigation,
   request,
@@ -236,9 +233,6 @@ export function OwnerStart({
   const [step, go] = useState(preview?.step || "phone"),
     [phone, setPhone] = useState(preview?.phone ?? ""),
     [code, enter] = useState(""),
-    [zone, changeZone] = useState(() =>
-      preview?.step === "shop" ? localZone() : "",
-    ),
     [name, setName] = useState(preview?.name ?? ""),
     [error, msg] = useState(preview?.error ?? ""),
     [busy, wait] = useState(false);
@@ -320,7 +314,6 @@ export function OwnerStart({
       } else if (result.registration) {
         registration.current = result.registration;
         enter("");
-        changeZone(localZone());
         go("shop");
       }
     } catch (e) {
@@ -510,12 +503,7 @@ export function OwnerStart({
             placeholder="Север"
             editable={!busy}
           />
-          <Input
-            label="Часовой пояс"
-            value={zone}
-            set={changeZone}
-            editable={!busy}
-          />
+          <Small style={sale.gap}>Часовой пояс · Москва (UTC+3)</Small>
           <Problem message={error} />
           <Button
             style={sale.gap}
@@ -524,7 +512,7 @@ export function OwnerStart({
               send("owner-create", {
                 registration: registration.current,
                 name: name.trim(),
-                timeZone: zone.trim(),
+                timeZone: SHOP_ZONE,
               })
             }
           >

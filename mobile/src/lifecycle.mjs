@@ -50,7 +50,7 @@ export function propose(d, { mode, index, date, value }) {
     plan = [];
   requireValue(
     before.rest > 0 && Object.hasOwn(changeTitles, mode),
-    "Нет неоплаченных взносов.",
+    "Нет неоплаченных платежей.",
   );
   const put = (date, value) => plan.push({ date, value });
   if (mode === "move") {
@@ -61,7 +61,7 @@ export function propose(d, { mode, index, date, value }) {
         date >= min &&
         (!max || date <= max) &&
         date !== rows[index].date,
-      "Выберите другую будущую дату между соседними взносами.",
+      "Выберите другую будущую дату между соседними платежами.",
     );
     rows.forEach((r, i) => {
       if (index !== i) return put(r.date, r.value);
@@ -78,10 +78,10 @@ export function propose(d, { mode, index, date, value }) {
       requireValue(validDate(date) && date > day, "Выберите будущую дату.");
       requireValue(
         Number.isSafeInteger(value) && value > 0 && value <= before.rest,
-        "Проверьте число или сумму взносов.",
+        "Проверьте число или сумму платежей.",
       );
       const count = mode === "count" ? value : Math.ceil(before.rest / value);
-      requireValue(count <= 36, "Допускается до 36 новых взносов.");
+      requireValue(count <= 36, "Допускается до 36 новых платежей.");
       const equal = divideTotal(before.rest, count);
       for (let i = 0; i < count; i++)
         put(
@@ -102,11 +102,11 @@ export function propose(d, { mode, index, date, value }) {
     plan.every(
       (r, i) => validDate(r.date) && (!i || plan[i - 1].date < r.date),
     ),
-    "Даты должны идти по порядку. Проверьте соседние взносы.",
+    "Даты должны идти по порядку. Проверьте соседние платежи.",
   );
   requireValue(
     mode === "move" || after.next.date > day,
-    "Первый взнос должен быть в будущем. Выберите другой срок.",
+    "Первый платёж по графику должен быть в будущем. Выберите другой срок.",
   );
   requireValue(
     plan.reduce((s, r) => s + r.value, d.deposit) === d.total,
@@ -473,7 +473,7 @@ function eventHistory(e, d) {
     ];
   const rows = [];
   for (let r = e; r; r = r.previous) {
-    let title = r === e ? "Взнос" : "Исходный взнос";
+    let title = r === e ? "Платёж" : "Исходный платёж";
     if (r.previous) title = r.value ? "Исправлен платёж" : "Запись отменена";
     if (r.related)
       title =
@@ -536,7 +536,7 @@ function delayHistory(deal, schedule) {
         completed: row.completed,
         closingKey,
         title: settled
-          ? "Срок взноса"
+          ? "Срок платежа"
           : value < row.value
             ? "Недоплата"
             : "Не оплачено",
@@ -582,7 +582,7 @@ function contractEntries(d) {
       date: d.start,
       loggedAt: d.loggedAt,
       type: "Платежи",
-      title: "Первый взнос",
+      title: "Первый платёж",
       method: d.depositMethod,
       value: d.deposit,
       actor: d.actor,

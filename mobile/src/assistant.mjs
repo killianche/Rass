@@ -2,7 +2,7 @@ import { day, key, money, summary } from "./store.mjs";
 import { shift, taskFor } from "./workday.mjs";
 
 export const callPrompt = "Напомни завтра в 11:00 позвонить клиенту";
-export const checkPrompt = "Проверить последний взнос";
+export const checkPrompt = "Проверить последний платёж";
 
 // A closed list of local intents. Neither the prompt nor a recording is a command.
 export function propose(db, clientId, id, text) {
@@ -46,7 +46,7 @@ export function propose(db, clientId, id, text) {
   const last = latest(d);
   if (Number(cancel[1].replace(/ /g, "")) !== last.value)
     throw Error(
-      "Сумма не совпадает. Последний взнос — " + money(last.value) + ".",
+      "Сумма не совпадает. Последний платёж — " + money(last.value) + ".",
     );
   const event = {
     key: key(),
@@ -54,7 +54,7 @@ export function propose(db, clientId, id, text) {
     date: last.date,
     method: last.method || "Наличные",
     value: 0,
-    reason: "Ошибочный взнос · подтверждено в помощнике",
+    reason: "Ошибочный платёж · подтверждено в помощнике",
   };
   const after = summary({ ...d, events: d.events.filter((e) => e !== last) });
   return { ...base, type: "payment", data: { id, event }, after, last };
@@ -78,7 +78,7 @@ function latest(d) {
           (e.date === last.date && e.value === last.value)),
     )
   )
-    throw Error("Откройте историю и выберите нужный взнос вручную.");
+    throw Error("Откройте историю и выберите нужный платёж вручную.");
   return last;
 }
 export function paymentPrompt(d) {

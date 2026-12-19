@@ -58,10 +58,10 @@ const surface = {
 export function Trail({ rows, dark = false }) {
   return (
     <View>
-      {rows.map(([when, label, value, accent, filled], i) => {
+      {rows.map(([when, label, value, accent, filled, statusColor], i) => {
         const last = i === rows.length - 1,
           color = accent ? (dark ? gold : rust) : dark ? white : ink;
-        const marker = filled ? rust : color;
+        const marker = statusColor || (filled ? rust : color);
         const solid = filled ?? last;
         return (
           <View
@@ -97,20 +97,28 @@ export function Trail({ rows, dark = false }) {
             </View>
             <Row adapt style={{ flex: 1, paddingVertical: 7, gap: 5 }}>
               {!!when && (
-                <T color={dark ? dim : sub} size={13} style={{ minWidth: 75 }}>
+                <T
+                  b={!!statusColor}
+                  color={statusColor || (dark ? dim : sub)}
+                  size={13}
+                  style={{ minWidth: 75 }}
+                >
                   {when}
                 </T>
               )}
               <T
                 size={14}
                 style={{ flexGrow: 1, flexShrink: 1 }}
-                color={dark ? white : ink}
+                b={!!statusColor}
+                color={statusColor || (dark ? white : ink)}
               >
                 {label}
               </T>
-              <T b color={color} size={15}>
-                {value}
-              </T>
+              {!!value && (
+                <T b color={statusColor || color} size={15}>
+                  {value}
+                </T>
+              )}
             </Row>
           </View>
         );
@@ -120,7 +128,7 @@ export function Trail({ rows, dark = false }) {
 }
 function Moments({ p, deal }) {
   const rows = [];
-  if (p.last) rows.push([p.last.date, "Взнос", money(p.last.value)]);
+  if (p.last) rows.push([p.last.date, "Платёж", money(p.last.value)]);
   if (p.first) {
     const days = (Date.parse(day) - Date.parse(p.first)) / 86400000;
     rows.push([p.first, "Просрочка", counted(days, "день", "дня", "дней")]);
@@ -141,7 +149,7 @@ function Moments({ p, deal }) {
     />
   );
 }
-const filterLabel = "Только взносы и просрочки";
+const filterLabel = "Только платежи и просрочки";
 const promiseColor = "#3d5672";
 
 function credited(x) {
@@ -227,11 +235,17 @@ function PromiseDetails({ task, entry, clock }) {
   );
 }
 
+function delayStatus(n, days) {
+  return {
+    count: counted(n, "просрочка", "просрочки", "просрочек"),
+    duration: counted(days, "день", "дня", "дней"),
+  };
+}
+
 function HistoryStatus({ open, task, entry, clock, openSchedule }) {
   if (!open.length && !task) return null;
   const days = open.reduce((max, x) => Math.max(max, x.delayDays), 0);
-  const count = counted(open.length, "просрочка", "просрочки", "просрочек");
-  const duration = counted(days, "день", "дня", "дней");
+  const { count, duration } = delayStatus(open.length, days);
   return (
     <View
       style={
@@ -327,7 +341,7 @@ function HistoryRow({
         : "#a0a5a8";
   const time = x.loggedAt ? clock.format(x.loggedAt) : "";
   const meta = [
-    x.type === "Продажи" && !d.deposit && "Первый взнос " + money(0),
+    x.type === "Продажи" && !d.deposit && "Первый платёж " + money(0),
     x.method,
     !x.note && x.actor,
     x.actual && x.actual !== x.date && "Получено " + date(x.actual, true),
@@ -349,7 +363,7 @@ function HistoryRow({
   } else if (x.receiptKey) {
     onPress = () =>
       navigation.push("ReceiptDetail", { id: d.id, edit: x.receiptKey });
-    hint = "Детали взноса";
+    hint = "Детали платежа";
   } else if (!x.note) {
     onPress = () =>
       navigation.push("Operation", { entry: x, fromHistory: true });
@@ -548,7 +562,7 @@ export function History({ d, schedule, navigation, openSchedule }) {
       )}
       {!rows.length && (
         <Small style={{ paddingVertical: 16 }} accessibilityLiveRegion="polite">
-          Взносов и просрочек пока нет
+          Платежей и просрочек пока нет
         </Small>
       )}
       {rows.map((x, i) => (
@@ -569,6 +583,114 @@ export function History({ d, schedule, navigation, openSchedule }) {
   );
 }
 
+function summaryLabel({ title, when, details }) {
+  return [
+    title,
+    when && date(when, true),
+    ...details.map(([label, value]) => label + " " + value),
+  ]
+    .filter(Boolean)
+    .join(". ");
+}
+
+function ScheduleSummary(props) {
+  const { title, when, details, color = ink, nested = false } = props;
+  return (
+    <View
+      accessible={!nested}
+      accessibilityLabel={nested ? undefined : summaryLabel(props)}
+      style={{
+        backgroundColor: "#f3f3f4",
+        padding: 16,
+        borderRadius: 12,
+        marginVertical: nested ? 0 : 12,
+        gap: 6,
+      }}
+    >
+      <Row adapt style={{ flexWrap: "wrap", gap: 4 }}>
+        <T b color={color}>
+          {title}
+        </T>
+        {!!when && <T b>{date(when, true)}</T>}
+      </Row>
+      {details.map(([label, value, tone]) => (
+        <Row key={label} adapt style={{ flexWrap: "wrap", gap: 4 }}>
+          <Small color={tone || sub}>{label}</Small>
+          <Small b color={tone || ink}>
+            {value}
+          </Small>
+        </Row>
+      ))}
+    </View>
+  );
+}
+
+function openingInfo(deal, nested = false) {
+  const details = [["Сумма договора", money(deal.originalTotal ?? deal.total)]];
+  if (!nested || deal.deposit)
+    details.push(["Первый платёж", money(deal.deposit)]);
+  return { title: "Оформлено", when: deal.start, details };
+}
+
+export function ContractOpening({ deal }) {
+  return <ScheduleSummary {...openingInfo(deal)} />;
+}
+
+export function ScheduleResult({ deal, s }) {
+  const returned = deal.returned;
+  if (returned) {
+    const voided = returned.kind === "void";
+    const details = voided
+      ? [["Исключено из итогов", money(returned.received)]]
+      : [["Возвращено", money(returned.paid)]];
+    if (!voided && returned.received > returned.paid)
+      details.push(["Удержано", money(returned.received - returned.paid)]);
+    return (
+      <ScheduleSummary
+        title={returned.title || "Товар возвращён"}
+        when={returned.date}
+        details={details}
+      />
+    );
+  }
+
+  const last = s.rows.at(-1);
+  const details = [["Внесено", money(s.paid)]];
+  if (s.rest) {
+    details.push(["Осталось", money(s.rest)]);
+    if (s.late) details.push(["Из них просрочено", money(s.late), rust]);
+    return (
+      <ScheduleSummary
+        title="Окончание по графику"
+        when={last?.date}
+        details={details}
+      />
+    );
+  }
+
+  // A price change can close a contract with no scheduled payments left.
+  const closed = deal.priceChange?.date ?? last?.completed;
+  if (!deal.priceChange && last?.completed) {
+    const delta = (Date.parse(closed) - Date.parse(last.date)) / 86400000;
+    const days = counted(Math.abs(delta), "день", "дня", "дней");
+    const timing =
+      delta === 0
+        ? "В срок"
+        : (delta < 0 ? "Досрочно на " : "С задержкой на ") + days;
+    details.unshift(["Результат", timing, delta > 0 ? rust : good]);
+  }
+  return (
+    <ScheduleSummary
+      title={
+        deal.priceChange ? "Закрыта после изменения цены" : "Рассрочка погашена"
+      }
+      when={closed}
+      details={details}
+      color={good}
+    />
+  );
+}
+
 // Keep the scheduled dates independent of the customer's commitment.
 function contractRows(deal, s) {
   const rows = [];
@@ -585,12 +707,6 @@ function contractRows(deal, s) {
   }
   if (last)
     rows.push({ date: last.date, label: "Оплачено", value: money(last.value) });
-  else
-    rows.push({
-      date: deal.start,
-      label: deal.deposit ? "Первый взнос" : "Оформлено",
-      value: money(deal.deposit || deal.total),
-    });
   const [first] = s.overdue;
   if (first) {
     const n = s.overdue.length;
@@ -598,10 +714,10 @@ function contractRows(deal, s) {
       date: first.date,
       label:
         n > 1
-          ? "Пропущено " + counted(n, "взнос", "взноса", "взносов")
+          ? "Пропущено " + counted(n, "платёж", "платежа", "платежей")
           : first.rest < first.value
             ? "Недоплата"
-            : "Пропущен взнос",
+            : "Пропущен платёж",
       value: money(s.late),
       accent: true,
     });
@@ -619,13 +735,34 @@ function contractRows(deal, s) {
     });
   }
   const next = s.rows.find((r) => r.rest && r.date >= day);
+  if (first) {
+    const days = (Date.parse(day) - Date.parse(first.date)) / 86400000;
+    const { count, duration } = delayStatus(s.overdue.length, days);
+    rows.push({
+      date: day,
+      label: count,
+      value: duration,
+      spokenValue: "с первой просрочки " + duration,
+      statusColor: rust,
+    });
+  } else if (next?.date !== day) {
+    rows.push({
+      date: day,
+      label: s.rest ? "Без просрочек" : "Долг погашен",
+      statusColor: good,
+    });
+  }
   if (next)
     rows.push({
       date: next.date,
-      label: next.date === day ? "К оплате" : "Следующий взнос",
+      label: next.date === day ? "К оплате" : "Следующий платёж",
       value: money(next.rest),
+      statusColor: next.date === day ? ink : undefined,
     });
-  return rows.sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    showOpening: !last,
+    rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
+  };
 }
 
 function miniDate(iso) {
@@ -637,7 +774,8 @@ function miniDate(iso) {
 }
 
 export function DealTimeline({ deal, s, open, review }) {
-  const rows = contractRows(deal, s);
+  const { showOpening, rows } = contractRows(deal, s);
+  const opening = showOpening ? openingInfo(deal, true) : null;
   const marked = !!deal.stop && !!s.late;
   return (
     <>
@@ -645,11 +783,16 @@ export function DealTimeline({ deal, s, open, review }) {
         onPress={open}
         label={
           "По договору. " +
+          (opening ? summaryLabel(opening) + ". " : "") +
           rows
             .map((r) =>
-              [date(r.date, true), r.label, r.spokenValue || r.value].join(
-                ", ",
-              ),
+              [
+                r.date === day ? "Сегодня" : date(r.date, true),
+                r.label,
+                r.spokenValue || r.value,
+              ]
+                .filter(Boolean)
+                .join(", "),
             )
             .join(". ")
         }
@@ -662,13 +805,15 @@ export function DealTimeline({ deal, s, open, review }) {
             График
           </T>
         </Row>
+        {opening && <ScheduleSummary {...opening} nested />}
         <Trail
           rows={rows.map((r) => [
             miniDate(r.date),
             r.label,
             r.value,
             r.accent,
-            !!(r.accent || r.promise),
+            !!(r.accent || r.promise || r.statusColor),
+            r.statusColor,
           ])}
         />
       </Tap>
@@ -1030,7 +1175,7 @@ export function PremiumDetail({ navigation, route }) {
                 }
               >
                 {paid === 0
-                  ? "Пример взноса 5 000 ₽"
+                  ? "Пример платежа 5 000 ₽"
                   : paid === 5000
                     ? "Погасить просрочку в примере"
                     : "Сначала"}
@@ -1061,7 +1206,7 @@ export function PremiumDetail({ navigation, route }) {
             </Row>
           )}
           <Small color={dim}>
-            Без первых взносов и будущих неоплаченных сроков.
+            Без первых платежей и будущих неоплаченных сроков.
           </Small>
           <Heading color={white} size={24}>
             Уровни балла
@@ -1120,7 +1265,7 @@ export function PremiumDetail({ navigation, route }) {
               dark
               rows={p.receipts.map((r) => [
                 shortDate(r.date),
-                r.initial ? "Первый взнос" : "Взнос",
+                r.initial ? "Первый платёж" : "Платёж",
                 money(r.value),
               ])}
             />
@@ -1367,10 +1512,13 @@ export function PassportSearch({ navigation, route }) {
       )}
       <Problem message={error} />
       {!result ? (
-        <Button style={sale.gap} onPress={() => {
-          form.finish();
-          return find();
-        }}>
+        <Button
+          style={sale.gap}
+          onPress={() => {
+            form.finish();
+            return find();
+          }}
+        >
           Найти клиента
         </Button>
       ) : (

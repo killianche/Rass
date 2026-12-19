@@ -38,7 +38,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import {
-  ChevronLeft,
   ChevronRight,
   Plus,
   X,
@@ -472,8 +471,7 @@ export function Bar({ back, children, dark, onBack, storeName }) {
         <Surface dark={dark}>
           <Link
             color={dark ? white : ink}
-            icon={ChevronLeft}
-            style={{ paddingRight: 13, paddingLeft: 8, gap: 2 }}
+            style={{ paddingHorizontal: 16 }}
             onPress={onBack || (() => nav.goBack())}
           >
             {back}
@@ -1342,22 +1340,106 @@ function SheetLayer({
     </Modal>
   );
 }
+const filterStyles = StyleSheet.create({
+  capsule: { maxWidth: "100%", padding: 3, borderRadius: 27, flexShrink: 0 },
+  trigger: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 24 },
+  selected: { backgroundColor: "#edeef0" },
+  option: {
+    minHeight: 56,
+    marginVertical: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+  },
+  glassSelection: {
+    backgroundColor: paper,
+    borderRadius: 26,
+    shadowColor: ink,
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  mark: { width: 23, height: 23, borderRadius: 12, ...styles.center },
+});
+
+export function FilterButton({
+  label,
+  value,
+  active,
+  expanded,
+  hint,
+  onPress,
+  children,
+}) {
+  return (
+    <Surface style={filterStyles.capsule}>
+      <Tap
+        label={label}
+        accessibilityHint={hint}
+        accessibilityValue={value ? { text: value } : undefined}
+        accessibilityState={{ selected: active, expanded }}
+        onPress={onPress}
+        style={[filterStyles.trigger, active && filterStyles.selected]}
+      >
+        <T b center size={15} color={active ? rust : ink}>
+          {children}
+        </T>
+      </Tap>
+    </Surface>
+  );
+}
+
+export function ChoiceRow({ title, glass = false, selected, onPress }) {
+  const accent = glass ? rust : ink;
+  return (
+    <Tap
+      label={title}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[
+        filterStyles.option,
+        selected &&
+          (glass ? filterStyles.glassSelection : filterStyles.selected),
+      ]}
+    >
+      {glass && selected && (
+        <Surface
+          interactive={false}
+          style={[
+            StyleSheet.absoluteFill,
+            { borderRadius: 26, pointerEvents: "none" },
+          ]}
+        />
+      )}
+      <Row>
+        <T b={selected} size={16} color={selected ? accent : ink} style={flex}>
+          {title}
+        </T>
+        {selected && (
+          <View
+            accessible={false}
+            style={[filterStyles.mark, { backgroundColor: accent }]}
+          >
+            <Check accessible={false} size={15} strokeWidth={3} color={paper} />
+          </View>
+        )}
+      </Row>
+    </Tap>
+  );
+}
+
 export function OptionRows({ labels = [], choose, index, close }) {
   return labels.map((s, i) => (
-    <Tap
+    <ChoiceRow
       key={i}
-      accessibilityState={{ selected: index === i }}
+      title={s}
+      selected={index === i}
       onPress={() => {
         close();
         choose(i);
       }}
-      style={[styles.line, { minHeight: 55 }]}
-    >
-      <Row>
-        <T b={index === i}>{s}</T>
-        {index === i && <Check size={19} color={rust} />}
-      </Row>
-    </Tap>
+    />
   ));
 }
 export function Options({

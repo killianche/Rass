@@ -109,7 +109,7 @@ export function ownerAccess({ sendCode, verified, create }) {
       422,
       "Укажите название магазина.",
     );
-    const account = create(phone, data.name.trim(), data.timeZone);
+    const account = create(phone, data.name.trim());
     registrations.delete(phone);
     return account;
   };

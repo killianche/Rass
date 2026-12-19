@@ -240,6 +240,7 @@ function Choices({ initial, picked, select, form }) {
 export function AddProducts({
   lines = [],
   onChange,
+  onClear,
   finish,
   children = "Добавить товар",
   compactAdd = false,
@@ -274,7 +275,9 @@ export function AddProducts({
         <Surface interactive={!disabled} style={{ borderRadius: 24 }}>
           {add}
         </Surface>
-      ) : add}
+      ) : (
+        add
+      )}
       <Sheet
         form={form}
         title="Товары и услуги"
@@ -287,15 +290,18 @@ export function AddProducts({
               <Problem message={issue} />
               <Button
                 style={primary}
-                disabled={!picked.length || !!issue}
+                disabled={(!picked.length && !onClear) || !!issue}
                 onPress={() => {
                   close();
-                  onChange(picked);
+                  if (picked.length) onChange(picked);
+                  else onClear?.();
                 }}
               >
                 {picked.length
                   ? "Готово · " + money(basketTotal(picked))
-                  : "Выберите товары"}
+                  : onClear
+                    ? "Очистить выбор"
+                    : "Выберите товары"}
               </Button>
             </>
           )
@@ -338,7 +344,7 @@ export function PickSeveral({ navigation, clientId, estimate }) {
   );
 }
 
-function EditLine({ line, save, remove, close }) {
+function EditLine({ line, save, remove, removeLabel, close }) {
   const { db } = useStore();
   const product = db.items.find((x) => x.id === line.item);
   const editable = canSetPrice(db) || negotiable(product),
@@ -450,7 +456,16 @@ function EditLine({ line, save, remove, close }) {
       >
         Применить
       </Button>
-      {remove && <Link onPress={remove}>Убрать из договора</Link>}
+      {remove && (
+        <Link
+          onPress={() => {
+            form.finish();
+            remove();
+          }}
+        >
+          {removeLabel}
+        </Link>
+      )}
     </Sheet>
   );
 }
@@ -458,6 +473,7 @@ function EditLine({ line, save, remove, close }) {
 export function Basket({
   lines,
   onChange,
+  onClear,
   finish,
   children,
   disabled = false,
@@ -475,6 +491,7 @@ export function Basket({
         {onChange && (
           <AddProducts
             compactAdd={compactAdd}
+            onClear={onClear}
             disabled={disabled}
             finish={finish}
             lines={lines}
@@ -516,11 +533,12 @@ export function Basket({
           save={(line) =>
             write(lines.map((l) => (lineKey(l) === lineKey(line) ? line : l)))
           }
+          removeLabel={onClear ? "Убрать из расчёта" : "Убрать из договора"}
           remove={
             lines.length > 1
               ? () =>
                   write(lines.filter((l) => lineKey(l) !== lineKey(editing)))
-              : null
+              : onClear
           }
         />
       )}

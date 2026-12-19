@@ -65,42 +65,34 @@ export function Status({ item }) {
     </Row>
   );
 }
-export function Showcase({ close }) {
-  const { db } = useStore(),
-    items = storefront(db);
-  return (
-    <Sheet
-      show
-      close={close}
-      title="Витрина магазина"
-      list={{
-        data: items,
-        keyExtractor: (i) => String(i.id),
-        ListHeaderComponent: (
-          <Small>Предпросмотр для клиента · {items.length}</Small>
-        ),
-        ListEmptyComponent: (
-          <Small style={{ marginTop: 20 }}>
-            Выберите позиции в каталоге и нажмите «Показать на витрине».
-          </Small>
-        ),
-        renderItem: ({ item: i }) => (
-          <Row adapt style={[styles.line, { paddingVertical: 14 }]}>
-            <Thumb item={i} size={44} />
-            <View style={flex}>
-              <T b>{i.name}</T>
-              {i.empty && <Small>Нет в наличии</Small>}
-            </View>
-            <T b>
-              {i.price
-                ? (i.from ? "от " : "") + money(i.price)
-                : "По договорённости"}
-            </T>
-          </Row>
-        ),
-      }}
-    />
-  );
+export function showcaseList(db) {
+  const items = storefront(db);
+  return {
+    data: items,
+    keyExtractor: (i) => String(i.id),
+    ListHeaderComponent: (
+      <Small>Предпросмотр для клиента · {items.length}</Small>
+    ),
+    ListEmptyComponent: (
+      <Small style={{ marginTop: 20 }}>
+        Выберите позиции в каталоге и нажмите «Показать на витрине».
+      </Small>
+    ),
+    renderItem: ({ item: i }) => (
+      <Row adapt style={[styles.line, { paddingVertical: 14 }]}>
+        <Thumb item={i} size={44} />
+        <View style={flex}>
+          <T b>{i.name}</T>
+          {i.empty && <Small>Нет в наличии</Small>}
+        </View>
+        <T b>
+          {i.price
+            ? (i.from ? "от " : "") + money(i.price)
+            : "По договорённости"}
+        </T>
+      </Row>
+    ),
+  };
 }
 export function CatalogActions({ items, close, finish }) {
   const { db, commit } = useStore(),

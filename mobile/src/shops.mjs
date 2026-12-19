@@ -1,6 +1,5 @@
 import { findVariant } from "./market.mjs";
 import {
-  summary,
   exactDealNumber,
   availablePricing,
   priceAllowed,
@@ -9,6 +8,7 @@ import {
   key,
 } from "./store.mjs";
 import { workdayDemo } from "./workday.mjs";
+export const SHOP_ZONE = "Europe/Moscow";
 const demo = {
   name: "Магазин «Север»",
   owner: "Алина",
@@ -38,6 +38,7 @@ export function loadStores(raw) {
   )
     throw Error("Не удалось загрузить магазины");
   for (const shop of saved.shops) {
+    if (shop.shop) shop.shop.timeZone = SHOP_ZONE;
     const sample =
       shop.demo &&
       shop.clients.find(
@@ -67,7 +68,7 @@ export function quickDemoStores(raw) {
   }
   return { ...loadStores(raw), active: 0 };
 }
-export function businessDate(zone = "Europe/Moscow", now = Date.now()) {
+export function businessDate(zone = SHOP_ZONE, now = Date.now()) {
   if (typeof zone !== "string" || zone.length > 80 || !zone.trim())
     throw Error("Укажите часовой пояс магазина.");
   try {
@@ -81,14 +82,31 @@ export function businessDate(zone = "Europe/Moscow", now = Date.now()) {
     throw Error("Проверьте часовой пояс, например Europe/Moscow.");
   }
 }
-export function editShop(db, patch) {
-  const shop = { timeZone: "Europe/Moscow", ...shopInfo(db), ...patch };
-  businessDate(shop.timeZone);
+export function normalizeCity(value) {
+  const city = value.trim().replace(/ +/g, " ");
   if (
-    shop.timeZone !== (shopInfo(db).timeZone ?? "Europe/Moscow") &&
-    db.deals.some((d) => !d.returned && summary(d).rest)
+    city &&
+    (city.length > 100 ||
+      !/[а-яёa-z]/i.test(city) ||
+      !/^[а-яёa-z0-9 .’'()-]+$/i.test(city))
   )
-    throw Error("Нельзя менять часовой пояс при открытых рассрочках.");
+    throw Error("Проверьте название города.");
+  return city;
+}
+export function whatsappUrl(value) {
+  if (value.length > 24 || !validPhone(value))
+    throw Error("Проверьте номер WhatsApp. Укажите +7 и десять цифр.");
+  return "https://wa.me/" + phoneKey(value);
+}
+export function editShop(db, patch) {
+  if (patch.timeZone !== undefined && patch.timeZone !== SHOP_ZONE)
+    throw Error("Для магазина доступно только московское время.");
+  const shop = { ...shopInfo(db), ...patch, timeZone: SHOP_ZONE };
+  if (patch.city !== undefined) shop.city = normalizeCity(patch.city);
+  if (patch.whatsapp !== undefined) {
+    shop.whatsapp = patch.whatsapp.trim();
+    if (shop.whatsapp) whatsappUrl(shop.whatsapp);
+  }
   if (
     !shop.name.trim() ||
     !shop.owner.trim() ||
@@ -103,17 +121,13 @@ export function shopIndex(all, login) {
     (s) => phoneKey(shopInfo(s).login) === phoneKey(login),
   );
 }
-export function addShop(
-  all,
-  { name, owner, login, timeZone = "Europe/Moscow" },
-) {
+export function addShop(all, { name, owner, login }) {
   if (shopIndex(all, login) >= 0)
     throw Error("Этот номер уже используется для входа.");
   const db = editShop(
     { clients: [], items: [], deals: [] },
     {
       name: name.trim(),
-      timeZone,
       owner: owner.trim(),
       phone: login,
       login,
@@ -176,7 +190,7 @@ export function savePlan(db, t, primary) {
     ) ||
     !(t.deposit >= 0 && t.deposit < 100 && t.pct >= 0 && t.pct <= 100)
   )
-    throw Error("Проверьте срок, взнос и наценку.");
+    throw Error("Проверьте срок, платёж и наценку.");
   if (!priceAllowed(db, t.pricing) || (t.pricing === "fixed" && t.pct !== 0))
     throw Error("Выберите доступный способ расчёта.");
   const plan = { ...t, name, id: t.id ?? key() };

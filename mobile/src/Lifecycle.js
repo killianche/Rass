@@ -146,7 +146,7 @@ export function Revision({ navigation, route }) {
       <Buyer d={d} />
       {move ? (
         <>
-          <Small style={sale.label}>ВЫБЕРИТЕ ВЗНОС</Small>
+          <Small style={sale.label}>ВЫБЕРИТЕ ПЛАТЁЖ</Small>
           {rows.map(
             (r, i) =>
               r.rest > 0 && (
@@ -234,7 +234,7 @@ export function Revision({ navigation, route }) {
             {money(next.rest)}
           </T>
           <Small color={white}>
-            Взносов · {result.after.rows.filter((r) => r.rest).length} · Остаток{" "}
+            Платежей · {result.after.rows.filter((r) => r.rest).length} · Остаток{" "}
             {money(result.after.rest)}
           </Small>
         </View>
@@ -281,7 +281,7 @@ function Comparison({ a, b, index }) {
         <Small style={flex}>Сейчас</Small>
         <Small style={flex}>После</Small>
       </Row>
-      {["Взносов", "Срок взноса", "Сумма", "Просрочено"].map((l, i) => (
+      {["Платежей", "Срок платежа", "Сумма", "Просрочено"].map((l, i) => (
         <Row key={l} style={{ paddingVertical: 5 }}>
           <Small style={flex}>{l}</Small>
           <Small style={flex}>{from[i]}</Small>
@@ -376,7 +376,7 @@ export function Receipts({ navigation, route }) {
         />
       ))}
       <Small style={sale.gap}>
-        {!list.length ? "Записанных платежей пока нет. " : ""}Первый взнос
+        {!list.length ? "Записанных платежей пока нет. " : ""}Первый платёж
         входит в условия продажи и отдельно не переносится.
       </Small>
     </Page>
@@ -559,11 +559,11 @@ export function Closure({ navigation, route }) {
       {!review && !req && (
         <>
           <Small>
-            Если деньги не поступали, отмените ошибочный взнос в истории.
+            Если деньги не поступали, отмените ошибочный платёж в истории.
             Договор останется открытым.
           </Small>
           <Link onPress={() => navigation.push("ReceiptHistory", { id })}>
-            Исправить ошибочный взнос
+            Исправить ошибочный платёж
           </Link>
           {d.unit === "услуга" && (
             <Small>

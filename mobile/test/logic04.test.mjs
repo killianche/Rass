@@ -140,7 +140,7 @@ test("04 • касса магазина учитывает только нал�
   assert.throws(() => run(db, "cashCheck", { date: day, value: -1 }));
 });
 import * as shops from "../src/shops.mjs";
-test("04 • календарь магазина и блокировка смены зоны", () => {
+test("04 • календарь магазина всегда по Москве", () => {
   assert.equal(
     shops.businessDate("Asia/Vladivostok", Date.UTC(2026, 11, 31, 15)),
     "2027-01-01",
@@ -154,13 +154,24 @@ test("04 • календарь магазина и блокировка сме�
       timeZone: "Asia/Vladivostok",
     },
   ).shops[0];
-  assert.equal(db.shop.timeZone, "Asia/Vladivostok");
-  assert.throws(() => shops.editShop(db, { timeZone: "invalid" }));
-  assert.throws(() =>
-    shops.editShop(
-      { ...db, deals: scenario().deals },
-      { timeZone: "Europe/Moscow" },
-    ),
+  assert.equal(db.shop.timeZone, "Europe/Moscow");
+  assert.throws(() => shops.editShop(db, { timeZone: "Asia/Omsk" }));
+  const old = {
+    ...db,
+    shop: { ...db.shop, timeZone: "Asia/Omsk" },
+    deals: scenario().deals,
+  };
+  const originalDeals = structuredClone(old.deals);
+  const restored = shops.loadStores({ shops: [old], active: 0 }).shops[0];
+  assert.equal(restored.shop.timeZone, "Europe/Moscow");
+  assert.deepEqual(restored.deals, originalDeals);
+  assert.equal(
+    shops.businessDate(restored.shop.timeZone, Date.UTC(2026, 11, 31, 20, 59)),
+    "2026-12-31",
+  );
+  assert.equal(
+    shops.businessDate(restored.shop.timeZone, Date.UTC(2026, 11, 31, 21)),
+    "2027-01-01",
   );
 });
 test("04 • ожидание выдачи сохраняет долг и блокирует операции до выдачи либо отмены", () => {

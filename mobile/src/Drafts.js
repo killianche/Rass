@@ -139,7 +139,7 @@ export function Drafts({ navigation, route }) {
           <Small>
             {[d.actor, d.shopName, d.rulesVersion].filter(Boolean).join(" · ")}
           </Small>
-          <Pair label="Первый взнос" value={money(d.deposit)} />
+          <Pair label="Первый платёж" value={money(d.deposit)} />
           <Pair label="Платежей" value={String(d.months)} />
           {draftAvailable(db, d) ? (
             <Button onPress={() => resume(d)}>Продолжить</Button>

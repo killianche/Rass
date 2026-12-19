@@ -315,7 +315,7 @@ function PriceBreakdown({ quote }) {
   const { width, fontScale } = useWindowDimensions();
   const stacked = width / fontScale < 353 || quote.total > 999999;
   const segments = [
-    ["Взнос", quote.deposit, ink],
+    ["Первый платёж", quote.deposit, ink],
     ["Остаток", quote.price - quote.deposit, rust],
     ["Наценка", quote.extra, "#dca874"],
   ];
@@ -529,6 +529,14 @@ function Estimate({ navigation, route, primary }) {
     });
     close();
   }
+  function clearSelection() {
+    form.finish();
+    pricing.clear();
+    choose(null);
+    agree("");
+    selectItem(null);
+    close();
+  }
   function changeLines(next) {
     if (basketTotal(next) !== p) pricing.clear();
     const [l] = next;
@@ -569,7 +577,7 @@ function Estimate({ navigation, route, primary }) {
         />
         {!standard.error ? (
           <>
-            <Pair label="Первый взнос" value={money(resetDeposit)} />
+            <Pair label="Первый платёж" value={money(resetDeposit)} />
             <Pair label="Платежей" value={String(primary.months)} />
             <Pair label="Итого по шаблону" value={money(standard.total)} b />
           </>
@@ -683,12 +691,14 @@ function Estimate({ navigation, route, primary }) {
             compactAdd
             finish={form.finish}
             lines={[saleLine(item, actualV, 1, p)]}
+            onClear={clearSelection}
             onChange={changeLines}
           />
         </Row>
       )}
       {item && (
         <CalculatorProduct
+          remove={clearSelection}
           {...prices}
           item={item}
           label={label}
@@ -701,6 +711,7 @@ function Estimate({ navigation, route, primary }) {
           compactAdd
           lines={lines}
           finish={form.finish}
+          onClear={clearSelection}
           onChange={changeLines}
         />
       )}
@@ -708,6 +719,9 @@ function Estimate({ navigation, route, primary }) {
         <T color={rust} accessibilityRole="alert">
           {issue}
         </T>
+      )}
+      {selection && !item && !lines && (
+        <Link onPress={clearSelection}>Убрать из расчёта</Link>
       )}
       {!!issue && <Link onPress={() => open("catalog")}>Выбрать заново</Link>}
       <View>
@@ -763,10 +777,10 @@ function Estimate({ navigation, route, primary }) {
       )}
       <EstimateInput
         editing={form.active === first}
-        caption="Первый взнос"
+        caption="Первый платёж"
         unit="₽"
         numeric
-        label="Первый взнос, ₽"
+        label="Первый платёж, ₽"
         {...form.input(first)}
         accessibilityHint={hint("deposit")}
         testID="estimate-deposit"
@@ -794,7 +808,7 @@ function Estimate({ navigation, route, primary }) {
           {...pricing.fixedInput}
           {...form.input(first + 2)}
           editing={form.active === first + 2}
-          label="Итоговая цена с первым взносом"
+          label="Итоговая цена с первым платежом"
           numeric
           unit="₽"
           accessibilityHint={hint("fixed")}
@@ -875,7 +889,7 @@ function Estimate({ navigation, route, primary }) {
                   ],
                 ]
               : []),
-            ["После первого взноса", q.total - a],
+            ["После первого платежа", q.total - a],
             ["Итого к оплате", q.total, true],
           ].map(([label, value, total]) => (
             <Row
@@ -1083,7 +1097,7 @@ function Estimate({ navigation, route, primary }) {
               </Link>
             )}
             <Small>
-              Взнос по шаблону пересчитается от цены товара. Введённая вручную
+              Платёж по шаблону пересчитается от цены товара. Введённая вручную
               сумма сохранится.
             </Small>
           </>

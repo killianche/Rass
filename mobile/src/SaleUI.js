@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Alert,
+  Keyboard,
   View,
   Platform,
   StyleSheet,
@@ -15,6 +16,7 @@ import {
   Row,
   Tap,
   Sheet,
+  Surface,
   Button,
   Bar,
   Link,
@@ -131,7 +133,7 @@ const isoDate = (d) =>
     String(d.getMonth() + 1).padStart(2, "0"),
     String(d.getDate()).padStart(2, "0"),
   ].join("-");
-export function PickDate({ value, set, min, max, label }) {
+export function PickDate({ value, set, min, max, label, glassLabel }) {
   const [pending, change] = useState(null);
   const close = () => change(null);
   const ios = Platform.OS === "ios";
@@ -158,17 +160,34 @@ export function PickDate({ value, set, min, max, label }) {
   const text = value.split("-").reverse().join(".");
   return (
     <>
-      <Tap
-        label={label}
-        accessibilityValue={{ text }}
-        style={[styles.field, { flexShrink: 1 }]}
-        onPress={() => change(value)}
-      >
-        <Row>
-          <T>{text}</T>
-          <CalendarDays size={17} color={sub} />
-        </Row>
-      </Tap>
+      {glassLabel ? (
+        <Surface style={{ maxWidth: "100%" }}>
+          <Link
+            label={label}
+            accessibilityValue={{ text: glassLabel }}
+            color={ink}
+            style={{ paddingHorizontal: 16, paddingVertical: 8 }}
+            onPress={() => {
+              Keyboard.dismiss();
+              change(value);
+            }}
+          >
+            {glassLabel}
+          </Link>
+        </Surface>
+      ) : (
+        <Tap
+          label={label}
+          accessibilityValue={{ text }}
+          style={[styles.field, { flexShrink: 1 }]}
+          onPress={() => change(value)}
+        >
+          <Row>
+            <T>{text}</T>
+            <CalendarDays size={17} color={sub} />
+          </Row>
+        </Tap>
+      )}
       {ios ? (
         <Sheet title={label} show={!!pending} close={close}>
           {picker}

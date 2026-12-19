@@ -1,12 +1,12 @@
 import { quiet, preferences } from "./notifications.mjs";
 import { rubles } from "./rubles.mjs";
-import { Input } from "./Controls";
 import { journal } from "./lifecycle.mjs";
 import { practiceDay, steps } from "./practice.mjs";
 import { weekday } from "./store.mjs";
 import { submitCommand } from "./commands.mjs";
 import React, { useMemo, useState } from "react";
 import {
+  Keyboard,
   View,
   StyleSheet,
   useWindowDimensions,
@@ -16,7 +16,6 @@ import {
 import DateTimePicker from "@react-native-community/datetimepicker";
 import {
   CalendarDays,
-  ListChecks,
   ChevronLeft,
   ChevronRight,
   Box,
@@ -33,6 +32,7 @@ import {
   Pair,
   Page,
   Heading,
+  Hr,
   Tap,
   Bar,
   Add,
@@ -49,7 +49,6 @@ import {
   sub,
   rust,
   good,
-  soft,
   paper,
   white,
   border,
@@ -77,16 +76,6 @@ const dayTitle = (d) =>
         : date(d, d.slice(0, 4) !== day.slice(0, 4));
 const labelDate = (d) => date(d, true);
 const S = StyleSheet.create({
-  icon: { ...styles.circle, ...styles.center, backgroundColor: soft },
-  badge: {
-    position: "absolute",
-    right: -2,
-    top: -3,
-    borderRadius: 14,
-    minWidth: 22,
-    backgroundColor: rust,
-    padding: 2,
-  },
   line: { ...sale.line, paddingVertical: 13 },
   bounded: { maxWidth: "48%" },
   right: { alignItems: "flex-end", flexShrink: 0, gap: 4 },
@@ -99,39 +88,6 @@ const S = StyleSheet.create({
   label: { marginTop: 18, marginBottom: 8 },
   short: { flexShrink: 1, gap: 4 },
 });
-function Tools({ navigation, calendar = false }) {
-  const { db } = useStore(),
-    count = tasks(db).count;
-  return (
-    <Row>
-      {calendar ? (
-        <Tap
-          style={S.icon}
-          label="Календарь"
-          onPress={() => navigation.push("Calendar", { back: "Задачи" })}
-        >
-          <CalendarDays size={20} color={ink} />
-        </Tap>
-      ) : (
-        <Tap
-          style={S.icon}
-          label="Задачи"
-          accessibilityValue={{ text: String(count) }}
-          onPress={() => navigation.push("Tasks", { back: "Календарь" })}
-        >
-          <ListChecks size={21} color={ink} />
-          {count > 0 && (
-            <View style={S.badge}>
-              <T center size={13} color={white} b>
-                {count}
-              </T>
-            </View>
-          )}
-        </Tap>
-      )}
-    </Row>
-  );
-}
 function Period({ period, set }) {
   return (
     <Tabs
@@ -233,10 +189,10 @@ function Chart({ r, period, navigation }) {
   const daily = period === 0,
     days = (Date.parse(day) - Date.parse(r.start)) / 86400000 + 1;
   const bars = daily
-    ? ["Взносы", "Наличные", "Перевод", "Прочее"].map((label, i) => {
+    ? ["Авансы", "Наличные", "Перевод", "Прочее"].map((label, i) => {
         const amounts = r.income.filter(
           (x) =>
-            (x.method === "Первый взнос"
+            (x.method === "Первый платёж"
               ? 0
               : x.method === "Наличные"
                 ? 1
@@ -271,7 +227,7 @@ function Chart({ r, period, navigation }) {
       <ScrollView
         horizontal
         key={period}
-        showsHorizontalScrollIndicator={cell * bars.length > available}
+        showsHorizontalScrollIndicator={false}
         scrollsToTop={false}
         contentContainerStyle={{ paddingVertical: 12 }}
       >
@@ -316,7 +272,7 @@ function Chart({ r, period, navigation }) {
       </ScrollView>
       {daily && (
         <Small>
-          Первые взносы показаны отдельно. В «Прочее» входят карта, другие
+          Первые платежи показаны в «Авансах». В «Прочее» входят карта, другие
           способы и возвраты.
         </Small>
       )}
@@ -492,7 +448,7 @@ export function Ledger({ route, navigation }) {
           <T b size={36}>
             {money(r.sold)}
           </T>
-          <Pair label="Первоначальные взносы" value={money(r.deposits)} />
+          <Pair label="Первоначальные платежи" value={money(r.deposits)} />
           <Pair label="Начисленная наценка" value={money(r.markup)} />
           {r.adjustments.map((x) => (
             <Link
@@ -596,7 +552,7 @@ export function Balances({ route, navigation }) {
             )}
           </Row>
           <Small>
-            Срок от первого непогашенного взноса. Сумма включает только
+            Срок от первого непогашенного платежа. Сумма включает только
             пропущенные платежи.
           </Small>
         </>
@@ -614,7 +570,9 @@ export function Balances({ route, navigation }) {
           value={money(late ? x.late : x.rest)}
           status={
             late
-              ? x.days + " дн. · " + x.overdue.length + " взн."
+              ? x.days +
+                " дн. · " +
+                counted(x.overdue.length, "платёж", "платежа", "платежей")
               : x.late
                 ? "Просрочено " + money(x.late)
                 : "По графику"
@@ -657,10 +615,7 @@ export function Calendar({ route, navigation }) {
       <Bar back={route.params?.back || "Отчёты"}>
         <Link onPress={() => select(day)}>Сегодня</Link>
       </Bar>
-      <Row>
-        <Heading style={flex}>Календарь</Heading>
-        <Tools navigation={navigation} />
-      </Row>
+      <Heading>Календарь</Heading>
       <Choices labels={["По графику", "Получено"]} value={mode} set={set} />
       <Row style={S.label}>
         <T b style={flex}>
@@ -853,7 +808,7 @@ export function Calendar({ route, navigation }) {
           ))}
           {!d.due.length && (
             <Small center style={sale.gap}>
-              На этот день взносов нет
+              На этот день платежей нет
             </Small>
           )}
         </>
@@ -888,9 +843,7 @@ export function Tasks({ navigation, route }) {
     : [];
   return (
     <Page>
-      <Bar back={route.params?.back || "Назад"}>
-        <Tools calendar navigation={navigation} />
-      </Bar>
+      <Bar back={route.params?.back || "Назад"} />
       <Row>
         <Heading style={flex}>Задачи</Heading>
         <Add
@@ -1253,26 +1206,33 @@ export function Conversation({ route, navigation }) {
 
 function DaySummary({ r, training = false, showDebt = true }) {
   return (
-    <>
-      <View style={sale.block}>
-        <Small>{training ? "Остаток в кассе" : "Наличные по журналу"}</Small>
-        <T b size={32}>
-          {money(r.cash)}
+    <View style={{ gap: 4, marginTop: 20 }}>
+      {training ? (
+        <>
+          <Small>Остаток в кассе</Small>
+          <T b size={32}>
+            {money(r.cash)}
+          </T>
+        </>
+      ) : (
+        <T b size={19} accessibilityRole="header">
+          Итоги дня
         </T>
-        <Pair label="Поступило" value={money(r.gross)} />
-        <Pair label="Выдано" value={money(r.refunds)} />
-        {showDebt && <Pair label="Долг клиентов" value={money(r.debt)} />}
-      </View>
-      <Pair label="По карте" value={money(r.card)} />
-      <Pair label="Переводом" value={money(r.transfer)} />
-      {!!r.other && <Pair label="Другое" value={money(r.other)} />}
+      )}
+      <Pair small label="Поступило" value={money(r.gross)} />
+      <Pair small label="Выдано" value={money(r.refunds)} />
+      <Pair b label="Чистый приток" value={money(r.net)} />
+      <Hr space={6} />
+      <Pair small label="По карте" value={money(r.card)} />
+      <Pair small label="Переводом" value={money(r.transfer)} />
+      {!!r.other && <Pair small label="Другое" value={money(r.other)} />}
       {r.unknown && (
         <Pair
+          small
           label="Способ не указан"
           value={money(r.net - r.cash - r.card - r.transfer - r.other)}
         />
       )}
-      <Pair b label="Чистый приток" value={money(r.net)} />
       {!!r.adjustment && (
         <Row adapt style={{ minHeight: 48 }}>
           <View style={flex}>
@@ -1284,7 +1244,13 @@ function DaySummary({ r, training = false, showDebt = true }) {
           </T>
         </Row>
       )}
-    </>
+      {showDebt && (
+        <>
+          <Hr space={6} />
+          <Pair label="Долг клиентов" value={money(r.debt)} />
+        </>
+      )}
+    </View>
   );
 }
 function DayEvents({ rows }) {
@@ -1522,10 +1488,12 @@ export function StoreCash({ navigation }) {
   const { db, commit, pending } = useStore(),
     [iso, select] = useState(day),
     [text, type] = useState(""),
+    [saved, setSaved] = useState(false),
     [error, msg] = useState("");
   const r = useMemo(() => dayTotals(db, iso), [db, iso]);
   const { cash: expected, unknown } = r;
   const value = rubles(text);
+  const difference = value - expected;
   const valid = Number.isSafeInteger(value) && iso <= day && !pending;
   const past = (db.operations || []).filter(
     (o) => o.title === "Сверка кассы" && o.actual === iso,
@@ -1537,6 +1505,8 @@ export function StoreCash({ navigation }) {
         "cashCheck",
         { date: iso, value },
         () => {
+          Keyboard.dismiss();
+          setSaved(true);
           type("");
           msg("");
         },
@@ -1548,55 +1518,114 @@ export function StoreCash({ navigation }) {
   }
   return (
     <Page>
-      <Bar back="Отчёты" />
-      <Heading>Сверка кассы</Heading>
-      <PickDate
-        label="Дата сверки"
-        value={iso}
-        set={(v) => {
-          select(v);
-          type("");
-          msg("");
-        }}
-        max={day}
-      />
-      <DaySummary r={r} showDebt={iso === day} />
-      <Small>Наличные за день без остатка на начало смены.</Small>
-      <Link onPress={() => navigation.push("DayJournal", { date: iso })}>
-        Журнал дня
-      </Link>
-      {unknown && (
-        <Small color={rust}>
-          Есть записи без способа оплаты. Они исключены из сверки. Сверьте их
-          отдельно.
+      <Bar back="Отчёты">
+        <Surface>
+          <Link
+            color={ink}
+            style={{ paddingHorizontal: 16, paddingVertical: 8 }}
+            onPress={() => {
+              Keyboard.dismiss();
+              navigation.push("DayJournal", { date: iso });
+            }}
+          >
+            Журнал дня
+          </Link>
+        </Surface>
+      </Bar>
+      <Row style={{ marginTop: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        <Heading size={40} style={{ marginTop: 0, marginBottom: 0 }}>
+          Касса
+        </Heading>
+        <PickDate
+          label="Дата сверки"
+          glassLabel={date(iso, true)}
+          value={iso}
+          set={(v) => {
+            if (v === iso) return;
+            setSaved(false);
+            select(v);
+            type("");
+            msg("");
+          }}
+          max={day}
+        />
+      </Row>
+      <Surface
+        interactive={false}
+        style={{ borderRadius: 20, padding: 16, gap: 8, flexShrink: 0 }}
+      >
+        <Small color={ink} accessibilityHint="За день без начального остатка">
+          Наличные по журналу
         </Small>
-      )}
-      <Input
-        label="Наличные по факту"
-        maxLength={undefined}
-        numeric
-        value={text}
-        set={type}
-      />
-      {valid && <Pair label="Расхождение" value={money(value - expected)} />}
-      <Small>
-        Сверка сохраняет фактическую сумму и расхождение за день. Платежи и
-        долги не изменятся.
-      </Small>
+        <T b size={34} style={{ letterSpacing: -1.3 }}>
+          {money(expected)}
+        </T>
+        {unknown && (
+          <Small color={rust}>
+            Операции без способа оплаты не учтены в сверке
+          </Small>
+        )}
+        <Hr space={4} />
+        <Small color={ink}>Наличные по факту</Small>
+        <Field
+          label="Наличные по факту"
+          numeric
+          placeholder="За день, ₽"
+          value={text}
+          set={(v) => {
+            setSaved(false);
+            type(v);
+            msg("");
+          }}
+          style={{
+            backgroundColor: paper,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: border,
+            borderRadius: 8,
+            fontVariant: ["tabular-nums"],
+          }}
+        />
+        {valid && (
+          <Row
+            adapt
+            accessibilityLiveRegion="polite"
+            style={{ flexWrap: "wrap" }}
+          >
+            <Small color={ink}>Расхождение</Small>
+            <T b color={difference ? rust : good}>
+              {(difference > 0 ? "+" : "") + money(difference)}
+            </T>
+          </Row>
+        )}
+      </Surface>
       <Problem
-        message={pending ? "Сначала проверьте ожидающий взнос." : error}
+        message={pending ? "Сначала проверьте ожидающий платёж." : error}
       />
-      <Button disabled={!valid} onPress={save}>
-        Сохранить сверку
-      </Button>
-      <Link onPress={() => navigation.push("PracticeDay")}>
-        Контрольный день
-      </Link>
-      <Link onPress={() => navigation.push("PracticeChange")}>
-        Пример переплаты
-      </Link>
+      {saved ? (
+        <View
+          style={{ minHeight: 57, marginTop: 12, justifyContent: "center" }}
+        >
+          <T center b color={good} accessibilityRole="alert">
+            Сверка сохранена
+          </T>
+        </View>
+      ) : (
+        <Button
+          disabled={!valid}
+          onPress={save}
+          style={{ marginTop: 12, borderRadius: 8, minHeight: 57 }}
+        >
+          Сохранить сверку
+        </Button>
+      )}
+      <DaySummary r={r} showDebt={iso === day} />
+      {!!past.length && (
+        <T b size={19} accessibilityRole="header" style={{ marginTop: 20 }}>
+          Сохранённые сверки
+        </T>
+      )}
       {past.map((o) => (
-        <View key={o.key} style={sale.block}>
+        <View key={o.key} style={S.line}>
           <T b>
             {o.actor} · {date(o.date, true)}
           </T>

@@ -126,10 +126,10 @@ function FlexibleTerms({
           </Small>
         </>
       )}
-      <Small style={sale.label}>Полученный первый взнос, ₽</Small>
+      <Small style={sale.label}>Полученный первый платёж, ₽</Small>
       <Field
         {...form.input(canPrice ? 1 : 0)}
-        label="Первый взнос"
+        label="Первый платёж"
         numeric
         selectTextOnFocus
         value={draft.deposit}
@@ -138,7 +138,7 @@ function FlexibleTerms({
       {Number.isSafeInteger(price) && price > 1 && price <= 1e9 && (
         <Slider
           style={{ height: 48 }}
-          accessibilityLabel="Размер первого взноса"
+          accessibilityLabel="Размер первого платежа"
           minimumValue={0}
           maximumValue={price - 1}
           step={1}
@@ -187,16 +187,16 @@ function FlexibleTerms({
             });
         }}
       />
-      <Small style={sale.label}>Дата первого платежа</Small>
+      <Small style={sale.label}>Дата первого платежа по графику</Small>
       <PickDate
         value={first}
         min={tomorrow()}
         set={(v) => update({ first: v })}
-        label="Дата первого платежа"
+        label="Дата первого платежа по графику"
       />
       {mode === periods[2] && (
         <Small style={sale.label}>
-          На следующем шаге укажите даты и суммы каждого взноса.
+          На следующем шаге укажите даты и суммы каждого платежа.
         </Small>
       )}
     </>
@@ -509,7 +509,7 @@ function CheckoutTerms({ navigation, route }) {
                 {!pricing.manual && (
                   <Pair label="Наценка за весь срок" value={active.pct + "%"} />
                 )}
-                <Pair label="Первый взнос" value={money(data.deposit)} />
+                <Pair label="Первый платёж" value={money(data.deposit)} />
                 <Pair label="Дата платежа" value={date(draft.first, true)} />
               </View>
             </>
@@ -533,7 +533,7 @@ function CheckoutTerms({ navigation, route }) {
             <View style={{ flexShrink: 1 }}>
               <Small>
                 {draft.mode === periods[2] || q.parts[0] !== q.parts.at(-1)
-                  ? "Первый платёж"
+                  ? "Первый платёж по графику"
                   : draft.mode === periods[1]
                     ? "Платёж в неделю"
                     : "Платёж в месяц"}
@@ -544,7 +544,7 @@ function CheckoutTerms({ navigation, route }) {
             </View>
             <Small color={ink}>{date(draft.first, true)}</Small>
           </Row>
-          <Pair small label="Первый взнос" value={money(q.deposit)} />
+          <Pair small label="Первый платёж" value={money(q.deposit)} />
           <Pair
             small
             label={
@@ -560,7 +560,7 @@ function CheckoutTerms({ navigation, route }) {
             <Pair
               label={
                 draft.mode === periods[2] || q.parts[0] !== q.parts.at(-1)
-                  ? "Первый платёж"
+                  ? "Первый платёж по графику"
                   : draft.mode === periods[1]
                     ? "Платёж в неделю"
                     : "Платёж в месяц"
@@ -583,7 +583,7 @@ function CheckoutTerms({ navigation, route }) {
             />
             <Pair label="Цена по договору" value={money(q.total)} b />
             <Pair
-              label="После первого взноса"
+              label="После первого платежа"
               value={money(q.total - q.deposit)}
             />
           </View>
@@ -829,7 +829,7 @@ function ReviewTerms({ navigation, route }) {
       <Problem message={error} />
       {rows[0]?.date <= day && (
         <Small>
-          Обновите даты графика. Первый платёж должен быть после оформления.
+          Первый платёж по графику должен быть после оформления.
         </Small>
       )}
       {db.shop?.passportRequired && (

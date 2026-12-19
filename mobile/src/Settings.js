@@ -1,10 +1,11 @@
 export { Pricing } from "./Pricing";
 import { PriceChoice } from "./Pricing";
 import { availablePricing, priceAllowed, pricingLabels } from "./store.mjs";
+import { ShopCity } from "./shop-city";
 import { OwnerStart } from "./Welcome";
 import { submitCommand } from "./commands.mjs";
 import React, { useState } from "react";
-import { View, Alert } from "react-native";
+import { View, Alert, Linking } from "react-native";
 import {
   Store as StoreIcon,
   UserRound,
@@ -37,6 +38,7 @@ import { Problem, sale } from "./SaleUI";
 import { Input, Toggle, MenuRow } from "./Controls";
 import {
   shopInfo,
+  whatsappUrl,
   validPhone,
   shopIndex,
   addShop,
@@ -65,7 +67,7 @@ function useForm(initial) {
       set(e.message);
     }
   }
-  return { values, bind, error, submit };
+  return { values, bind, error, submit, setError: set };
 }
 function Hint() {
   return (
@@ -136,7 +138,6 @@ export function Access({ navigation, route }) {
             addShop(old, {
               login: data.phone,
               name: data.name,
-              timeZone: data.timeZone,
               owner: "Владелец",
             }),
           );
@@ -363,33 +364,35 @@ export function Shop({ navigation, route }) {
   const { db, commit } = useStore(),
     s = shopInfo(db),
     demo = route.params?.demo;
-  const { values, bind, submit, error } = useForm({
-    timeZone: "Europe/Moscow",
+  const { values, bind, submit, error, setError } = useForm({
+    city: "",
+    whatsapp: "",
     ...s,
     ...(demo ? (route.params.saved ?? { address: "ул. Садовая, 14" }) : {}),
   });
 
   function save() {
-    if (!demo) {
-      submitCommand(
-        commit,
-        "shop",
-        {
-          name: values.name.trim(),
-          passportRequired: !!values.passportRequired,
-          timeZone: values.timeZone.trim(),
-          phone: values.phone,
-          address: values.address.trim(),
-        },
-        () => navigation.goBack(),
-      );
-    } else {
-      const { name, address, phone } = editShop(db, values).shop;
-      navigation.popTo(
-        "Examples",
-        { saved: { name, address, phone } },
-        { merge: true },
-      );
+    const saved = {
+      name: values.name.trim(),
+      passportRequired: !!values.passportRequired,
+      phone: values.phone,
+      whatsapp: values.whatsapp,
+      city: values.city,
+      address: values.address.trim(),
+    };
+    editShop(db, saved);
+    if (demo) {
+      navigation.popTo("Examples", { saved }, { merge: true });
+      return;
+    }
+    submitCommand(commit, "shop", saved, () => navigation.goBack(), setError);
+  }
+  async function openChat() {
+    setError("");
+    try {
+      await Linking.openURL(whatsappUrl(values.whatsapp.trim()));
+    } catch {
+      setError("Не удалось открыть WhatsApp. Проверьте номер и подключение.");
     }
   }
   return (
@@ -399,16 +402,28 @@ export function Shop({ navigation, route }) {
       </Bar>
       <Heading>Мой магазин</Heading>
       <Input label="Название" {...bind("name")} />
-      <Input label="Часовой пояс" {...bind("timeZone")} />
-      <Small>
-        Даты и просрочки рассчитываются по времени магазина. При открытых
-        рассрочках смена зоны заблокирована.
-      </Small>
+      <Pair label="Часовой пояс" value="Москва (UTC+3)" style={sale.gap} />
       <Input
         label="Телефон магазина"
         keyboardType="phone-pad"
         {...bind("phone")}
       />
+      <Input
+        label="Рабочий WhatsApp"
+        placeholder="+7 000 000 00 00"
+        keyboardType="phone-pad"
+        maxLength={24}
+        {...bind("whatsapp")}
+      />
+      {validPhone(values.whatsapp.trim()) ? (
+        <Link onPress={openChat}>Открыть WhatsApp</Link>
+      ) : !values.whatsapp.trim() && validPhone(values.phone) ? (
+        <Link onPress={() => bind("whatsapp").set(values.phone)}>
+          Использовать телефон магазина
+        </Link>
+      ) : null}
+      <Problem message={error} />
+      <ShopCity {...bind("city")} />
       <Input label="Адрес" {...bind("address")} />
       {!demo && (
         <>
@@ -422,7 +437,6 @@ export function Shop({ navigation, route }) {
           </Small>
         </>
       )}
-      <Problem message={error} />
       {!!demo && (
         <>
           <Problem
@@ -548,7 +562,7 @@ export function Plans({ navigation }) {
               <Row adapt style={{ marginVertical: 16 }}>
                 {[
                   ["Срок", t.months + " мес."],
-                  ["Взнос", t.deposit + "%"],
+                  ["Первый платёж", t.deposit + "%"],
                   [
                     "Расчёт",
                     t.pricing === "fixed"
@@ -621,7 +635,7 @@ export function PlanForm({ navigation, route }) {
   let q, warning;
   try {
     if (!Number.isFinite(plan.deposit) || plan.deposit >= 100)
-      throw Error("Взнос должен быть меньше 100%.");
+      throw Error("Первый платёж должен быть меньше 100%.");
     q = quote(
       60000,
       Math.round(600 * plan.deposit),
@@ -659,7 +673,7 @@ export function PlanForm({ navigation, route }) {
       <Row adapt>
         <View style={{ flexGrow: 1 }}>
           <Input
-            label="Взнос, %"
+            label="Первый платёж, %"
             keyboardType="decimal-pad"
             selectTextOnFocus
             {...bind("deposit")}
@@ -701,10 +715,10 @@ export function PlanForm({ navigation, route }) {
       />
       <Small style={sale.gap}>
         {pricing === "fixed"
-          ? "Итоговая цена включает первый взнос. Можно указать сумму ниже цены товара."
+          ? "Итоговая цена включает первый платёж. Можно указать сумму ниже цены товара."
           : pricing === "base"
-            ? "Наценка за весь срок начисляется на полную цену до вычета первого взноса."
-            : "Наценка за весь срок начисляется на остаток после первого взноса."}{" "}
+            ? "Наценка за весь срок начисляется на полную цену до вычета первого платежа."
+            : "Наценка за весь срок начисляется на остаток после первого платежа."}{" "}
         Уже оформленные договоры сохраняют свои условия.
       </Small>
     </Page>
@@ -734,7 +748,7 @@ const examples = {
   ],
   revoked: [
     "Доступ отозван",
-    "Права изменились до сохранения. Взнос 5 000 ₽ не записан. Передайте сверку владельцу.",
+    "Права изменились до сохранения. Платёж 5 000 ₽ не записан. Передайте сверку владельцу.",
   ],
   phone: [
     "Проверка клиента",

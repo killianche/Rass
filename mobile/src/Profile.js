@@ -151,7 +151,7 @@ export function Profile({ navigation, route }) {
               Платёжная дисциплина
             </T>
             <Small color={dim}>
-              В срок — {p.good} из {p.total} взносов
+              В срок — {p.good} из {p.total} платежей
             </Small>
             <Small b color={gold}>
               Как считается балл ›
@@ -302,7 +302,7 @@ export function Profile({ navigation, route }) {
           {p.score == null ? "Нет данных" : p.score + " из 100"}
         </T>
         <T color={white} style={{ marginVertical: 15 }}>
-          Доля взносов, которые клиент полностью внёс в срок, по всем доступным
+          Доля платежей, которые клиент полностью внёс в срок, по всем доступным
           магазинам.
         </T>
         {[
@@ -327,7 +327,7 @@ export function Profile({ navigation, route }) {
           </T>
         )}
         <Small color={dim}>
-          Первый взнос и будущие сроки не учитываем. Это показатель истории
+          Первый платёж и будущие сроки не учитываем. Это показатель истории
           платежей. Он не прогнозирует возврат долга.
         </Small>
       </Sheet>

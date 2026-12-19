@@ -43,7 +43,7 @@ export function safetySample(db, page) {
       safeHistory: [fix],
       safeDetail: [fix],
       safeEqual: [second, original],
-      safeVoid: [{ ...fix, value: 0, reason: "Взнос внесли по ошибке" }],
+      safeVoid: [{ ...fix, value: 0, reason: "Платёж внесли по ошибке" }],
       safeDone: [second],
       safePlain: [original],
     }[page] || [];

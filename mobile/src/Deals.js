@@ -2,7 +2,12 @@ import { InboxLink } from "./Notifications";
 import { Basket } from "./Basket";
 import { Assistant } from "./Assistant";
 import { DealActions } from "./DealActions";
-import { DealTimeline, History } from "./Timeline";
+import {
+  ContractOpening,
+  DealTimeline,
+  History,
+  ScheduleResult,
+} from "./Timeline";
 import { pricingLabels } from "./store.mjs";
 import { DraftsLink } from "./Drafts";
 import { PendingRow, PaymentSummary } from "./Safety";
@@ -11,7 +16,6 @@ import { shift } from "./workday.mjs";
 import { shopInfo } from "./shops.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
-import { ChevronDown } from "lucide-react-native";
 import {
   T,
   white,
@@ -30,6 +34,7 @@ import {
   Thumb,
   Tap,
   Sheet,
+  FilterButton,
   OptionRows,
   counted,
   CardTabs,
@@ -66,7 +71,7 @@ const byCreation = ({ deal: a }, { deal: b }) =>
 const orders = [
   { label: "По умолчанию" },
   {
-    label: "По дате взноса",
+    label: "По дате платежа",
     compare: (a, b) =>
       (a.next || a.deal.start).localeCompare(b.next || b.deal.start),
   },
@@ -137,10 +142,10 @@ export function Deals({ navigation, archive = false }) {
             Добавьте клиента и товар или услугу прямо при оформлении.
           </T>
           <Small>
-            Проверьте часовой пояс и способ расчёта до первой продажи.
+            Даты и просрочки рассчитываются по московскому времени.
           </Small>
           <Link onPress={() => navigation.push("Shop")}>
-            {shopInfo(db).timeZone || "Europe/Moscow"}
+            Мой магазин
           </Link>
           <Link onPress={() => navigation.push("Pricing")}>Цена рассрочки</Link>
           <Button
@@ -218,30 +223,16 @@ export function Deals({ navigation, archive = false }) {
         <T size={13} color={sub} style={{ letterSpacing: 1.1 }}>
           КЛИЕНТ И ТОВАР
         </T>
-        <Tap
+        <FilterButton
           label="Сортировка"
-          accessibilityHint={
-            archive ? undefined : "К оплате. Отбор по просрочке и сортировка"
-          }
-          accessibilityValue={{ text: selection || orderLabels[sort] }}
+          hint={archive ? undefined : "К оплате. Отбор по просрочке и сортировка"}
+          value={selection || orderLabels[sort]}
+          active={!!selection}
+          expanded={modal}
           onPress={() => pick(true)}
-          style={{
-            flexDirection: "row",
-            gap: 4,
-            alignItems: "center",
-            justifyContent: "flex-end",
-            minWidth: 48,
-          }}
         >
-          <T
-            size={13}
-            color={selection ? rust : sub}
-            style={{ letterSpacing: 1.1 }}
-          >
-            {archive ? "СУММА" : "К ОПЛАТЕ"}
-          </T>
-          <ChevronDown size={14} color={selection ? rust : sub} />
-        </Tap>
+          {archive ? "СУММА" : "К ОПЛАТЕ"}
+        </FilterButton>
       </Row>
       {!!selection && <Small color={rust}>{selection}</Small>}
     </>
@@ -279,7 +270,7 @@ export function Deals({ navigation, archive = false }) {
             </T>
             <Small color={late ? rust : !closed ? sub : good}>
               {late
-                ? "Просрочено · " + counted(n, "взнос", "взноса", "взносов")
+                ? "Просрочено · " + counted(n, "платёж", "платежа", "платежей")
                 : next
                   ? when(next)
                   : returned
@@ -307,7 +298,7 @@ export function Deals({ navigation, archive = false }) {
                 : archive
                   ? "Архив пуст"
                   : filter
-                    ? "Нет просроченных взносов"
+                    ? "Нет просроченных платежей"
                     : "Нет открытых рассрочек"}
             </T>
           ),
@@ -351,16 +342,17 @@ export function Deals({ navigation, archive = false }) {
     </>
   );
 }
-function PaymentTimeline({ deal, rows }) {
+function PaymentTimeline({ deal, s }) {
+  const { rows } = s;
   const { fontScale } = useWindowDimensions();
   const next = rows.find((r) => r.rest && r.date >= day);
   const size = Math.ceil(34 * Math.max(1, fontScale));
   return (
     <>
+      <ContractOpening deal={deal} />
       {deal.returned && (
         <Small style={sale.gap}>Исходный график до завершения договора</Small>
       )}
-      <Pair label="Первый взнос" value={money(deal.deposit)} line />
       {rows.map((r, i) => {
         const closed = r.rest === 0;
         const late = !deal.returned && !closed && r.date < day;
@@ -376,7 +368,7 @@ function PaymentTimeline({ deal, rows }) {
         const hint = upcoming
           ? r.date === day
             ? "Платёж сегодня"
-            : "Следующий взнос"
+            : "Следующий платёж"
           : "";
         const fill = late ? rust : upcoming ? ink : soft;
         return (
@@ -384,7 +376,7 @@ function PaymentTimeline({ deal, rows }) {
             key={r.date}
             accessible
             accessibilityLabel={[
-              "Взнос " + (i + 1) + " из " + rows.length,
+              "Платёж " + (i + 1) + " из " + rows.length,
               when,
               amount,
               received,
@@ -443,6 +435,7 @@ function PaymentTimeline({ deal, rows }) {
           </View>
         );
       })}
+      <ScheduleResult deal={deal} s={s} />
     </>
   );
 }
@@ -743,7 +736,7 @@ export function Deal({ route, navigation }) {
                 )}
               </>
             )}
-            {tab === 1 && <PaymentTimeline deal={d} rows={s.rows} />}
+            {tab === 1 && <PaymentTimeline deal={d} s={s} />}
             {tab === 2 && (
               <History
                 d={d}
@@ -825,10 +818,10 @@ export function Deal({ route, navigation }) {
                 <Hr />
                 <Pair label="Цена по договору" value={money(d.total)} b />
                 <Hr />
-                <Pair small label="Первый взнос" value={money(d.deposit)} />
+                <Pair small label="Первый платёж" value={money(d.deposit)} />
                 <Pair
                   small
-                  label="После взноса"
+                  label="После платежа"
                   value={money(d.total - d.deposit)}
                 />
                 <Pair

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
-import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react-native";
+import { ChevronRight, Ellipsis, X } from "lucide-react-native";
 import { AnchoredMenu, useMenuAnchor } from "./AnchoredMenu";
 import {
   T,
@@ -25,7 +25,7 @@ import { useFormKeyboard } from "./FormKeyboard";
 function priceError(value, minimum) {
   if (!(value >= 1 && value <= 1e9))
     return "Введите цену от 1 до 1 000 000 000 ₽";
-  if (value <= minimum) return "Цена должна быть больше первого взноса.";
+  if (value <= minimum) return "Цена должна быть больше первого платежа.";
 }
 
 function PriceMenu({
@@ -142,7 +142,14 @@ function PriceMenu({
   );
 }
 
-export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
+export function CalculatorProduct({
+  item,
+  label,
+  open,
+  blocked,
+  remove,
+  ...prices
+}) {
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 330;
   const edit = () => open("price");
@@ -159,6 +166,7 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
       style={{
         backgroundColor: ink,
         paddingHorizontal: compact ? 12 : 16,
+        paddingVertical: 10,
         borderRadius: 18,
         gap: compact ? 6 : 12,
         marginBottom: 7,
@@ -171,18 +179,32 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
           style={{ height: compact ? 54 : 72, borderRadius: 11 }}
         />
       </Tap>
-      <View style={{ flex: 1, paddingTop: 2, paddingBottom: 12 }}>
+      <View style={{ flex: 1, gap: 4 }}>
         <Tap
           label={variant ? "Выбрать вариант" : swap}
           accessibilityValue={{ text: name }}
           onPress={() => open(variant ? "variant" : "catalog")}
         >
-          <Row style={{ justifyContent: "flex-start", gap: 4, marginTop: 8 }}>
-            <Small b color={white}>
-              {name}
-            </Small>
-            <ChevronDown color={white} size={15} accessible={false} />
-          </Row>
+          <T b color={white} size={16}>
+            {item.name}
+          </T>
+          {(variant || !!label) && (
+            <View
+              style={{
+                alignSelf: "flex-start",
+                maxWidth: "100%",
+                marginTop: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 14,
+                backgroundColor: "#ffffff18",
+              }}
+            >
+              <Small b color={gold} size={13}>
+                {label || "Выбрать вариант"}
+              </Small>
+            </View>
+          )}
         </Tap>
         <Tap
           label={blocked ? "Цена товара" : "Изменить цену"}
@@ -210,7 +232,17 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
           )}
         </Tap>
       </View>
-      {!blocked && <PriceMenu {...prices} edit={edit} />}
+      <View style={{ gap: 6, alignItems: "center" }}>
+        <Tap
+          label="Убрать из расчёта"
+          accessibilityHint={item.name + " останется в каталоге"}
+          onPress={remove}
+          style={{ width: 48, height: 48, alignItems: "center" }}
+        >
+          <X accessible={false} size={22} color={white} />
+        </Tap>
+        {!blocked && <PriceMenu {...prices} edit={edit} />}
+      </View>
     </Row>
   );
 }

@@ -916,7 +916,7 @@ test("04 • запрет подмены цены, отложенная выда
   };
   await post("deal", { ...payload, expectedPrice: 12000 }, 422);
   const sale = await post("deal", { ...payload, expectedPrice: 30000 });
-  assert.equal(sale.db.shop.timeZone, "Asia/Omsk");
+  assert.equal(sale.db.shop.timeZone, "Europe/Moscow");
   assert.equal(sale.db.deals[0].total, 26000);
   const login = {
     login: "seller.04",
@@ -1136,4 +1136,30 @@ test("Массовые действия • магазин, право, повт
   assert.equal((await call("commands", c, token)).db.catalogLog.length, 1);
   await send(4, "deal", deal, 422);
   await send(4, "bulk", { ...change, operation: "enable" }, 422);
+});
+
+test("Магазин • город и WhatsApp сохраняются отдельно от номера входа", async (t) => {
+  const { call, restart } = await setup(t);
+  const { token, db } = await call("register", user);
+  for (const data of [
+    { whatsapp: "123" },
+    { city: "123" },
+    { timeZone: "Asia/Omsk" },
+  ])
+    await call("commands", cmd(0, "shop", data), token, 422);
+  const c = cmd(0, "shop", {
+    city: "  Грозный  ",
+    whatsapp: "+7 000 000 00 75",
+  });
+  await call("commands", c, token);
+  await restart();
+  await call("commands", c, token);
+  const saved = await call("state", null, token);
+  assert.equal(saved.version, 1);
+  assert.equal(saved.db.shop.city, "Грозный");
+  assert.equal(saved.db.shop.whatsapp, "+7 000 000 00 75");
+  assert.equal(saved.db.shop.login, db.shop.login);
+  assert.equal(saved.db.shop.phone, db.shop.phone);
+  const other = await call("register", { ...user, phone: "+70000000058" });
+  assert.ok(!other.db.shop.city && !other.db.shop.whatsapp);
 });

@@ -110,7 +110,7 @@ function PaymentPreview({ db, d, old, value, when }) {
   const before = summary(d);
   if (old) {
     const lines = [
-      ["Взнос", money(old.value), money(value)],
+      ["Платёж", money(old.value), money(value)],
       ["Долг", money(before.rest), money(before.rest + old.value - value)],
     ];
     if (db.member) {
@@ -170,21 +170,21 @@ function PaymentPreview({ db, d, old, value, when }) {
   return (
     <>
       <View style={[sale.block, { backgroundColor: ink }]}>
-        <Small color={white}>Новый остаток после взноса</Small>
+        <Small color={white}>Новый остаток после платежа</Small>
         <T b color={white} size={21}>
           {money(before.rest)} → {money(before.rest - value)}
         </T>
       </View>
       <T b style={sale.label}>
-        Как распределится взнос
+        Как распределится платёж
       </T>
       <Comparison head={["Срок", "Зачтём", "Останется"]} lines={lines} />
       <T b color={next?.date < day ? rust : good}>
         {!next
-          ? "Взнос полностью погасит долг."
+          ? "Платёж полностью погасит долг."
           : next.date < day
             ? "Останется просрочка " + money(before.late - value)
-            : (before.late ? "Взнос закроет просрочку. " : "") +
+            : (before.late ? "Платёж закроет просрочку. " : "") +
               "Следующий платёж — " +
               money(next.rest) +
               " " +
@@ -468,14 +468,14 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
       <Problem message={issues || error} />
       {!old && form.active === 0 && !issues && Number.isSafeInteger(value) && (
         <View style={[sale.block, { backgroundColor: ink }]}>
-          <Small color={white}>Остаток после взноса</Small>
+          <Small color={white}>Остаток после платежа</Small>
           <T b color={white} size={32}>
             {money(s.rest - value)}
           </T>
         </View>
       )}
       <Row style={{ marginTop: 10 }}>
-        {[s.late ? "Просроченный взнос" : "Один взнос", "Весь остаток"].map(
+        {[s.late ? "Просроченный платёж" : "Один платёж", "Весь остаток"].map(
           (l, i) => {
             const amount = i ? s.rest : s.due;
             const selected = value === amount && (i === 0 || s.rest !== s.due);
@@ -516,7 +516,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
               <View>
                 <T>{date(r.date, true)}</T>
                 <Small>
-                  {r.rest ? "Останется " + money(r.rest) : "Взнос закрыт"}
+                  {r.rest ? "Останется " + money(r.rest) : "Платёж закрыт"}
                 </Small>
               </View>
               <T b>{money(r.applied)}</T>
@@ -760,7 +760,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
                         backgroundColor: separate ? rust : "transparent",
                       }}
                     />
-                    <T b>Это отдельный взнос</T>
+                    <T b>Это отдельный платёж</T>
                   </Row>
                 </Tap>
               </>
@@ -778,7 +778,7 @@ function PaymentEntry({ route, navigation, staffDeal, completed }) {
                   : "Записать платёж"}
             </Button>
             <Link onPress={close}>
-              {similar ? "Это тот же взнос" : "Отмена"}
+              {similar ? "Это тот же платёж" : "Отмена"}
             </Link>
           </>
         )}

@@ -122,7 +122,7 @@ function historyLink(navigation, d) {
       style={[sale.line, { marginTop: 6 }]}
       onPress={() => navigation.push("ReceiptHistory", { id: d.id })}
     >
-      <T b>История взносов</T>
+      <T b>История платежей</T>
       <Small style={{ marginTop: 4 }}>Записи и исправления</Small>
     </Tap>
   );
@@ -146,10 +146,10 @@ export function ReceiptHistory({ navigation, route }) {
   return (
     <Page>
       <Bar back="Рассрочка" />
-      <Heading>История взносов</Heading>
+      <Heading>История платежей</Heading>
       <Header d={d} />
       <Balance d={d} waiting={pending?.dealId === d.id} />
-      {!entries.length && <Small style={sale.gap}>Взносов пока нет</Small>}
+      {!entries.length && <Small style={sale.gap}>Платежей пока нет</Small>}
       {entries.map((e, i) => (
         <View key={e.key}>
           {entries[i - 1]?.date !== e.date && (
@@ -205,7 +205,7 @@ export function ReceiptHistory({ navigation, route }) {
               </View>
             )}
             <T color={rust} b size={14}>
-              {e.previous ? "История изменений" : "Детали взноса"}
+              {e.previous ? "История изменений" : "Детали платежа"}
             </T>
           </Tap>
         </View>
@@ -265,7 +265,7 @@ export function ReceiptDetail({ navigation, route }) {
   return (
     <Page>
       <Bar back="История" />
-      <Heading>Детали взноса</Heading>
+      <Heading>Детали платежа</Heading>
       <Header d={d} />
       <Amount
         title={
@@ -316,7 +316,7 @@ export function ReceiptDetail({ navigation, route }) {
             style={sale.gap}
             onPress={() => navigation.push("Payment", { id, edit })}
           >
-            Исправить взнос
+            Исправить платёж
           </Button>
           <Link
             style={{ alignSelf: "center" }}
@@ -398,7 +398,7 @@ export function PaymentCheck({ navigation, route }) {
       <Page>
         <Bar back="Назад" />
         <Heading>Платёж ожидает проверки</Heading>
-        <Small>Сначала проверьте взнос по договору № {pending.dealId}.</Small>
+        <Small>Сначала проверьте платёж по договору № {pending.dealId}.</Small>
         <Button
           onPress={() =>
             navigation.push("PaymentCheck", { id: pending.dealId })
@@ -444,10 +444,10 @@ export function PaymentCheck({ navigation, route }) {
   return (
     <Page>
       <Bar back={db.member ? "Платежи" : "Рассрочка"} />
-      <Heading>{missing ? "Взнос не записан" : "Проверяем платёж"}</Heading>
+      <Heading>{missing ? "Платёж не записан" : "Проверяем платёж"}</Heading>
       <Header d={d} />
       <Amount
-        title={missing ? "Взнос" : "Ожидает проверки"}
+        title={missing ? "Платёж" : "Ожидает проверки"}
         balance={d && !missing ? summary(d).rest : undefined}
         value={event.value}
         event={event}
@@ -456,7 +456,7 @@ export function PaymentCheck({ navigation, route }) {
         <>
           <Small style={sale.gap}>
             {canRetry
-              ? "Сервер подтвердил, что взнос не записан. Сверьте дату и сумму перед повтором."
+              ? "Сервер подтвердил, что платёж не записан. Сверьте дату и сумму перед повтором."
               : missingPhoto
                 ? "Запись не найдена. Снова прикрепите фото перед сохранением."
                 : "Запись не найдена. Данные изменились. Сверьте журнал перед новым вводом."}
@@ -490,7 +490,7 @@ export function PaymentCheck({ navigation, route }) {
 }
 function confirmation(r) {
   return r.value
-    ? "Взнос подтверждён · " + money(r.value)
+    ? "Платёж подтверждён · " + money(r.value)
     : "Отмена подтверждена";
 }
 export function PaymentSummary({ navigation, d }) {
@@ -506,7 +506,7 @@ export function PaymentSummary({ navigation, d }) {
         <>
           <PendingRow navigation={navigation} />
           <Small>
-            Показан подтверждённый остаток. Перед новым взносом проверьте
+            Показан подтверждённый остаток. Перед новым платежом проверьте
             запись.
           </Small>
         </>
@@ -586,7 +586,7 @@ export function CashCheck({ route, navigation }) {
         </Info>
       )}
       <Small style={sale.gap}>
-        Учитываются только подтверждённые наличные взносы. Первый взнос и
+        Учитываются только подтверждённые наличные платежи. Первый платёж и
         возвраты сверяются отдельно.
       </Small>
       <Button onPress={() => navigation.goBack()}>Проверить записи</Button>

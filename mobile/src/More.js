@@ -28,14 +28,10 @@ import {
   Pair,
   PassportButton,
   useStore,
-  styles,
+  Surface,
   flex,
   rust,
-  ink,
   sub,
-  soft,
-  white,
-  gold,
 } from "./ui";
 import { MenuRow } from "./Controls";
 import { date, day } from "./store.mjs";
@@ -66,47 +62,45 @@ export function More({ navigation }) {
         </Small>
       </Bar>
       <Heading size={40}>Ещё</Heading>
-      <Tap
-        label="Каталог"
-        style={{ backgroundColor: ink, borderRadius: 20, padding: 18 }}
-        onPress={() => navigation.push("Catalog")}
-      >
-        <Row style={{ gap: 14 }}>
-          <Box size={30} color={gold} strokeWidth={1.6} />
-          <View style={[flex, { gap: 3 }]}>
-            <T title size={24} color={white}>
-              Каталог
-            </T>
-            <Small color={gold}>Товары и услуги</Small>
-          </View>
-          <ChevronRight size={18} color={white} />
-        </Row>
-      </Tap>
-      <View
-        style={{
-          backgroundColor: soft,
-          borderRadius: 16,
-          paddingHorizontal: 16,
-          marginVertical: 12,
-        }}
-      >
-        {shortcuts.map(([name, Icon, target, params], i) => (
+      <View style={{ gap: 8, marginBottom: 12 }}>
+        <Surface style={{ borderRadius: 24 }}>
           <Tap
-            key={name}
-            style={[
-              i < shortcuts.length - 1 && styles.line,
-              { paddingVertical: 15 },
-            ]}
-            onPress={() => navigation.push(target, params)}
+            label="Каталог"
+            style={{ paddingHorizontal: 18, paddingVertical: 14 }}
+            onPress={() => navigation.push("Catalog")}
           >
             <Row style={{ gap: 12 }}>
-              <Icon size={21} color={rust} />
-              <T b style={flex}>
-                {name}
-              </T>
-              <ChevronRight size={16} color={sub} />
+              <Box size={26} color={rust} strokeWidth={1.6} />
+              <View style={[flex, { gap: 2 }]}>
+                <T title size={23}>
+                  Каталог
+                </T>
+                <Small>Товары и услуги</Small>
+              </View>
+              <ChevronRight size={18} color={sub} />
             </Row>
           </Tap>
+        </Surface>
+        {shortcuts.map(([name, Icon, target, params]) => (
+          <Surface key={target}>
+            <Tap
+              label={name}
+              style={{
+                paddingHorizontal: 18,
+                paddingVertical: 12,
+                minHeight: 52,
+              }}
+              onPress={() => navigation.push(target, params)}
+            >
+              <Row style={{ gap: 12 }}>
+                <Icon size={22} color={rust} />
+                <T b style={flex}>
+                  {name}
+                </T>
+                <ChevronRight size={16} color={sub} />
+              </Row>
+            </Tap>
+          </Surface>
         ))}
       </View>
       <MenuRow
@@ -129,9 +123,7 @@ export function More({ navigation }) {
       />
       <MenuRow
         title="Сотрудники"
-        detail={
-          "С доступом · " + getStaff(db).filter((x) => !x.closed).length
-        }
+        detail={"С доступом · " + getStaff(db).filter((x) => !x.closed).length}
         icon={UsersRound}
         onPress={() => navigation.push("Team")}
       />

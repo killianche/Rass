@@ -62,10 +62,6 @@ function AccessForm({
     password: "",
     owner: "",
     name: "",
-    timeZone:
-      mode === "register"
-        ? Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow"
-        : "",
     recovery: "",
     address: "",
   }));
@@ -150,7 +146,7 @@ function AccessForm({
           {mode === "register" && (
             <>
               {input("name", "Название магазина")}
-              {input("timeZone", "Часовой пояс")}
+              <Small style={sale.gap}>Часовой пояс · Москва (UTC+3)</Small>
               {input("owner", "Имя владельца")}
             </>
           )}

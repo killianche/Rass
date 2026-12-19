@@ -41,7 +41,7 @@ export function FixedPrice({ value, set, ...inputProps }) {
     <Input
       numeric
       {...inputProps}
-      label="Итоговая цена с первым взносом"
+      label="Итоговая цена с первым платежом"
       selectTextOnFocus
       value={value}
       maxLength={undefined}
@@ -80,9 +80,9 @@ export function usePricing(db, initial = "balance", firstValue) {
   };
 }
 const descriptions = {
-  base: ["От полной цены", "Процент от цены до вычета первого взноса"],
-  balance: ["От остатка", "Процент от суммы после первого взноса"],
-  fixed: ["Своя цена", "Итоговая цена в рублях, включая первый взнос"],
+  base: ["От полной цены", "Процент от цены до вычета первого платежа"],
+  balance: ["От остатка", "Процент от суммы после первого платежа"],
+  fixed: ["Своя цена", "Итоговая цена в рублях, включая первый платёж"],
 };
 export function Pricing({ navigation }) {
   const { db, commit } = useStore();

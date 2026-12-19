@@ -96,7 +96,7 @@ function executeCommand(db, { type, data: x }) {
           match = similarPayment(d, x.event);
         if (match && !d.events.some((e) => e.key === x.event.key))
           throw Error(
-            "Похожий взнос уже есть. Подтвердите отдельное поступление в новой версии приложения.",
+            "Похожий платёж уже есть. Подтвердите отдельное поступление в новой версии приложения.",
           );
       }
       return record(db, x.id, x.event);

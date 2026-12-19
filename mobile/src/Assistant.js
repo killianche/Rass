@@ -202,7 +202,7 @@ function Panel({ list, id, close, navigation }) {
                 navigation.push("ReceiptHistory", { id: d.id });
               }}
             >
-              История взносов
+              История платежей
             </Link>
           )}
         </>
@@ -222,7 +222,7 @@ function Panel({ list, id, close, navigation }) {
           ) : plan.last ? (
             <>
               <Heading size={26}>Отменить запись?</Heading>
-              <Pair label="Последний взнос" value={money(plan.last.value)} />
+              <Pair label="Последний платёж" value={money(plan.last.value)} />
               <Small>
                 {date(plan.last.date, true)} · {plan.data.event.method}
               </Small>

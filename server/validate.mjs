@@ -193,7 +193,7 @@ export function execute(db, cmd, media) {
       check(Array.isArray(x.enabled));
       break;
     case "shop":
-      fields(x, "owner name phone address timeZone passportRequired");
+      fields(x, "owner name phone whatsapp city address timeZone passportRequired");
       break;
     case "stop":
       fields(x, "id action reason confirmed");

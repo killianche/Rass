@@ -282,6 +282,7 @@ for (let os of ["ios", "android"])
       assert(txt(tree.root).includes("Проверка"));
       assert(!txt(tree.root).includes("Как считается балл"));
       screen("Catalog");
+      tap("Категория");
       tap("Услуги");
       tap("Монтаж отопления");
       screen(...action);
@@ -388,7 +389,7 @@ for (const os of ["ios", "android"])
         "Амир Алиев",
         "Зарина Озова",
       ]);
-      select("По дате взноса");
+      select("По дате платежа");
       assert.deepEqual(visible(...clients), [
         "Ирина Белова",
         "Амир Алиев",
@@ -449,7 +450,7 @@ for (const os of ["ios", "android"]) {
       screen(...action);
       assert(
         txt(tree.root).startsWith(
-          "ОтчётыСверка кассы" + o.day.split("-").reverse().join("."),
+          "ОтчётыЖурнал дняКасса" + o.date(o.day, true),
         ),
       );
       const back = t.mock.method(nav, "goBack");
@@ -572,7 +573,7 @@ for (const os of ["ios", "android"]) {
     );
     assert.match(
       txt(tree.root),
-      /Стоимость₽Первый взнос₽ПлатежейНаценка за срок%/,
+      /Стоимость₽Первый платёж₽ПлатежейНаценка за срок%/,
     );
     act(() => fields()[0].onFocus());
     assert.equal(fields()[0].value, "60000");
@@ -619,7 +620,7 @@ for (const os of ["ios", "android"]) {
       assert.equal(current().props.accessibilityValue.text, "Индивидуальные");
       assert.match(txt(current()), /Вручную/);
       assert(txt(tree.root).includes(o.money(67200)));
-      type("Первый взнос, ₽", "10000");
+      type("Первый платёж, ₽", "10000");
       type("Платежей", "5");
       type("Наценка за срок, %", "2,5");
       tap("Условия");
@@ -662,7 +663,7 @@ for (const os of ["ios", "android"]) {
       tap(value);
     };
     method("Своя цена");
-    type("Итоговая цена с первым взносом", "64123");
+    type("Итоговая цена с первым платежом", "64123");
     method("От цены");
     assert(txt(tree.root).includes(o.money(69000)));
     method("Своя цена");
@@ -677,7 +678,7 @@ for (const os of ["ios", "android"]) {
 
 test("Калькулятор • размер текста, подписи и поля", () => {
   screen("Calculator");
-  assert.equal(textSize("Первый взнос"), 16);
+  assert.equal(textSize("Первый платёж"), 16);
   assert.equal(textSize("Платёж в месяц"), 15);
   assert.equal(textSize("Стандарт"), 16);
   assert.equal(textSize("Выбрать товар или услугу"), 17);
@@ -879,7 +880,7 @@ test("Запись поступления • превышение, заметк
   screen("Deal", { id: 124 });
   assert.doesNotMatch(
     txt(tree.root),
-    /Журнал|История взносов|Возврат товара|Последний разговор/,
+    /Журнал|История платежей|Возврат товара|Последний разговор/,
   );
   tap("Действия");
   tap("Завершить договор");
@@ -896,7 +897,7 @@ test("Запись поступления • превышение, заметк
 });
 
 for (const os of ["ios", "android"]) {
-  test(os + " • хронология графика от первого до последнего взноса", (t) => {
+  test(os + " • хронология графика от первого до последнего платежа", (t) => {
     auditScreen(t, os);
     screen("Deal", { id: 124 });
     tap("График");
@@ -904,15 +905,15 @@ for (const os of ["ios", "android"]) {
       .findAllByType("View")
       .filter((e) => !isHiddenPage(e) && e.props.accessible)
       .map((e) => e.props.accessibilityLabel)
-      .filter((label) => /^Взнос \d+ из /.test(label));
+      .filter((label) => /^Платёж \d+ из /.test(label));
     assert.equal(labels.length, 6);
-    assert.match(labels[0], /^Взнос 1 из 6.*10 сентября 2026.*Закрыто/);
+    assert.match(labels[0], /^Платёж 1 из 6.*10 сентября 2026.*Закрыто/);
     assert.match(
       labels[3],
-      /^Взнос 4 из 6.*10 декабря 2026.*Просрочено.*5 000/,
+      /^Платёж 4 из 6.*10 декабря 2026.*Просрочено.*5 000/,
     );
-    assert.match(labels[4], /^Взнос 5 из 6.*10 января 2027.*Следующий взнос/);
-    assert.match(labels[5], /^Взнос 6 из 6.*10 февраля 2027.*Осталось 5 000/);
+    assert.match(labels[4], /^Платёж 5 из 6.*10 января 2027.*Следующий платёж/);
+    assert.match(labels[5], /^Платёж 6 из 6.*10 февраля 2027.*Осталось 5 000/);
     assert.doesNotMatch(txt(tree.root), /печат/i);
     tap("Обзор");
     assert.match(txt(tree.root), /Записать платёж/);
@@ -933,7 +934,7 @@ for (const os of ["ios", "android"]) {
       assert.match(txt(tree.root), /Исходный график.*10 февраля 2027/);
       assert.doesNotMatch(
         txt(tree.root),
-        /Просрочено|Следующий взнос|Осталось|печат/i,
+        /Просрочено|Следующий платёж|Осталось|печат/i,
       );
     },
   );
@@ -945,7 +946,7 @@ for (const os of ["ios", "android"])
     screen("Checkout", { clientId: 1, item: 2, variant: 1, qty: 1 });
     tap("Гибкая настройка");
     tap("По неделям");
-    tap("Дата первого платежа");
+    tap("Дата первого платежа по графику");
     const picker = tree.root.findByType("DatePicker");
     act(() => picker.props.onValueChange({}, new Date(2027, 0, 15, 12)));
     if (os === "ios") tap("Готово");
@@ -954,7 +955,7 @@ for (const os of ["ios", "android"])
     assert.equal(action[1].rows[1].date, "2027-01-22");
     screen("Deal", { id: 124 });
     tap("График");
-    assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
+    assert.match(txt(tree.root), /Первый платёж.*10 февраля 2027/);
     assert.doesNotMatch(txt(tree.root), /печат/i);
     act(() => tree.unmount());
     tree = null;
@@ -998,10 +999,15 @@ for (const os of ["ios", "android"])
       assert(txt(tree.root).includes(o.money(6300)));
       tap("По графику");
       tap("17 декабря 2026");
-      assert(txt(tree.root).includes("На этот день взносов нет"));
+      assert(txt(tree.root).includes("На этот день платежей нет"));
       tap("Следующий месяц");
       tap("Сегодня");
-      tap("Задачи");
+      screen("Reports");
+      tap("Из них просрочено");
+      screen(...action);
+      assert.match(txt(tree.root), /дн\. · \d+ плат/);
+      tap("Открыть задачи");
+      assert.equal(action[0], "Tasks");
       screen(...action);
       let deadline = tree.root
         .findAllByType("Text")
@@ -1065,7 +1071,7 @@ for (const os of ["ios", "android"]) {
       tap("Гибкая настройка");
       assert(!txt(tree.root).includes("25%"));
       type("Цена за всё", "27000");
-      type("Первый взнос", "6000");
+      type("Первый платёж", "6000");
       type("Срок, платежей", "6");
       type("Наценка, %", "5");
       assert(txt(tree.root).includes(o.money(28050)));
@@ -1075,7 +1081,7 @@ for (const os of ["ios", "android"]) {
       tap("Гибкая настройка");
       assert(txt(tree.root).includes(o.money(28050)));
       type("Цена за всё", "6000");
-      assert(txt(tree.root).includes("Первый взнос должен быть меньше цены"));
+      assert(txt(tree.root).includes("Первый платёж должен быть меньше цены"));
       type("Цена за всё", "27000");
       tap("Вручную");
       tap("Проверить график");
@@ -1267,7 +1273,7 @@ for (const os of ["ios", "android"]) {
     screen(...action);
     type("Название", "Четыре");
     type("Срок в месяцах", "4");
-    type("Взнос, %", "0");
+    type("Первый платёж, %", "0");
     type("Наценка, %", "0");
     tap("Для новых продаж по умолчанию");
     tap("Сохранить");
@@ -1405,7 +1411,7 @@ test("Калькулятор • ручной расчёт и оформлени
   db = o.workdayDemo();
   screen("Calculator");
   type("Стоимость, ₽", "30000");
-  type("Первый взнос, ₽", "6000");
+  type("Первый платёж, ₽", "6000");
   type("Платежей", "6");
   type("Наценка за срок, %", "5");
   assert(txt(tree.root).includes(o.money(4200)));
@@ -1885,12 +1891,12 @@ for (const [os, width] of [
       await code("1234");
       assert.match(txt(tree.root), /Создайте магазин/);
       type("Название магазина", " Север ");
-      type("Часовой пояс", "Asia/Omsk");
+      assert.match(txt(tree.root), /Москва/);
       await click("Создать магазин");
       assert.deepEqual(created, {
         phone: "+70000000024",
         name: "Север",
-        timeZone: "Asia/Omsk",
+        timeZone: "Europe/Moscow",
         registration: "verified",
       });
     },
@@ -2095,7 +2101,7 @@ test("Архив • 17 состояний на четырёх ширинах iO
     "15 000",
     "Проверить карточку",
     "К анкете",
-    "Позиций · 5",
+    "Каталог",
     "В архив",
     "128 ГБ, 256 ГБ",
     "Отменить",
@@ -2119,6 +2125,8 @@ test("Архив • 17 состояний на четырёх ширинах iO
           assert.equal(tree.root.findAllByType("TextInput").length, 0);
         if (key === "arPerson")
           assert(!text.includes("Остаток в нашем магазине"));
+        if (key === "arCatalog")
+          assert.equal(tree.root.findAllByType(o.ProductRow).length, 5);
         if (key === "arList") {
           tap("Услуги");
           assert(!txt(tree.root).includes("iPhone 16"));
@@ -2172,6 +2180,7 @@ test("Архив • отмена возвращает исходный поис
   assert(!txt(tree.root).includes("Архив"));
   assert.equal(o.lookup(db, "iPhone 16").items.length, 0);
   screen("Catalog");
+  tap("Категория");
   tap("Товары");
   type("Название или вариант", "128 ГБ");
   act(() =>
@@ -2182,6 +2191,7 @@ test("Архив • отмена возвращает исходный поис
       }),
     ),
   );
+  tap("Категория");
   tap("Услуги");
   type("Название или вариант", "Монтаж");
   tap("Отменить");
@@ -2190,7 +2200,7 @@ test("Архив • отмена возвращает исходный поис
   assert(!txt(tree.root).includes("Монтаж отопления"));
 });
 
-test("Safety • исправления объединяются только по цепочке записей, одинаковые взносы различаются", (t) => {
+test("Safety • исправления объединяются только по цепочке записей, одинаковые платежи различаются", (t) => {
   const saved = db;
   t.after(() => {
     db = saved;
@@ -2252,8 +2262,8 @@ test("Safety • десять состояний, сверка одним наж
     "Подтверждённый остаток",
     "10 000",
     "Не записано",
-    "Взнос не записан",
-    "Детали взноса",
+    "Платёж не записан",
+    "Детали платежа",
   ];
   for (const os of ["ios", "android"])
     for (const width of [320, 375, 402, 470]) {
@@ -2315,9 +2325,9 @@ test("04 • поиск телефона, график внутри догово
   tap(d.client);
   screen("Deal", { id: 124 });
   tap("График");
-  assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
+  assert.match(txt(tree.root), /Первый платёж.*10 февраля 2027/);
   tap("История");
-  tap("Взнос");
+  tap("Платёж");
   assert.equal(action[0], "ReceiptDetail");
   tap("Товар");
   assert(txt(tree.root).includes("Цена товара"));
@@ -2346,14 +2356,14 @@ test("04 • похожий платёж требует отдельного п�
       .findAllByType("Pressable")
       .some((x) => x.props.disabled && txt(x).includes("Записать ещё")),
   );
-  tap("Это тот же взнос");
+  tap("Это тот же платёж");
   assert.equal(o.summary(db.deals.find((x) => x.id === 124)).rest, 13000);
   tap("Проверить запись");
-  tap("Это отдельный взнос");
+  tap("Это отдельный платёж");
   tap("Записать ещё");
   assert.equal(o.summary(db.deals.find((x) => x.id === 124)).rest, 11000);
 });
-test("04 • сверка наличных учитывает только фактические взносы одной рассрочки", (t) => {
+test("04 • сверка наличных учитывает только фактические платежи одной рассрочки", (t) => {
   const saved = db;
   t.after(() => {
     db = saved;
@@ -2491,7 +2501,7 @@ test("05.03 • новая оплата из серверной очереди �
   assert(!txt(tree.root).includes("Было записано"));
   type("Сумма в рублях", "2000");
   tap("Проверить запись");
-  assert.match(txt(tree.root), /Как распределится взнос/);
+  assert.match(txt(tree.root), /Как распределится платёж/);
   assert(txt(tree.root).includes(o.money(13000)));
   assert(!txt(tree.root).includes("Сохранить исправление"));
   act(() => tree.unmount());
@@ -2521,7 +2531,7 @@ test("05.03 • исправление показывает изменение �
   act(() => tree.unmount());
   tree = null;
 });
-test("05.03 • владелец выбирает способы, калькулятор пересчитывает первый взнос и очищает ручную цену", () => {
+test("05.03 • владелец выбирает способы, калькулятор пересчитывает первый платёж и очищает ручную цену", () => {
   db = o.workdayDemo();
   screen("Pricing");
   assert(txt(tree.root).includes("Что увидит продавец"));
@@ -2534,7 +2544,7 @@ test("05.03 • владелец выбирает способы, калькул
   assert.deepEqual(db.pricing, ["base", "balance", "fixed"]);
   screen("Calculator");
   type("Стоимость, ₽", "100000");
-  type("Первый взнос, ₽", "20000");
+  type("Первый платёж, ₽", "20000");
   type("Платежей", "10");
   type("Наценка за срок, %", "30");
   assert(txt(tree.root).includes(o.money(10400)));
@@ -2543,7 +2553,7 @@ test("05.03 • владелец выбирает способы, калькул
   assert(txt(tree.root).includes(o.money(11000)));
   tap("Способ расчёта");
   tap("Своя цена");
-  type("Итоговая цена с первым взносом", "125000");
+  type("Итоговая цена с первым платежом", "125000");
   assert(txt(tree.root).includes(o.money(10500)));
   type("Стоимость, ₽", "110000");
   assert(!txt(tree.root).includes(o.money(10500)));
@@ -2560,7 +2570,7 @@ test("05.03 • фиксированная цена от выбора товар
     clientId: db.clients[0].id,
   });
   assert(!txt(tree.root).includes("Наценка за весь срок"));
-  type("Итоговая цена с первым взносом", "125000");
+  type("Итоговая цена с первым платежом", "125000");
   tap("Проверить график");
   assert.equal(action[1].fixed, 125000);
   assert.equal(action[1].pct, 0);
@@ -2574,7 +2584,7 @@ test("05.03 • фиксированная цена от выбора товар
   act(() => tree.unmount());
   tree = null;
 });
-test("05.03 • выключение права на взносы сбрасывает исправления", () => {
+test("05.03 • выключение права на платежи сбрасывает исправления", () => {
   db = o.workdayDemo();
   screen("TeamForm");
   const sw = () =>
@@ -2704,7 +2714,7 @@ if (process.env.RASS_MATRIX === "1")
       "Проверка",
       "Готово",
       "Рассрочка записана",
-      "Следующий взнос",
+      "Следующий платёж",
       "9 200",
       "Условия",
       "Условия рассрочки",
@@ -2743,7 +2753,7 @@ if (process.env.RASS_MATRIX === "1")
       "Просрочки",
       "Календарь",
       "Получено",
-      "На этот день взносов нет",
+      "На этот день платежей нет",
       "Задачи",
       "Амир Алиев",
       "Обещанная сумма",
@@ -2808,7 +2818,7 @@ if (process.env.RASS_MATRIX === "1")
       "Дата получения",
       "Останется",
       "Платёж записан",
-      "Это отдельный взнос",
+      "Это отдельный платёж",
       "Связь прервалась",
       "Подтверждённый остаток",
       "10 000",
@@ -2816,7 +2826,7 @@ if (process.env.RASS_MATRIX === "1")
       "Сервер подтвердил",
       "Остаток изменился",
       "больше остатка",
-      "Детали взноса",
+      "Детали платежа",
       "Сохранить исправление",
       "Было 5 000",
       "Сумма изменена",
@@ -2974,7 +2984,10 @@ if (process.env.RASS_MATRIX === "1")
         return screen("PlanForm", n === 37 ? { id: "standard" } : {});
       if (n <= 42) {
         screen("Catalog");
-        if (n > 40) tap(n === 41 ? "Товары" : "Услуги");
+        if (n > 40) {
+          tap("Категория");
+          tap(n === 41 ? "Товары" : "Услуги");
+        }
         return;
       }
       if (n === 43 || n === 44) return screen("Item", { id: n === 43 ? 2 : 1 });
@@ -3210,19 +3223,19 @@ test("04 • текст шаблона и пример меняются вмес
   });
   db = { ...o.workdayDemo(), pricing: ["base", "balance", "fixed"] };
   screen("PlanForm");
-  assert.match(txt(tree.root), /на остаток после первого взноса/);
+  assert.match(txt(tree.root), /на остаток после первого платежа/);
   tap("От цены");
   assert.match(txt(tree.root), /на полную цену/);
   assert(txt(tree.root).includes(o.money(69000)));
   tap("Своя цена");
-  assert.match(txt(tree.root), /включает первый взнос/);
-  assert(!txt(tree.root).includes("на остаток после первого взноса"));
+  assert.match(txt(tree.root), /включает первый платёж/);
+  assert(!txt(tree.root).includes("на остаток после первого платежа"));
 });
 
 for (const os of ["ios", "android"]) {
-  test(os + " • фильтр истории • взносы, просрочки, детали и возврат", (t) => {
+  test(os + " • фильтр истории • платежи, просрочки, детали и возврат", (t) => {
     auditScreen(t, os);
-    const toggle = "Только взносы и просрочки";
+    const toggle = "Только платежи и просрочки";
     db = o.record(db, 124, {
       key: "newSum",
       replaces: "receipt-124-0",
@@ -3237,17 +3250,17 @@ for (const os of ["ios", "android"]) {
     tap("История");
     const all = txt(tree.root);
     assert.match(all, /Обещал заплатить/);
-    assert.match(all, /Новая сумма.*Исходный взнос/);
+    assert.match(all, /Новая сумма.*Исходный платёж/);
     tap(toggle);
     const filtered = txt(tree.root);
     assert.match(
       filtered,
       /Сегодня2 просрочки36 дней.*Не оплачено5 000.*Недоплата800/,
     );
-    assert.match(filtered, /4 200.*Первый взнос15 000/);
+    assert.match(filtered, /4 200.*Первый платёж15 000/);
     assert.doesNotMatch(
       filtered,
-      /Обещал|звонка|Отсрочка|Договор|Внутренняя запись|Новая сумма|Исходный взнос/,
+      /Обещал|звонка|Отсрочка|Договор|Внутренняя запись|Новая сумма|Исходный платёж/,
     );
     tap("4 200");
     assert.deepEqual(action, ["ReceiptDetail", { id: 124, edit: "newSum" }]);
@@ -3258,7 +3271,7 @@ for (const os of ["ios", "android"]) {
     assert.equal(txt(tree.root), all);
     assert.equal(JSON.stringify(db), before);
   });
-  test(os + " • фильтр истории • только отменённый взнос, нет аванса", (t) => {
+  test(os + " • фильтр истории • только отменённый платёж, нет аванса", (t) => {
     auditScreen(t, os);
     const d = db.deals[0];
     Object.assign(d, {
@@ -3280,8 +3293,8 @@ for (const os of ["ios", "android"]) {
     tap("История");
     const toggle = tree.root.findByType("Switch");
     act(() => toggle.props.onValueChange(true));
-    assert.match(txt(tree.root), /Взносов и просрочек пока нет/);
-    assert.doesNotMatch(txt(tree.root), /900|Первый взнос|Проверить позже/);
+    assert.match(txt(tree.root), /Платежей и просрочек пока нет/);
+    assert.doesNotMatch(txt(tree.root), /900|Первый платёж|Проверить позже/);
     act(() => toggle.props.onValueChange(false));
     assert.match(txt(tree.root), /Запись отменена/);
   });
@@ -3308,7 +3321,7 @@ for (const os of ["ios", "android"]) {
       );
       assert.match(
         text,
-        /10 дек.*Не оплачено5 000.*10 нояб.*Взнос5 000.*Наличные.*Договор45 000/,
+        /10 дек.*Не оплачено5 000.*10 нояб.*Платёж5 000.*Наличные.*Договор45 000/,
       );
       const visibleText = tree.root
         .findAllByType("Text")
@@ -3324,7 +3337,7 @@ for (const os of ["ios", "android"]) {
       assert.equal(textStyle("Обещал заплатить 23 декабря").fontSize, 17);
       assert.equal(text.split("Переведёт после зарплаты").length, 2);
       assert.equal(text.split("23 декабря").length, 2);
-      assert.equal(textStyle("Взнос").fontSize, 14);
+      assert.equal(textStyle("Платёж").fontSize, 14);
       assert(
         visibleText.some(
           (n) => txt(n) === o.money(5000) && style(n).color === o.good,
@@ -3379,7 +3392,7 @@ for (const os of ["ios", "android"]) {
     assert.match(paid, /Погашено 16 декабря/);
     assert.equal(paid.split("Задержка 6 дней").length, 2);
     assert.equal(paid.split("После зарплаты").length, 2);
-    tap("Только взносы и просрочки");
+    tap("Только платежи и просрочки");
     assert.doesNotMatch(txt(tree.root), /Обещал|После зарплаты/);
   });
   test(os + " • история 02 • несколько просрочек и раскрытие разговора", (t) => {
@@ -3405,7 +3418,7 @@ for (const os of ["ios", "android"]) {
     tap("Не дозвонились");
     assert.match(txt(tree.root), /Алина.*Звонок · 17 декабря в 11:00/);
     tap("Не дозвонились");
-    tap("Только взносы и просрочки");
+    tap("Только платежи и просрочки");
     assert.match(txt(tree.root), /Сегодня3 просрочки67 дней/);
     assert.doesNotMatch(txt(tree.root), /Позвонить|дозвонились/);
     tap("Не оплачено");
@@ -3448,10 +3461,10 @@ for (const os of ["ios", "android"]) {
     const text = txt(tree.root);
     assert.match(
       text,
-      /5 янв.*Взнос.*12 000.*Перевод.*Срок 14 декабря.*Задержка 22 дня.*В день зарплаты.*14 дек.*Срок взноса.*Погашено 5 января/,
+      /5 янв.*Платёж.*12 000.*Перевод.*Срок 14 декабря.*Задержка 22 дня.*В день зарплаты.*14 дек.*Срок платежа.*Погашено 5 января/,
     );
     assert.doesNotMatch(text, /Сегодня1 просрочка|Не оплачено|Проверить оплату/);
-    tap("Только взносы и просрочки");
+    tap("Только платежи и просрочки");
     assert.equal(txt(tree.root).split(o.money(12000)).length - 1, 5);
     tap("Перевод");
     assert.deepEqual(action, ["ReceiptDetail", { id: d.id, edit: "jan5" }]);
@@ -3482,12 +3495,12 @@ for (const os of ["ios", "android"]) {
     assert.equal(Object.assign({}, ...heading.props.style).fontSize, 15);
     assert.equal(heading.props.numberOfLines, undefined);
     assert.doesNotMatch(txt(tree.root), /Сегодня1 просрочка/);
-    tap("Только взносы и просрочки");
+    tap("Только платежи и просрочки");
     assert.doesNotMatch(
       txt(tree.root),
       /Внесёт лично|Проверить оплату|Обещал заплатить/,
     );
-    tap("Только взносы и просрочки");
+    tap("Только платежи и просрочки");
     assert.match(txt(tree.root), /Внесёт лично/);
   });
   test(os + " • хронология одного договора и смена обещания", (t) => {
@@ -3527,16 +3540,16 @@ for (const os of ["ios", "android"]) {
     const text = txt(tree.root);
     assert.match(
       text,
-      /Сверить оплату.*Обещал заплатить 23 декабря.*После зарплаты.*4 300.*Отсрочка.*По просьбе клиента.*Взнос.*Первый взнос.*Договор/,
+      /Сверить оплату.*Обещал заплатить 23 декабря.*После зарплаты.*4 300.*Отсрочка.*По просьбе клиента.*Платёж.*Первый платёж.*Договор/,
     );
-    assert.doesNotMatch(text, /Чуж|Журнал рассрочки|История взносов/);
+    assert.doesNotMatch(text, /Чуж|Журнал рассрочки|История платежей/);
     assert.equal(text.split("После зарплаты").length, 2);
     tap("Отсрочка");
     assert.equal(action[0], "Operation");
     assert.equal(action[1].entry.id, 124);
     assert.equal(JSON.stringify(db), before);
   });
-  test(os + " • хронология исправлений и отмены взноса", (t) => {
+  test(os + " • хронология исправлений и отмены платежа", (t) => {
     auditScreen(t, os);
     const first = db.deals[0].events.find((e) => e.value);
     db = o.record(db, 124, {
@@ -3557,9 +3570,9 @@ for (const os of ["ios", "android"]) {
     tap("История");
     assert.match(
       txt(tree.root),
-      /Запись отменена.*Дубль записи.*Исправлен платёж.*Ошибка в сумме.*Исходный взнос/,
+      /Запись отменена.*Дубль записи.*Исправлен платёж.*Ошибка в сумме.*Исходный платёж/,
     );
-    tap("Исходный взнос");
+    tap("Исходный платёж");
     assert.deepEqual(action, ["ReceiptDetail", { id: 124, edit: "cancel" }]);
   });
   test(os + " • мини-график • обещание и платёж по графику независимы", (t) => {
@@ -3592,7 +3605,7 @@ for (const os of ["ios", "android"]) {
     const text = show();
     assert.match(
       text,
-      /По договоруГрафик14 нояб.*Оплачено12 000.*14 дек.*Пропущен взнос12 000.*СегодняОбещал оплатить23 дек.*14 янв.*Следующий взнос12 000/,
+      /По договоруГрафик14 нояб.*Оплачено12 000.*14 дек.*Пропущен платёж12 000.*СегодняОбещал оплатить23 дек.*14 янв.*Следующий платёж12 000/,
     );
     assert.doesNotMatch(text, /Все даты|График платежей/);
     db = o.postpone(db, {
@@ -3608,7 +3621,7 @@ for (const os of ["ios", "android"]) {
       /Недоплата8 000.*Оплачено4 000.*Обещал оплатить28 дек/,
     );
     db = o.record(db, d.id, { key: "rest", date: o.day, value: 8000 });
-    assert.doesNotMatch(show(), /Недоплата|Пропущен взнос|Обещал оплатить/);
+    assert.doesNotMatch(show(), /Недоплата|Пропущен платёж|Обещал оплатить/);
     tap("По договору");
     assert.match(txt(tree.root), /14 января 2027/);
   });
@@ -3625,7 +3638,7 @@ for (const os of ["ios", "android"]) {
     screen("Deal", { id: d.id });
     assert.doesNotMatch(
       txt(tree.root),
-      /обещани|Обещал оплатить|Пропущен взнос/,
+      /обещани|Обещал оплатить|Пропущен платёж/,
     );
   });
   test(os + " • UX 02 • долг, график, частичная оплата и закрытие", () => {
@@ -3635,30 +3648,30 @@ for (const os of ["ios", "android"]) {
       open = () => screen("Deal", { id: d.id });
     open();
     assert.match(txt(tree.root), /Оплачено 67%/);
-    assert.match(txt(tree.root), /10 дек.*Пропущен взнос5 000/);
+    assert.match(txt(tree.root), /10 дек.*Пропущен платёж5 000/);
     assert(txt(tree.root).includes("Внесено " + o.money(30000)));
-    assert(txt(tree.root).includes("10 янв.Следующий взнос" + o.money(5000)));
+    assert(txt(tree.root).includes("10 янв.Следующий платёж" + o.money(5000)));
     tap("По договору");
-    assert.match(txt(tree.root), /Первый взнос/);
+    assert.match(txt(tree.root), /Первый платёж/);
     tap("Обзор");
-    tap("Пропущен взнос");
-    assert.match(txt(tree.root), /Первый взнос/);
+    tap("Пропущен платёж");
+    assert.match(txt(tree.root), /Первый платёж/);
     d.events.unshift({ key: "ux-6500", value: 6500, date: o.day });
     open();
     assert.doesNotMatch(
       txt(tree.root),
-      /Просрочено|Пропущен взнос|Обещал оплатить/,
+      /Просрочено|Пропущен платёж|Обещал оплатить/,
     );
-    assert(txt(tree.root).includes("Следующий взнос" + o.money(3500)));
+    assert(txt(tree.root).includes("Следующий платёж" + o.money(3500)));
     d.events.unshift({ key: "ux-8499", value: 8499, date: o.day });
     open();
     assert.match(txt(tree.root), /Оплачено 99%/);
     d.events.unshift({ key: "ux-1", value: 1, date: o.day });
     open();
     assert.match(txt(tree.root), /Оплачено 100%/);
-    assert.doesNotMatch(txt(tree.root), /Записать платёж|Следующий взнос/);
+    assert.doesNotMatch(txt(tree.root), /Записать платёж|Следующий платёж/);
     tap("История");
-    assert.doesNotMatch(txt(tree.root), /Журнал рассрочки|История взносов/);
+    assert.doesNotMatch(txt(tree.root), /Журнал рассрочки|История платежей/);
     assert.match(txt(tree.root), /Договор/);
     d.returned = { paid: 45000 };
     open();
@@ -3676,8 +3689,8 @@ for (const os of ["ios", "android"]) {
       d.dates = d.parts.map((_, i) => o.shift(o.day, i - 12));
       d.events = [{ key: "ux-9000", value: 9000, date: o.day }];
       screen("Deal", { id: d.id });
-      assert.match(txt(tree.root), /13 дек.*Пропущено.*3 взноса.*3 000/);
-      assert.doesNotMatch(txt(tree.root), /Следующий взнос/);
+      assert.match(txt(tree.root), /13 дек.*Пропущено.*3 платежа.*3 000/);
+      assert.doesNotMatch(txt(tree.root), /Следующий платёж/);
       tap("Пропущено");
       assert.match(txt(tree.root), /4 декабря 2026/);
     },
@@ -3728,8 +3741,8 @@ test("UX 02 • переходы на четырёх ширинах и при к
       native.Platform.OS = platform;
       native.useWindowDimensions = () => ({ width, height: 832, fontScale });
       screen("Deal", { id: 124 });
-      tap("Следующий взнос");
-      assert.match(txt(tree.root), /Первый взнос/);
+      tap("Следующий платёж");
+      assert.match(txt(tree.root), /Первый платёж/);
       tap("Обзор");
       tap("Записать платёж");
       assert.deepEqual(action, ["Payment", { id: 124 }]);
@@ -3739,12 +3752,18 @@ test("UX 02 • переходы на четырёх ширинах и при к
       screen("More");
       tap("Каталог");
       assert.equal(action[0], "Catalog");
+      const hasShortcut = (label) =>
+        tree.root.findAllByType("Pressable").some(
+          (button) => button.props.accessibilityLabel === label,
+        );
       screen("Calendar");
-      tap("Задачи");
-      assert.deepEqual(action, ["Tasks", { back: "Календарь" }]);
-      screen(...action);
-      tap("Календарь");
-      assert.deepEqual(action, ["Calendar", { back: "Задачи" }]);
+      assert.equal(hasShortcut("Задачи"), false);
+      tap("Следующий месяц");
+      tap("Сегодня");
+      screen("Tasks");
+      assert.equal(hasShortcut("Календарь"), false);
+      tap("Новая задача");
+      assert.match(txt(tree.root.findByType("Modal")), /Выберите договор/);
       screen("Reports");
       tap("Сегодня");
       tap("Касса");
@@ -4277,9 +4296,7 @@ for (const platform of ["ios", "android"])
     tap("Журнал дня");
     screen(...action);
     assert.match(txt(tree.root), /Журнал дня/);
-    screen("StoreCash");
-    tap("Контрольный день");
-    screen(...action);
+    screen("PracticeDay");
     for (let i = 0; i < 9; i++) tap("Следующий шаг");
     for (const value of [93000, 3000, 20000, 15000, 55000, 90000])
       assert(txt(tree.root).includes(o.money(value)));
@@ -4314,9 +4331,7 @@ test("5.5 • учебный излишек отдельно до явной в�
     tree = null;
   });
   const before = JSON.stringify(db);
-  screen("StoreCash");
-  tap("Пример переплаты");
-  screen(...action);
+  screen("PracticeChange");
   assert.match(txt(tree.root), /К зачёту/);
   tap("Проверить возврат");
   tap("Назад к сверке");
@@ -4398,7 +4413,7 @@ test("Помощник • проверка трёх сумм, редактир�
   assert.deepEqual([s.rest, s.late, s.paid], [30000, 10000, 70000]);
   assert.equal(db.deals[0].events[0].previous.key, "last");
   assert.deepEqual(db.deals.slice(1), before.deals.slice(1));
-  tap("История взносов");
+  tap("История платежей");
   assert.deepEqual(action, ["ReceiptHistory", { id: 124 }]);
 });
 test("Помощник • из профиля выбор договора, остаток и подтверждение звонка", async () => {
@@ -4424,8 +4439,8 @@ test("Хронология • старая версия без даты ост�
   db.deals[0].events[0].previous = { key: "old", value: 7000 };
   screen("Deal", { id: 124 });
   tap("История");
-  assert.match(txt(tree.root), /Договор.*Без даты.*Исходный взнос/);
-  tap("Исходный взнос");
+  assert.match(txt(tree.root), /Договор.*Без даты.*Исходный платёж/);
+  tap("Исходный платёж");
   screen(...action);
   assert.match(txt(tree.root), /Без даты/);
   assert.doesNotMatch(txt(tree.root), /Invalid Date/);
@@ -4438,7 +4453,7 @@ test("Помощник • чужие суммы, двусмысленные з�
     promptCancel.replace("7 000", "8 000"),
     promptCancel + " Другой клиент",
     "Напомни завтра в 25:00 позвонить клиенту",
-    "Не отменяй последний взнос",
+    "Не отменяй последний платёж",
   ]) {
     type("Напишите задачу", q);
     tap("Отправить");
@@ -4454,7 +4469,7 @@ test("Помощник • чужие суммы, двусмысленные з�
     Object.assign(db.deals[0].events[0], add);
     screen("Deal", { id: 124 });
     tap("ИИ");
-    tap("Проверить последний взнос");
+    tap("Проверить последний платёж");
     assert(!txt(tree.root).includes("Отменить запись на"));
   }
   db = o.workdayDemo();
@@ -4497,7 +4512,7 @@ test("Помощник • повтор, потеря ответа, блокир
     accountTest = { pendingDeals: [124] };
     screen("Deal", { id: 124 });
     tap("ИИ");
-    assert(!txt(tree.root).includes("Проверить последний взнос"));
+    assert(!txt(tree.root).includes("Проверить последний платёж"));
   } finally {
     accountTest = undefined;
   }
@@ -4506,7 +4521,7 @@ test("Помощник • не применяет предварительны�
   assistantFixture();
   screen("Deal", { id: 124 });
   tap("ИИ");
-  tap("Проверить последний взнос");
+  tap("Проверить последний платёж");
   tap("Отправить");
   const before = { ...db, shop: { name: "Другой магазин" } };
   db = before;
@@ -4565,7 +4580,7 @@ test("Помощник • редактируемые подсказки, при
   const before = assistantFixture();
   screen("Deal", { id: 124 });
   tap("ИИ");
-  tap("Проверить последний взнос");
+  tap("Проверить последний платёж");
   assert(tree.root.findByType("TextInput").props.value.includes("7 000"));
   type(
     "Напишите задачу",
@@ -4827,7 +4842,7 @@ for (const platform of ["ios", "android"]) {
         graph.props.onTouchStart?.(event(70));
         graph.props.onPress(event(72));
       });
-      assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
+      assert.match(txt(tree.root), /Первый платёж.*10 февраля 2027/);
     },
   );
 }
@@ -4878,7 +4893,7 @@ for (const platform of ["ios", "android"]) {
         assert.match(txt(area), /Поле 1 из 4/);
       }
       type("Стоимость, ₽", "55555");
-      type("Первый взнос, ₽", "11111");
+      type("Первый платёж, ₽", "11111");
       type("Платежей", "6");
       type("Наценка за срок, %", "15");
       assert(txt(tree.root).includes(o.money(8518)));
@@ -4913,7 +4928,7 @@ for (const platform of ["ios", "android"]) {
       type("Сумма в рублях", "5000");
       assert.match(txt(tree.root), /Поле 1 из 1/);
       assert(
-        txt(tree.root).includes("Остаток после взноса" + o.money(rest - 5000)),
+        txt(tree.root).includes("Остаток после платежа" + o.money(rest - 5000)),
       );
       tap("Готово");
       assert.equal(input("Сумма в рублях").value, "5000");
@@ -5050,7 +5065,7 @@ for (const platform of ["ios", "android"]) {
         "−2",
       ];
       screen("Calculator");
-      type("Первый взнос, ₽", "0");
+      type("Первый платёж, ₽", "0");
       for (const value of bad) {
         type("Стоимость, ₽", value);
         assert.match(txt(tree.root), /Проверьте цену товара/);
@@ -5210,7 +5225,7 @@ function auditScreen(t, os) {
 function manualEstimate() {
   screen("Calculator");
   type("Стоимость, ₽", "60000");
-  type("Первый взнос, ₽", "10000");
+  type("Первый платёж, ₽", "10000");
   type("Платежей", "5");
   type("Наценка за срок, %", "2,5");
   assert(txt(tree.root).includes(o.money(61250)));
@@ -5230,7 +5245,7 @@ for (const os of ["ios", "android"]) {
   test(os + " • Вариант 02 • цена от каталога, процент и запись", (t) => {
     auditScreen(t, os);
     screen("Calculator");
-    type("Первый взнос, ₽", "12000");
+    type("Первый платёж, ₽", "12000");
     selectPhone();
     tap("Меню цены");
     const menu = txt(tree.root.findByType("Modal"));
@@ -5358,7 +5373,7 @@ for (const os of ["ios", "android"]) {
     const item = db.items.find((i) => i.name === "iPhone 16");
     item.variants[0][1] = 51200;
     screen("Calculator");
-    type("Первый взнос, ₽", "10240");
+    type("Первый платёж, ₽", "10240");
     selectPhone();
     tap("Изменить цену");
     const field = tree.root
@@ -5511,7 +5526,7 @@ for (const os of ["ios", "android"]) {
       screen("Calculator");
       tap("Способ расчёта");
       tap("Своя цена");
-      type("Итоговая цена с первым взносом", "64123");
+      type("Итоговая цена с первым платежом", "64123");
       tap("Выбрать товар или услугу");
       tap("iPhone 16");
       assert(txt(tree.root).includes(o.money(64123)));
@@ -5564,7 +5579,7 @@ for (const os of ["ios", "android"]) {
       variant: 0,
     });
     tap("Гибкая настройка");
-    focus("Первый взнос", 2, 4);
+    focus("Первый платёж", 2, 4);
     focus("Наценка, %", 4, 4);
     tap("Проверить график");
     screen(...action);
@@ -5663,9 +5678,9 @@ for (const os of ["ios", "android"]) {
     db.pricing = ["balance", "fixed"];
     screen("StaffCalculator");
     tap("Своя цена");
-    type("Итоговая цена с первым взносом", "64\t123");
+    type("Итоговая цена с первым платежом", "64\t123");
     assert.match(txt(tree.root), /в целых рублях/);
-    type("Итоговая цена с первым взносом", "64 123");
+    type("Итоговая цена с первым платежом", "64 123");
     tap("Выбрать товар или услугу");
     screen(...action);
     tap("Амир Алиев");
@@ -5736,13 +5751,13 @@ test("K05 • ошибка срока доступна у поля и исчез
   tap("Готово");
   assert(txt(tree.root).includes(o.money(61250)));
 });
-test("F02 • смена цены товара у сотрудника сохраняет ручной взнос и пересчитывает шаблон", (t) => {
+test("F02 • смена цены товара у сотрудника сохраняет ручной платёж и пересчитывает шаблон", (t) => {
   auditScreen(t, "ios");
   db = o.employeeSample(db, o.employeeSamples.personal);
   for (const manual of [false, true]) {
     screen("StaffCalculator");
     type("Стоимость, ₽", "30000");
-    if (manual) type("Первый взнос, ₽", "10000");
+    if (manual) type("Первый платёж, ₽", "10000");
     tap("Выбрать товар или услугу");
     screen(...action);
     tap("Амир Алиев");
@@ -6112,7 +6127,7 @@ for (const os of ["ios", "android"]) {
     assert.equal(db.drafts.length, 0);
   });
 }
-test("Корзина продавца • без права менять цену, отмена выбора и пересчёт взноса", (t) => {
+test("Корзина продавца • без права менять цену, отмена выбора и пересчёт платежа", (t) => {
   auditScreen(t, "android");
   db = o.employeeSample(db, o.employeeSamples.personal);
   screen("StaffItems", {
@@ -6147,7 +6162,7 @@ test("Корзина продавца • без права менять цен�
   assert.equal(action[1].deposit, 4920);
   assert.equal(action[1].lines.length, 2);
 });
-test("Корзина • фиксированный итог очищается после добавления, ручной взнос сохраняется", (t) => {
+test("Корзина • фиксированный итог очищается после добавления, ручной платёж сохраняется", (t) => {
   auditScreen(t, "ios");
   db.pricing = ["balance", "fixed"];
   screen("Checkout", {
@@ -6164,7 +6179,7 @@ test("Корзина • фиксированный итог очищается 
   tap("Добавить товар");
   tap("Установка котла");
   tap("Готово");
-  type("Итоговая цена с первым взносом", "80000");
+  type("Итоговая цена с первым платежом", "80000");
   tap("Проверить график");
   assert.equal(action[1].price, 75000);
   assert.equal(action[1].deposit, 13000);
@@ -6314,6 +6329,9 @@ for (const os of ["ios", "android"]) {
       tap("Выбрать услугу");
       tap("Оформить по расчёту");
       assert.equal(action[1].product.price, 9200);
+      tap("Настройка сети");
+      tap("Убрать из расчёта");
+      assert.doesNotMatch(txt(tree.root), /Настройка сети|Оформить по расчёту/);
     },
   );
 }
@@ -6363,6 +6381,7 @@ for (const os of ["ios", "android"]) {
       tap("Показать на витрине · 1");
       const phone = () => db.items.find((i) => i.name === "iPhone 16");
       assert.equal(phone().visibility, "shown");
+      tap("Все статусы");
       tap("Витрина");
       assert(txt(tree.root).includes("Предпросмотр для клиента · 1"));
       screen("Catalog");
@@ -6372,7 +6391,8 @@ for (const os of ["ios", "android"]) {
       tap("Удалить");
       tap("Удалить · 1");
       assert(phone().archivedAt);
-      tap("Корзина");
+      tap("Все статусы");
+      tap("В корзине");
       tap("Выбрать");
       tap("Выбрать все");
       tap("Действия · 1");
@@ -6474,7 +6494,7 @@ for (const os of ["ios", "android"]) {
               title: "Сводка на сегодня",
               open: true,
               time: "09:00",
-              detail: "Один взнос",
+              detail: "Один платёж",
               groups: [
                 {
                   label: "Платежи сегодня",
@@ -6581,7 +6601,7 @@ for (const os of ["ios", "android"]) {
     const surfaces = tree.root.findAllByType("GlassView");
     const add = surfaces.filter((x) => txt(x) === "Добавить");
     const totals = surfaces.filter((x) =>
-      /Платёж в месяц.*Взнос.*Остаток.*Наценка.*После первого взноса.*Итого к оплате/.test(txt(x)),
+      /Платёж в месяц.*Первый платёж.*Остаток.*Наценка.*После первого платежа.*Итого к оплате/.test(txt(x)),
     );
     assert.equal(add.length, os === "ios" ? 1 : 0);
     assert.equal(totals.length, os === "ios" ? 1 : 0);
@@ -6679,3 +6699,653 @@ test("Период отчёта • без прозрачности сохран
   tap("Продажи");
   assert.deepEqual(action, ["Ledger", { sales: true, period: 0 }]);
 });
+
+for (const os of ["ios", "android"]) {
+  test(os + " • отчёты • листание дат без серой полосы", (t) => {
+    auditScreen(t, os);
+    screen("Reports");
+    tap("За месяц");
+    const chart = tree.root
+      .findAllByType("ScrollView")
+      .find((x) => x.props.horizontal);
+    assert.equal(chart.props.showsHorizontalScrollIndicator, false);
+    assert.notEqual(chart.props.scrollEnabled, false);
+    const bars = chart.findAllByType("Pressable");
+    assert.ok(bars.length > 7);
+    act(() => bars.at(-1).props.onPress());
+    assert.equal(action[0], "Ledger");
+    assert.equal(action[1].iso, o.day);
+  });
+  test(os + " • магазин • текстовая отмена и возврат", (t) => {
+    auditScreen(t, os);
+    screen("Shop");
+    const cancel = tree.root
+      .findAllByType("Pressable")
+      .find((x) => txt(x) === "Отмена");
+    assert.equal(cancel.findAllByType("ChevronLeft").length, 0);
+    type("Адрес", "Другой адрес");
+    tap("Отмена");
+    assert.notEqual(o.shopInfo(db).address, "Другой адрес");
+    screen("Account");
+    assert.equal(tree.root.findAllByType("ChevronLeft").length, 0);
+    screen("Deal", { id: 124 });
+    const back = tree.root
+      .findAllByType("Pressable")
+      .find((x) => txt(x) === "Рассрочки");
+    assert.equal(back.findAllByType("ChevronLeft").length, 0);
+    tap("История");
+    assert.doesNotMatch(txt(tree.root), /взнос/i);
+    assert.match(txt(tree.root), /Только платежи и просрочки/);
+  });
+  test(
+    os + " • магазин • город, московское время и рабочий WhatsApp",
+    async (t) => {
+      auditScreen(t, os);
+      const rn = mocks["react-native"],
+        login = o.shopInfo(db).login;
+      const links = [];
+      rn.Linking = { openURL: async (url) => links.push(url) };
+      t.after(() => {
+        delete rn.Linking;
+      });
+      screen("Shop");
+      assert.match(txt(tree.root), /Москва/);
+      assert.doesNotMatch(txt(tree.root), /Europe\/|смена зоны/);
+      assert.ok(
+        !tree.root
+          .findAllByType("TextInput")
+          .some((x) => x.props.accessibilityLabel === "Часовой пояс"),
+      );
+      tap("Выбрать город");
+      type("Поиск города", "назр");
+      tap("Назрань");
+      tap("Использовать телефон магазина");
+      tap("Открыть WhatsApp");
+      assert.equal(links.pop(), "https://wa.me/70000000042");
+      tap("Назрань");
+      type("Поиск города", "Другой город");
+      tap("Закрыть");
+      assert.match(txt(tree.root), /Назрань/);
+      type("Рабочий WhatsApp", "123");
+      tap("Сохранить");
+      assert.match(txt(tree.root), /Проверьте номер WhatsApp/);
+      assert.equal(o.shopInfo(db).city, undefined);
+      type("Рабочий WhatsApp", "8 (000) 000-00-32");
+      tap("Открыть WhatsApp");
+      assert.deepEqual(links, ["https://wa.me/70000000032"]);
+      tap("Сохранить");
+      assert.equal(db.shop.login, login);
+      assert.equal(db.shop.city, "Назрань");
+      assert.equal(db.shop.whatsapp, "8 (000) 000-00-32");
+      assert.equal(db.shop.timeZone, "Europe/Moscow");
+      screen("Shop");
+      tap("Назрань");
+      type("Поиск города", "Мой город");
+      tap("Выбрать «Мой город»");
+      type("Рабочий WhatsApp", "");
+      tap("Сохранить");
+      assert.equal(db.shop.city, "Мой город");
+      assert.equal(db.shop.whatsapp, "");
+      screen("Shop");
+      tap("Мой город");
+      tap("Убрать город");
+      tap("Сохранить");
+      assert.equal(db.shop.city, "");
+      type("Рабочий WhatsApp", "+70000000055");
+      rn.Linking.openURL = async () => {
+        throw Error("offline");
+      };
+      await act(async () => {
+        await tree.root
+          .findAllByType("Pressable")
+          .find((x) => txt(x) === "Открыть WhatsApp")
+          .props.onPress();
+      });
+      assert.match(txt(tree.root), /Не удалось открыть WhatsApp/);
+      assert.equal(db.shop.whatsapp, "");
+    },
+  );
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • мини-график • ситуация на сегодня и погашение", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    Object.assign(d, {
+      start: "2026-08-14",
+      total: 21000,
+      deposit: 0,
+      parts: Array(6).fill(3500),
+      dates: undefined,
+      task: null,
+      events: ["11", "10", "09"].map((month) => ({
+        key: month,
+        date: "2026-" + month + "-14",
+        value: 3500,
+      })),
+    });
+    const show = () => {
+      screen("Deal", { id: d.id });
+      return txt(tree.root);
+    };
+    assert.match(
+      show(),
+      /14 дек.*Пропущен платёж3 500.*Сегодня1 просрочка2 дня14 янв.*Следующий платёж3 500/,
+    );
+    const status = tree.root
+      .findAllByType("Text")
+      .find((x) => !isHiddenPage(x) && txt(x) === "1 просрочка");
+    assert.equal(
+      Object.assign({}, ...[status.props.style].flat(Infinity)).color,
+      o.rust,
+    );
+    d.events.shift();
+    assert.match(show(), /Сегодня2 просрочки32 дня/);
+    d.events.unshift({ key: "partial", date: o.day, value: 4000 });
+    assert.match(show(), /Недоплата3 000.*Сегодня1 просрочка2 дня/);
+    d.events.unshift({ key: "rest", date: o.day, value: 3000 });
+    assert.match(show(), /СегодняБез просрочек.*14 янв/);
+    assert.doesNotMatch(txt(tree.root), /1 просрочка|Недоплата/);
+    d.events.unshift({ key: "final", date: o.day, value: 7000 });
+    assert.match(show(), /СегодняДолг погашен/);
+    tap("По договору");
+    assert.match(txt(tree.root), /14 января 2027/);
+  });
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • границы графика • оформление и текущий итог", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    Object.assign(d, {
+      start: "2026-08-14",
+      total: 72000,
+      deposit: 0,
+      parts: Array(6).fill(12000),
+      dates: undefined,
+      task: null,
+      events: [],
+    });
+    screen("Deal", { id: d.id });
+    assert.match(
+      txt(tree.root),
+      /По договоруГрафикОформлено14 августа 2026Сумма договора72 000/,
+    );
+    tap("По договору");
+    assert.match(
+      txt(tree.root),
+      /Оформлено14 августа 2026Сумма договора72 000.*Первый платёж0.*14 сентября 2026/,
+    );
+    d.events = ["11", "10", "09"].map((month) => ({
+      key: month,
+      date: "2026-" + month + "-14",
+      value: 12000,
+    }));
+    screen("Deal", { id: d.id, tab: 1 });
+    assert.match(
+      txt(tree.root),
+      /14 февраля 2027.*Окончание по графику14 февраля 2027Внесено36 000.*Осталось36 000.*Из них просрочено12 000/,
+    );
+    assert.doesNotMatch(txt(tree.root), /Рассрочка погашена/);
+    tap("Обзор");
+    assert.match(txt(tree.root), /Оплачено12 000/);
+  });
+
+  test(
+    os + " • границы графика • дата погашения, перенос и отмена оплаты",
+    (t) => {
+      auditScreen(t, os);
+      const d = db.deals[0];
+      Object.assign(d, {
+        start: "2026-09-14",
+        total: 15000,
+        deposit: 3000,
+        parts: [6000, 6000],
+        dates: ["2026-10-14", "2026-12-14"],
+        task: null,
+        events: [
+          { key: "earlier", value: 6000, date: "2026-10-14" },
+          { key: "last", value: 6000, date: "2026-12-16" },
+        ],
+      });
+      const show = () => {
+        screen("Deal", { id: d.id, tab: 1 });
+        return txt(tree.root);
+      };
+      assert.match(
+        show(),
+        /Рассрочка погашена16 декабря 2026.*С задержкой на 2 дня.*Внесено15 000/,
+      );
+      const result = tree.root
+        .findAllByType("View")
+        .find(
+          (node) =>
+            !isHiddenPage(node) &&
+            node.props.accessibilityLabel?.startsWith("Рассрочка погашена"),
+        );
+      assert.match(
+        result?.props.accessibilityLabel || "",
+        /16 декабря 2026.*С задержкой на 2 дня.*Внесено 15 000/,
+      );
+      d.events[1].date = "2026-12-14";
+      assert.match(show(), /Рассрочка погашена14 декабря 2026.*В срок/);
+      d.events[1].date = "2026-12-03";
+      assert.match(
+        show(),
+        /Рассрочка погашена3 декабря 2026.*Досрочно на 11 дней/,
+      );
+      d.events.pop();
+      assert.match(
+        show(),
+        /Окончание по графику14 декабря 2026.*Осталось6 000/,
+      );
+      assert.doesNotMatch(txt(tree.root), /Рассрочка погашена/);
+      d.returned = {
+        date: o.day,
+        paid: 9000,
+        kind: "return",
+        title: "Полный возврат",
+      };
+      assert.match(show(), /Полный возврат16 декабря 2026Возвращено9 000/);
+      assert.doesNotMatch(
+        txt(tree.root),
+        /Рассрочка погашена|Окончание по графику/,
+      );
+      d.returned = {
+        date: o.day,
+        paid: 6000,
+        received: 9000,
+        kind: "end",
+        title: "Расторжение",
+      };
+      assert.match(
+        show(),
+        /Расторжение16 декабря 2026Возвращено6 000.*Удержано3 000/,
+      );
+      d.returned = {
+        date: o.day,
+        paid: 0,
+        received: 9000,
+        kind: "void",
+        title: "Ошибка оформления",
+      };
+      assert.match(
+        show(),
+        /Ошибка оформления16 декабря 2026Исключено из итогов9 000/,
+      );
+      delete d.returned;
+      Object.assign(d, {
+        priceChange: { date: o.day },
+        originalTotal: 15000,
+        total: 3000,
+        parts: [],
+        dates: [],
+        events: [],
+      });
+      assert.match(
+        show(),
+        /Сумма договора15 000.*Закрыта после изменения цены16 декабря 2026Внесено3 000/,
+      );
+    },
+  );
+}
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • стекло кассы • журнал, выбор даты и сверка без учебных кнопок",
+    (t) => {
+      auditScreen(t, os);
+      const deals = JSON.stringify(db.deals);
+      screen("StoreCash");
+      const form = () => txt(tree.root);
+      assert.doesNotMatch(
+        form(),
+        /Контрольный день|Пример переплаты|Сверка сохраняет|на начало смены|долги не изменятся/i,
+      );
+      assert.match(
+        form(),
+        /Наличные по журналу.*Наличные по факту.*Сохранить сверку.*Итоги дня/,
+      );
+      assert.match(form(), /Операции без способа оплаты не учтены/);
+      const glass = tree.root.findAllByType("GlassView");
+      if (os === "ios") {
+        for (const label of ["Журнал дня", o.date(o.day, true)]) {
+          const control = glass.find((x) => txt(x) === label);
+          assert.equal(control.props.glassEffectStyle, "regular");
+          assert.equal(control.props.isInteractive, true);
+        }
+        const summary = glass.find((x) =>
+          txt(x).includes("Наличные по журналу"),
+        );
+        assert.equal(summary.props.isInteractive, false);
+      } else assert.equal(glass.length, 0);
+      const save = () =>
+        tree.root
+          .findAllByType("Pressable")
+          .find((x) => txt(x) === "Сохранить сверку");
+      assert.equal(save().props.disabled, true);
+      type("Наличные по факту", "150");
+      assert.match(form(), /Расхождение\+150/);
+      tap("Дата сверки");
+      act(() => tree.root.findByType("DatePicker").props.onDismiss());
+      assert.match(form(), /Расхождение\+150/);
+      tap("Дата сверки");
+      act(() =>
+        tree.root
+          .findByType("DatePicker")
+          .props.onValueChange({}, new Date(2026, 11, 15, 12)),
+      );
+      if (os === "ios") tap("Готово");
+      assert.equal(save().props.disabled, true);
+      assert.doesNotMatch(form(), /Расхождение|Долг клиентов/);
+      tap("Журнал дня");
+      assert.deepEqual(action, ["DayJournal", { date: "2026-12-15" }]);
+      type("Наличные по факту", "0");
+      tap("Сохранить сверку");
+      assert.equal(db.operations[0].actual, "2026-12-15");
+      assert.equal(db.operations[0].value, 0);
+      assert.equal(JSON.stringify(db.deals), deals);
+      assert.match(form(), /Сверка сохранена.*Сохранённые сверки/);
+      assert.equal(save(), undefined);
+      type("Наличные по факту", "200");
+      assert.doesNotMatch(form(), /Сверка сохранена/);
+      assert.equal(save().props.disabled, false);
+    },
+  );
+}
+
+test("касса без прозрачности • пустой день и ожидающий платёж", (t) => {
+  auditScreen(t, "ios");
+  db = { ...db, deals: [], operations: [] };
+  accountTest = { pending: { dealId: 124 } };
+  t.after(() => {
+    accountTest = undefined;
+  });
+  act(() => {
+    tree = create(
+      React.createElement(
+        o.Effects.Provider,
+        { value: { reduceTransparency: true, reduceMotion: true } },
+        React.createElement(Wrapper, { name: "StoreCash", params: {} }),
+      ),
+    );
+  });
+  assert.equal(tree.root.findAllByType("GlassView").length, 0);
+  type("Наличные по факту", "0");
+  assert.match(txt(tree.root), /Наличные по журналу0.*ожидающий платёж/);
+  assert.doesNotMatch(txt(tree.root), /Способ не указан|Сохранённые сверки/);
+  assert.ok(
+    tree.root
+      .findAllByType("Pressable")
+      .find((x) => txt(x) === "Сохранить сверку").props.disabled,
+  );
+});
+
+test("касса • недостача, совпадение и ошибка сохранения", (t) => {
+  auditScreen(t, "ios");
+  const deal = db.deals[0];
+  deal.events.unshift({
+    key: "cash",
+    date: o.day,
+    value: 3000,
+    method: "Наличные",
+  });
+  db.deals = [deal];
+  accountTest = {
+    commit: Object.assign(() => {}, {
+      remote: (_, done, issue) => issue("Не удалось сохранить сверку"),
+    }),
+  };
+  t.after(() => {
+    accountTest = undefined;
+  });
+  screen("StoreCash");
+  type("Наличные по факту", "2600");
+  assert.match(txt(tree.root), /Расхождение-400/);
+  type("Наличные по факту", "3000");
+  assert.match(txt(tree.root), /Расхождение0/);
+  tap("Сохранить сверку");
+  assert.match(txt(tree.root), /Не удалось сохранить сверку/);
+  assert.doesNotMatch(txt(tree.root), /Сверка сохранена/);
+  assert.equal(tree.root.findByType("TextInput").props.value, "3000");
+});
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • выделение фильтров • категория, статус и порядок в каталоге",
+    (t) => {
+      auditScreen(t, os);
+      const before = JSON.stringify(db.items);
+      screen("Catalog");
+      const sheet = () => tree.root.findByType("Modal");
+      const row = (name) =>
+        sheet()
+          .findAllByType("Pressable")
+          .find((x) => x.props.accessibilityLabel === name);
+      const style = (node) =>
+        Object.assign(
+          {},
+          ...node.props.style({ pressed: false }).flat(Infinity),
+        );
+      const category = () =>
+        tree.root.findByProps({ accessibilityLabel: "Категория" });
+      assert.doesNotMatch(txt(tree.root), /Ещё|Витрина|Позиций ·|Корзина/);
+      for (const name of ["Статус", "Категория", "Порядок"]) {
+        const filter = tree.root.findByProps({ accessibilityLabel: name });
+        assert.ok(style(filter).minHeight >= 48);
+        assert.equal(filter.findAllByType("GlassView").length, 0);
+        assert.equal(filter.findAllByType("ChevronDown").length, 0);
+      }
+      const checkSelection = (name) => {
+        const panel = sheet().findByProps({ testID: "sheet-panel" });
+        assert.equal(Object.assign({}, ...panel.props.style).backgroundColor, o.paper);
+        assert.equal(sheet().findAllByType("ChevronRight").length, 0);
+        assert.equal(sheet().findAllByType("Check").length, 1);
+        const selected = row(name);
+        const glass = selected.findAllByType("GlassView");
+        assert.equal(glass.length, os === "ios" ? 1 : 0);
+        assert.equal(sheet().findAllByType("GlassView").length, glass.length);
+        if (glass.length) assert.equal(glass[0].props.glassEffectStyle, "regular");
+        assert.ok(selected.props.accessibilityState.selected);
+        assert.equal(selected.findAllByType("Check").length, 1);
+        assert.ok(style(selected).minHeight >= 48);
+        assert.ok(style(selected).backgroundColor);
+        assert.ok(style(selected).borderRadius >= 10);
+      };
+      tap("Категория");
+      checkSelection("Все категории");
+      for (const name of ["Все категории", "Товары", "Услуги"]) {
+        assert.equal(txt(row(name)), name);
+        assert.equal(row(name).props.accessibilityValue, undefined);
+      }
+      assert.equal(style(row("Все категории")).backgroundColor, o.paper);
+      assert.notEqual(
+        style(row("Товары")).backgroundColor,
+        style(row("Все категории")).backgroundColor,
+      );
+      type("Найти категорию", "това");
+      assert.equal(row("Услуги"), undefined);
+      act(() => row("Товары").props.onPress());
+      assert.equal(tree.root.findAllByType("Modal").length, 0);
+      assert.equal(category().props.accessibilityValue.text, "Товары");
+      assert.equal(tree.root.findAllByType(o.ProductRow).length, 5);
+      assert.equal(txt(tree.root).match(/Товары/g)?.length, 1);
+      assert.doesNotMatch(txt(tree.root), /Монтаж отопления|Установка котла/);
+      tap("Категория");
+      checkSelection("Товары");
+      tap("Услуги");
+      assert.doesNotMatch(txt(tree.root), /iPhone 16/);
+      assert.equal(tree.root.findAllByType(o.ProductRow).length, 2);
+      assert.match(txt(tree.root), /Монтаж отопления/);
+      tap("Категория");
+      checkSelection("Услуги");
+      type("Найти категорию", "zzz");
+      assert.match(txt(sheet()), /Категория не найдена/);
+      act(() => sheet().props.onRequestClose());
+      assert.equal(category().props.accessibilityValue.text, "Услуги");
+      tap("Порядок");
+      checkSelection("По умолчанию");
+      tap("Сначала дороже");
+      const list = txt(tree.root);
+      assert.ok(
+        list.indexOf("Установка котла") < list.indexOf("Монтаж отопления"),
+      );
+      tap("Порядок");
+      checkSelection("Сначала дороже");
+      tap("Закрыть");
+      tap("Все статусы");
+      checkSelection("Все статусы");
+      tap("Скрыто");
+      tap("Статус");
+      checkSelection("Скрыто");
+      tap("Все статусы");
+      tap("Все статусы");
+      tap("В корзине");
+      tap("Статус");
+      checkSelection("В корзине");
+      tap("Закрыть");
+      assert.equal(JSON.stringify(db.items), before);
+    },
+  );
+  test(
+    os + " • выделение фильтров • независимая сортировка рассрочек и архива",
+    (t) => {
+      auditScreen(t, os);
+      const rn = mocks["react-native"],
+        old = rn.useWindowDimensions;
+      rn.useWindowDimensions = () => ({
+        width: 320,
+        height: 660,
+        fontScale: 1.5,
+      });
+      t.after(() => {
+        rn.useWindowDimensions = old;
+      });
+      for (const name of ["Deals", "DealArchive"]) {
+        screen(name);
+        const selector = () =>
+          tree.root
+            .findAllByType("Pressable")
+            .find((b) => b.props.accessibilityLabel === "Сортировка");
+        assert.equal(selector().findAllByType("ChevronDown").length, 0);
+        if (name === "Deals") {
+          tap("Сортировка");
+          tap("Только с просрочкой");
+        }
+        tap("Сортировка");
+        tap("Сначала новые");
+        tap("Сортировка");
+        const rows = tree.root
+          .findByType("Modal")
+          .findAllByType("Pressable")
+          .filter((x) => x.props.accessibilityState?.selected);
+        assert.equal(rows.length, name === "Deals" ? 2 : 1);
+        assert.ok(rows.some((x) => txt(x) === "Сначала новые"));
+        for (const r of rows) {
+          assert.ok(
+            Object.assign(
+              {},
+              ...r.props.style({ pressed: false }).flat(Infinity),
+            ).backgroundColor,
+          );
+          assert.equal(r.findAllByType("Check").length, 1);
+        }
+        tap("Закрыть");
+        assert.match(selector().props.accessibilityValue.text, /Сначала новые/);
+      }
+    },
+  );
+}
+
+test("Каталог • категории без стекла при снижении прозрачности", (t) => {
+  auditScreen(t, "ios");
+  act(() => {
+    tree = create(React.createElement(
+      o.Effects.Provider,
+      { value: { reduceMotion: true, reduceTransparency: true } },
+      React.createElement(Wrapper, { name: "Catalog", params: {} }),
+    ));
+  });
+  tap("Категория");
+  const modal = tree.root.findByType("Modal");
+  const panel = modal.findByProps({ testID: "sheet-panel" });
+  assert.equal(Object.assign({}, ...panel.props.style).backgroundColor, o.paper);
+  assert.equal(modal.findAllByType("GlassView").length, 0);
+  assert.equal(modal.findAllByType("BlurView").length, 0);
+  assert.equal(modal.findAllByType("Check").length, 1);
+  assert.equal(txt(modal.findByProps({ accessibilityLabel: "Товары" })), "Товары");
+  tap("Закрыть");
+  assert.equal(tree.root.findAllByType("Modal").length, 0);
+});
+
+for (const os of ["ios", "android"]) {
+  test(os + " • калькулятор • снять позицию без удаления из каталога", (t) => {
+    auditScreen(t, os);
+    const before = JSON.stringify(db.items);
+    screen("Calculator");
+    type("Стоимость, ₽", "4500");
+    tap("Выбрать товар или услугу");
+    tap("Монтаж отопления");
+    const variant = tree.root.findByProps({ accessibilityLabel: "Выбрать вариант" });
+    assert.equal(variant.findAllByType("ChevronDown").length, 0);
+    tap("Выбрать вариант");
+    tap("С тёплым полом");
+    assert.match(txt(tree.root), /С тёплым полом/);
+    tap("Убрать из расчёта");
+    assert.doesNotMatch(txt(tree.root), /Монтаж отопления|Оформить по расчёту|Подтвердить цену/);
+    assert.equal(tree.root.findAllByType("TextInput").find(
+      (n) => n.props.accessibilityLabel === "Стоимость, ₽",
+    ).props.value, "4 500");
+    tap("Выбрать товар или услугу");
+    tap("Диван");
+    tap("Убрать из расчёта");
+    assert.equal(JSON.stringify(db.items), before);
+    assert.match(txt(tree.root), /Выбрать товар или услугу/);
+  });
+  test(os + " • калькулятор • очистить выбор и снять последнюю услугу", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    tap("Выбрать товар или услугу");
+    tap("Монтаж отопления");
+    tap("Добавить");
+    tap("Монтаж отопления · Базовый");
+    tap("Закрыть");
+    assert.match(txt(tree.root), /Монтаж отопления/);
+    tap("Добавить");
+    tap("Установка котла");
+    tap("Готово");
+    tap("Установка котла");
+    tap("Убрать из расчёта");
+    assert.doesNotMatch(txt(tree.root), /Установка котла/);
+    tap("Добавить");
+    tap("Монтаж отопления · Базовый");
+    tap("Очистить выбор");
+    assert.doesNotMatch(txt(tree.root), /Монтаж отопления|Оформить по расчёту/);
+    assert.match(txt(tree.root), /Выбрать товар или услугу/);
+  });
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • Ещё • основные переходы на светлом стекле", (t) => {
+    auditScreen(t, os);
+    screen("More");
+    for (const [name, route] of [
+      ["Каталог", "Catalog"],
+      ["Клиенты", "Clients"],
+      ["Журнал операций", "Journal"],
+      ["Поступления", "Ledger"],
+    ]) {
+      const surfaces = tree.root.findAllByType("GlassView").filter(
+        (v) => v.findAllByProps({ accessibilityLabel: name }).length,
+      );
+      assert.equal(surfaces.length, os === "ios" ? 1 : 0);
+      if (os === "ios") {
+        assert.equal(surfaces[0].props.colorScheme, "light");
+        assert.equal(surfaces[0].props.glassEffectStyle, "regular");
+        assert.equal(surfaces[0].props.isInteractive, true);
+      }
+      tap(name);
+      assert.equal(action[0], route);
+    }
+  });
+}
