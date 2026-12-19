@@ -341,12 +341,14 @@ export function returnSale(db, id, reason) {
     deals: db.deals.map((x) => (x === d ? { ...d, returned } : x)),
   };
 }
+export function receiptsByDate(d) {
+  return d.events
+    .filter((x) => x.value)
+    .reverse()
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
 export function summary(d) {
-  let receipts = d.events
-      .filter((x) => x.value)
-      .slice()
-      .reverse()
-      .sort((a, b) => a.date.localeCompare(b.date)),
+  const receipts = receiptsByDate(d),
     paid = d.deposit + receipts.reduce((n, x) => n + x.value, 0);
   let threshold = 0;
   const rows = d.parts.map((value, i) => {

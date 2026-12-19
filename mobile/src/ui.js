@@ -100,7 +100,7 @@ export function EffectPreferences({ children }) {
 export const Store = React.createContext();
 export const useStore = () => useContext(Store);
 export const ink = "#292720",
-  paper = "#faf8f2",
+  paper = "#fff",
   rust = "#a63e22",
   sub = "#706a60",
   border = "#e1dbd0",
@@ -701,6 +701,7 @@ export function CardTabs({
           index={index}
           set={go}
           dark={dark}
+          glass={pinTabs && !dark}
           stable
           position={position}
         />
@@ -793,7 +794,7 @@ export function CardTabs({
   );
 }
 
-function SelectionPill({ position, frames, dark }) {
+function SelectionPill({ position, frames, color }) {
   const style = useAnimatedStyle(() => {
     const p = Math.max(0, Math.min(position.get(), frames.length - 1));
     const i = Math.floor(p),
@@ -819,7 +820,7 @@ function SelectionPill({ position, frames, dark }) {
           position: "absolute",
           left: 0,
           borderRadius: 26,
-          backgroundColor: dark ? "#484744" : white,
+          backgroundColor: color,
           shadowColor: "#221c13",
           shadowOpacity: 0.09,
           shadowRadius: 3,
@@ -840,6 +841,7 @@ export function Tabs({
   stable,
   position,
   segmented = false,
+  glass = false,
 }) {
   const { width, fontScale } = useWindowDimensions();
   const [frames, measure] = useState([]);
@@ -867,8 +869,12 @@ export function Tabs({
     });
   }
   const accent = dark ? gold : rust;
-  const wrap = width / fontScale < 345;
-  return (
+  const selectedColor = dark ? "#484744" : glass ? paper : white;
+  const wrap = !glass && width / fontScale < 345;
+  const twoRows =
+    width / fontScale < (glass ? 320 : labels.length === 4 ? 363 : 330);
+  const fourTabSize = glass && width >= 366 ? 13.5 : 13;
+  const tabs = (
     <Row
       style={[
         {
@@ -881,12 +887,12 @@ export function Tabs({
         wrap && { justifyContent: "flex-start", columnGap: 16, rowGap: 0 },
         style,
         pills && {
-          backgroundColor: dark ? "#2b2c2b" : soft,
+          backgroundColor: glass ? "#36445e0d" : dark ? "#2b2c2b" : soft,
           borderBottomWidth: 0,
           borderRadius: 28,
           padding: 3,
           gap: 0,
-          marginVertical: 4,
+          marginVertical: glass ? 0 : 4,
         },
       ]}
     >
@@ -894,7 +900,7 @@ export function Tabs({
         <SelectionPill
           position={position || selection}
           frames={frames}
-          dark={dark}
+          color={selectedColor}
         />
       )}
       {labels.map((s, i) => (
@@ -913,20 +919,13 @@ export function Tabs({
             pills
               ? {
                   flexGrow: 1,
-                  flexBasis:
-                    width / fontScale < (labels.length === 4 ? 363 : 330)
-                      ? "50%"
-                      : 0,
+                  flexBasis: twoRows ? "50%" : 0,
                   minHeight: 48,
                   paddingHorizontal: 3,
                   paddingVertical: 6,
                   borderRadius: 24,
                   backgroundColor:
-                    !ready && i === index
-                      ? dark
-                        ? "#484744"
-                        : white
-                      : "transparent",
+                    !ready && i === index ? selectedColor : "transparent",
                 }
               : {
                   borderBottomWidth: 2,
@@ -942,7 +941,7 @@ export function Tabs({
             size={
               pills
                 ? labels.length === 4
-                  ? 13
+                  ? fourTabSize
                   : labels.length === 3
                     ? 14
                     : 15
@@ -957,6 +956,12 @@ export function Tabs({
         </Tap>
       ))}
     </Row>
+  );
+  if (!glass) return tabs;
+  return (
+    <Surface interactive={false} style={{ borderRadius: 28, marginVertical: 4 }}>
+      {tabs}
+    </Surface>
   );
 }
 export function Field({
@@ -1194,6 +1199,7 @@ function SheetLayer({
   form,
   footer,
   list,
+  showsVerticalScrollIndicator = true,
 }) {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
@@ -1330,6 +1336,7 @@ function SheetLayer({
           {list ? (
             <FlatList
               key="directory"
+              showsVerticalScrollIndicator={showsVerticalScrollIndicator}
               keyboardShouldPersistTaps="handled"
               style={{ flexShrink: 1 }}
               contentContainerStyle={{
@@ -1339,6 +1346,7 @@ function SheetLayer({
             />
           ) : (
             <ScrollView
+              showsVerticalScrollIndicator={showsVerticalScrollIndicator}
               {...form?.scrollProps}
               keyboardShouldPersistTaps="handled"
               scrollsToTop={false}

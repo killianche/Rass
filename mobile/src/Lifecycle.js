@@ -789,7 +789,7 @@ export function Operation({ route, navigation }) {
     d = db.deals.find((y) => y.id === x.id);
   return (
     <Page>
-      <Bar back="Журнал" />
+      <Bar back={route.params.fromHistory ? "История" : "Журнал"} />
       <Heading>{x.title}</Heading>
       {d && <Buyer d={d} />}
       {!!x.loggedAt && <Small>Время магазина · {stamp(x.loggedAt, db)}</Small>}
@@ -799,7 +799,7 @@ export function Operation({ route, navigation }) {
           <Pair label="Новая цена" value={money(x.total)} />
         </>
       )}
-      <Pair label="Дата записи" value={date(x.date, true)} />
+      <Pair label="Дата записи" value={x.date ? date(x.date, true) : "Без даты"} />
       {!!x.actual && (
         <Pair
           label={d ? "Дата получения" : "День сверки"}
@@ -824,7 +824,7 @@ export function Operation({ route, navigation }) {
           Связанный договор № {x.related}
         </Link>
       )}
-      {d && (
+      {d && !route.params.fromHistory && (
         <Button
           style={sale.gap}
           onPress={() => navigation.push("Deal", { id: x.id })}

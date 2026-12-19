@@ -109,6 +109,18 @@ export function report(db, period = 1) {
     refunds: sum(income, (x) => Math.max(0, -x.value)),
   };
 }
+// Preserve the original terms of an older call before replacing its task.
+function withTask(deal, task) {
+  const old = deal.task;
+  if (!old) return { ...deal, task };
+  const { kind, date, time, amount } = old;
+  const events = deal.events.map((e) =>
+    e.note && e.key === old.key && !e.followUp
+      ? { ...e, followUp: { kind, date, time, amount } }
+      : e,
+  );
+  return { ...deal, events, task };
+}
 export function conversation(db, id, input) {
   const d = db.deals.find((x) => x.id === id);
   if (!d || d.returned || !input.key || !kinds.includes(input.kind))
@@ -133,12 +145,13 @@ export function conversation(db, id, input) {
     key: input.key,
     date: day,
     note: [kind, note].filter(Boolean).join(" · "),
+    followUp: { kind, date, time, amount },
   });
   if (next === db) return db;
   const task = { key: input.key, since: day, kind, date, time, amount, note };
   return {
     ...next,
-    deals: next.deals.map((x) => (x.id === id ? { ...x, task } : x)),
+    deals: next.deals.map((x) => (x.id === id ? withTask(x, task) : x)),
   };
 }
 export function finish(db, id) {
@@ -333,7 +346,7 @@ export function postpone(db, { id, key, from, date }) {
   const task = { ...d.task, date };
   return {
     ...db,
-    deals: db.deals.map((x) => (x === d ? { ...d, task } : x)),
+    deals: db.deals.map((x) => (x === d ? withTask(d, task) : x)),
     operations: [
       {
         key: "postpone-" + key + "-" + date,

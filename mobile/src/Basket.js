@@ -21,6 +21,7 @@ import {
 } from "./store.mjs";
 import {
   useStore,
+  Surface,
   Sheet,
   Button,
   SearchBox,
@@ -241,6 +242,7 @@ export function AddProducts({
   onChange,
   finish,
   children = "Добавить товар",
+  compactAdd = false,
   disabled,
 }) {
   const { db } = useStore();
@@ -253,20 +255,30 @@ export function AddProducts({
     form.finish();
     select(null);
   };
+  const add = (
+    <Link
+      disabled={disabled}
+      label={compactAdd ? "Добавить товар или услугу" : undefined}
+      style={compactAdd && { paddingHorizontal: 16 }}
+      onPress={() => {
+        finish?.();
+        select(lines);
+      }}
+    >
+      {compactAdd ? "Добавить" : children}
+    </Link>
+  );
   return (
     <>
-      <Link
-        disabled={disabled}
-        onPress={() => {
-          finish?.();
-          select(lines);
-        }}
-      >
-        {children}
-      </Link>
+      {compactAdd ? (
+        <Surface interactive={!disabled} style={{ borderRadius: 24 }}>
+          {add}
+        </Surface>
+      ) : add}
       <Sheet
         form={form}
         title="Товары и услуги"
+        showsVerticalScrollIndicator={false}
         show={!!picked}
         close={close}
         footer={
@@ -449,6 +461,7 @@ export function Basket({
   finish,
   children,
   disabled = false,
+  compactAdd = false,
 }) {
   const [editing, edit] = useState(null);
   const write = (next) => {
@@ -461,6 +474,7 @@ export function Basket({
         <T b>{count(lines)}</T>
         {onChange && (
           <AddProducts
+            compactAdd={compactAdd}
             disabled={disabled}
             finish={finish}
             lines={lines}

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { Switch, View, useWindowDimensions } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import {
   T,
@@ -16,8 +16,12 @@ import {
   Sheet,
   useStore,
   night,
+  paper,
   white,
   gold,
+  good,
+  border,
+  soft,
   dim,
   rust,
   ink,
@@ -30,18 +34,20 @@ import { useFormKeyboard } from "./FormKeyboard";
 import { Input, Toggle } from "./Controls";
 import { sale, Problem } from "./SaleUI";
 import { day, date, money, summary, key } from "./store.mjs";
+import { dealHistory } from "./lifecycle.mjs";
 import { submitCommand } from "./commands.mjs";
-import { demoNetwork, premium, behavior, networkExample } from "./timeline.mjs";
+import { taskFor } from "./workday.mjs";
+import { demoNetwork, premium, networkExample } from "./timeline.mjs";
 
-const shortDate = (iso) =>
+const shortDate = (iso, year = day.slice(0, 4) !== iso.slice(0, 4)) =>
   new Date(iso + "T12:00:00Z")
     .toLocaleDateString("ru-RU", {
       day: "numeric",
       month: "short",
       timeZone: "UTC",
-      ...(day.slice(0, 4) !== iso.slice(0, 4) ? { year: "2-digit" } : {}),
+      ...(year ? { year: "2-digit" } : {}),
     })
-    .replace(/\s*г\.$/, "");
+    .replace(/\s+г\.$/, "");
 const surface = {
   backgroundColor: "#272829",
   padding: 16,
@@ -52,9 +58,11 @@ const surface = {
 export function Trail({ rows, dark = false }) {
   return (
     <View>
-      {rows.map(([when, label, value, accent], i) => {
+      {rows.map(([when, label, value, accent, filled], i) => {
         const last = i === rows.length - 1,
           color = accent ? (dark ? gold : rust) : dark ? white : ink;
+        const marker = filled ? rust : color;
+        const solid = filled ?? last;
         return (
           <View
             key={i}
@@ -82,8 +90,8 @@ export function Trail({ rows, dark = false }) {
                   height: 7,
                   borderRadius: 4,
                   borderWidth: 1,
-                  borderColor: accent ? color : dark ? dim : sub,
-                  backgroundColor: last ? color : dark ? night : "#faf8f2",
+                  borderColor: filled || accent ? marker : dark ? dim : sub,
+                  backgroundColor: solid ? marker : dark ? night : paper,
                 }}
               />
             </View>
@@ -133,30 +141,550 @@ function Moments({ p, deal }) {
     />
   );
 }
-export function DealTimeline({ deal, open, review }) {
-  const p = premium([deal]),
-    marked = !!deal.stop && !!p.late;
+const filterLabel = "Только взносы и просрочки";
+const promiseColor = "#3d5672";
+
+function credited(x) {
   return (
-    <Tap
-      onPress={marked ? review : open}
-      style={[
-        styles.line,
-        { paddingVertical: 8, borderTopWidth: 1, marginVertical: 6 },
-      ]}
-    >
-      <Row>
-        <T b color={marked && !deal.stop.check ? rust : ink}>
-          {behavior(deal, p)}
-        </T>
-        <ChevronRight size={16} color={sub} />
-      </Row>
-      <Moments p={p} deal={deal} />
-      {marked && deal.stop.check && (
-        <T b color={rust} size={15}>
-          Проверить отметку
+    (x.receiptKey != null || x.type === "Платежи") &&
+    x.value > 0 &&
+    !x.superseded &&
+    !x.voided
+  );
+}
+
+function historyDate(iso) {
+  return date(iso, iso.slice(0, 4) !== day.slice(0, 4));
+}
+
+function conversationText(entry) {
+  const title = entry.followUp?.kind;
+  if (!title) return entry.note;
+  if (entry.note === title) return "";
+  return entry.note?.startsWith(title + " · ")
+    ? entry.note.slice(title.length + 3)
+    : entry.note;
+}
+
+function promiseTitle(task) {
+  return "Обещал заплатить " + historyDate(task.date);
+}
+
+function PromiseDetails({ task, entry, clock }) {
+  const { width } = useWindowDimensions();
+  const note = entry ? conversationText(entry) : task.note;
+  const missed = task.date < day;
+  const conversation = [
+    entry?.actor,
+    task.since &&
+      "Разговор " +
+        historyDate(task.since) +
+        (entry?.loggedAt ? " в " + clock.format(entry.loggedAt) : ""),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <View style={{ paddingVertical: 14, gap: 6 }} accessible>
+      <T
+        b
+        color={promiseColor}
+        size={width < 366 ? 15 : 17}
+        accessibilityRole="header"
+      >
+        {promiseTitle(task)}
+      </T>
+      <T b size={23}>
+        {money(task.amount)}
+      </T>
+      {task.left < task.amount && (
+        <T b size={14}>
+          Осталось по обещанию · {money(task.left)}
         </T>
       )}
-    </Tap>
+      {!!note && (
+        <T size={14} style={{ lineHeight: 20 }}>
+          {note}
+        </T>
+      )}
+      {!!conversation && <Small size={13}>{conversation}</Small>}
+      {(missed || !!task.time) && (
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderColor: border,
+            marginTop: 5,
+            paddingTop: 11,
+          }}
+        >
+          <T b size={14} color={missed ? rust : promiseColor}>
+            {missed
+              ? "Срок обещания прошёл"
+              : "Проверить оплату в " + task.time}
+          </T>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function HistoryStatus({ open, task, entry, clock, openSchedule }) {
+  if (!open.length && !task) return null;
+  const days = open.reduce((max, x) => Math.max(max, x.delayDays), 0);
+  const count = counted(open.length, "просрочка", "просрочки", "просрочек");
+  const duration = counted(days, "день", "дня", "дней");
+  return (
+    <View
+      style={
+        task && {
+          paddingHorizontal: 15,
+          marginBottom: 6,
+          borderWidth: 1,
+          borderColor: border,
+          borderRadius: 14,
+          backgroundColor: "#fff",
+        }
+      }
+    >
+      {open.length > 0 && (
+        <Tap
+          onPress={openSchedule}
+          label={"Сегодня, " + count + ", с первой просрочки " + duration}
+          accessibilityHint="Открыть график платежей"
+          style={task && styles.line}
+        >
+          <Row style={{ gap: 10, paddingVertical: 10, flexWrap: "wrap" }}>
+            <T b color={rust} size={13}>
+              Сегодня
+            </T>
+            <View
+              style={{
+                width: 3,
+                borderRadius: 2,
+                height: 17,
+                backgroundColor: rust,
+              }}
+            />
+            <Row
+              style={{ flexGrow: 1, flexShrink: 1, flexWrap: "wrap", gap: 4 }}
+            >
+              <T b color={rust} size={14}>
+                {count}
+              </T>
+              <T b color={rust} size={15}>
+                {duration}
+              </T>
+            </Row>
+          </Row>
+        </Tap>
+      )}
+      {!!task && <PromiseDetails task={task} entry={entry} clock={clock} />}
+    </View>
+  );
+}
+
+function FollowUp({ task }) {
+  if (!task.date) return null;
+  if (task.amount)
+    return (
+      <T b size={13} color={promiseColor}>
+        {money(task.amount)}
+        {task.time ? " · Напоминание в " + task.time : ""}
+      </T>
+    );
+  const call = task.kind === "Перезвонить" || task.kind === "Не дозвонились";
+  return (
+    <Small size={13}>
+      {call ? "Звонок" : "Напоминание"} · {historyDate(task.date)}
+      {task.time ? " в " + task.time : ""}
+    </Small>
+  );
+}
+
+function HistoryRow({
+  x,
+  d,
+  navigation,
+  openSchedule,
+  clock,
+  first,
+  last,
+  onlyPayments,
+  stack,
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const task = x.followUp;
+  const conversation = !!x.note && !task?.amount;
+  const showDetails = !conversation || expanded;
+  const delay = x.delayDays != null;
+  const open = delay && !x.settled;
+  const inactive = x.superseded || x.voided;
+  const color = credited(x)
+    ? good
+    : open
+      ? rust
+      : task?.amount
+        ? promiseColor
+        : "#a0a5a8";
+  const time = x.loggedAt ? clock.format(x.loggedAt) : "";
+  const meta = [
+    x.type === "Продажи" && !d.deposit && "Первый взнос " + money(0),
+    x.method,
+    !x.note && x.actor,
+    x.actual && x.actual !== x.date && "Получено " + date(x.actual, true),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const title =
+    task?.amount && task.date
+      ? promiseTitle(task)
+      : task?.kind || (x.type === "Продажи" ? "Договор" : x.title);
+  const detail = conversationText(x);
+  let onPress, hint;
+  if (conversation) {
+    onPress = () => setExpanded((old) => !old);
+    hint = expanded ? "Свернуть разговор" : "Подробности разговора";
+  } else if (delay) {
+    onPress = openSchedule;
+    hint = "Открыть график платежей";
+  } else if (x.receiptKey) {
+    onPress = () =>
+      navigation.push("ReceiptDetail", { id: d.id, edit: x.receiptKey });
+    hint = "Детали взноса";
+  } else if (!x.note) {
+    onPress = () =>
+      navigation.push("Operation", { entry: x, fromHistory: true });
+    hint = "Детали операции";
+  }
+  const Item = onPress ? Tap : View;
+  const stamp = (
+    <View
+      style={
+        stack
+          ? { flexDirection: "row", gap: 6 }
+          : { width: 62, gap: 3, paddingTop: 12 }
+      }
+    >
+      <T b size={13}>
+        {x.date ? shortDate(x.date) : "Без даты"}
+      </T>
+      {!!time && <Small size={12}>{time}</Small>}
+    </View>
+  );
+  return (
+    <Item
+      onPress={onPress}
+      accessible
+      accessibilityState={conversation ? { expanded } : undefined}
+      accessibilityHint={hint}
+    >
+      <View style={{ flexDirection: "row" }}>
+        {!stack && stamp}
+        <View
+          style={{
+            width: 3,
+            marginLeft: stack ? 0 : 7,
+            marginRight: 13,
+            alignItems: "center",
+          }}
+        >
+          {!(first && last) && (
+            <View
+              style={{
+                position: "absolute",
+                top: first ? 12 : 0,
+                bottom: last ? undefined : 0,
+                height: last ? 18 : undefined,
+                width: 1,
+                backgroundColor: border,
+              }}
+            />
+          )}
+          <View
+            style={{
+              width: 3,
+              height: 17,
+              marginTop: 12,
+              borderRadius: 2,
+              backgroundColor: color,
+            }}
+          />
+        </View>
+        <View
+          style={[
+            flex,
+            { minHeight: 48, paddingVertical: 10, gap: 4 },
+            !last && styles.line,
+          ]}
+        >
+          {stack && stamp}
+          <Row style={{ flexWrap: "wrap", gap: 4 }}>
+            <T b size={14} color={open ? rust : ink} style={{ flexGrow: 1 }}>
+              {title}
+            </T>
+            {!!x.note && showDetails && !!x.actor && (
+              <Small size={13}>{x.actor}</Small>
+            )}
+            {(x.value != null || !!onPress) && (
+              <Row style={{ gap: 3 }}>
+                {x.value != null && !x.settled && (
+                  <T
+                    b
+                    size={16}
+                    color={
+                      inactive ? sub : open ? rust : credited(x) ? good : ink
+                    }
+                    style={inactive && { textDecorationLine: "line-through" }}
+                  >
+                    {money(x.value)}
+                  </T>
+                )}
+                {!!onPress && (
+                  <ChevronRight
+                    size={14}
+                    color={sub}
+                    style={
+                      expanded
+                        ? { transform: [{ rotate: "90deg" }] }
+                        : undefined
+                    }
+                  />
+                )}
+              </Row>
+            )}
+          </Row>
+          {delay && x.settled && (
+            <Small size={13}>Погашено {historyDate(x.completed)}</Small>
+          )}
+          {!!meta && <Small size={13}>{meta}</Small>}
+          {x.delays?.map((late) => (
+            <Small key={late.key} size={13}>
+              Срок {historyDate(late.date)} · Задержка{" "}
+              {counted(late.delayDays, "день", "дня", "дней")}
+            </Small>
+          ))}
+          {!!detail &&
+            (conversation && !expanded ? (
+              <Small size={13} numberOfLines={2}>
+                {detail}
+              </Small>
+            ) : (
+              <View
+                style={{
+                  backgroundColor: soft,
+                  borderRadius: 8,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                }}
+              >
+                <T size={14}>{detail}</T>
+              </View>
+            ))}
+          {showDetails && !!task && <FollowUp task={task} />}
+          {!onlyPayments && !!x.reason && <Small size={13}>{x.reason}</Small>}
+          {x.superseded && <Small size={13}>Запись изменена</Small>}
+        </View>
+      </View>
+    </Item>
+  );
+}
+
+export function History({ d, schedule, navigation, openSchedule }) {
+  const { db } = useStore();
+  const { width, fontScale } = useWindowDimensions();
+  const [onlyPayments, setOnlyPayments] = useState(false);
+  const all = React.useMemo(
+    () => dealHistory(db, d, schedule),
+    [db, d, schedule],
+  );
+  const active = !onlyPayments && d.task?.amount ? taskFor(d) : null;
+  const task = active?.date && !active.done ? active : null;
+  const entry = task && all.find((x) => x.note && x.key === task.key);
+  const open = all.filter((x) => x.delayDays != null && !x.settled);
+  const rows = onlyPayments
+    ? all.filter((x) => credited(x) || x.delayDays != null)
+    : all.filter((x) => x !== entry);
+  const clock = React.useMemo(
+    () =>
+      new Intl.DateTimeFormat("ru-RU", {
+        timeZone: db.shop?.timeZone || "Europe/Moscow",
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    [db.shop?.timeZone],
+  );
+  return (
+    <View style={{ marginTop: 4 }}>
+      <Row line={!task} style={{ minHeight: 52, marginBottom: 4 }}>
+        <Tap
+          style={flex}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          onPress={() => setOnlyPayments((old) => !old)}
+        >
+          <T b size={14}>
+            {filterLabel}
+          </T>
+        </Tap>
+        <Switch
+          accessibilityLabel={filterLabel}
+          hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          trackColor={{ true: good }}
+          value={onlyPayments}
+          onValueChange={setOnlyPayments}
+        />
+      </Row>
+      <HistoryStatus
+        open={open}
+        task={task}
+        entry={entry}
+        clock={clock}
+        openSchedule={openSchedule}
+      />
+      {!!task && (
+        <Small b size={13} style={{ marginTop: 8 }}>
+          {entry === all[0] ? "Ранее" : "События по договору"}
+        </Small>
+      )}
+      {!rows.length && (
+        <Small style={{ paddingVertical: 16 }} accessibilityLiveRegion="polite">
+          Взносов и просрочек пока нет
+        </Small>
+      )}
+      {rows.map((x, i) => (
+        <HistoryRow
+          key={x.key || x.title + i}
+          x={x}
+          d={d}
+          navigation={navigation}
+          openSchedule={openSchedule}
+          clock={clock}
+          first={i === 0}
+          last={i === rows.length - 1}
+          onlyPayments={onlyPayments}
+          stack={width / fontScale < 310}
+        />
+      ))}
+    </View>
+  );
+}
+
+// Keep the scheduled dates independent of the customer's commitment.
+function contractRows(deal, s) {
+  const rows = [];
+  let last;
+  for (const e of deal.events) {
+    if (
+      e.value > 0 &&
+      e.date &&
+      (!last ||
+        e.date > last.date ||
+        (e.date === last.date && (e.loggedAt ?? 0) > (last.loggedAt ?? 0)))
+    )
+      last = e;
+  }
+  if (last)
+    rows.push({ date: last.date, label: "Оплачено", value: money(last.value) });
+  else
+    rows.push({
+      date: deal.start,
+      label: deal.deposit ? "Первый взнос" : "Оформлено",
+      value: money(deal.deposit || deal.total),
+    });
+  const [first] = s.overdue;
+  if (first) {
+    const n = s.overdue.length;
+    rows.push({
+      date: first.date,
+      label:
+        n > 1
+          ? "Пропущено " + counted(n, "взнос", "взноса", "взносов")
+          : first.rest < first.value
+            ? "Недоплата"
+            : "Пропущен взнос",
+      value: money(s.late),
+      accent: true,
+    });
+  }
+  const promise = deal.task?.amount ? taskFor(deal) : null;
+  if (promise?.date && promise.since && !promise.done) {
+    const missed = promise.date < day;
+    rows.push({
+      date: promise.since,
+      label: missed ? "Срок обещания прошёл" : "Обещал оплатить",
+      value: miniDate(promise.date),
+      spokenValue: date(promise.date, true),
+      accent: missed,
+      promise: true,
+    });
+  }
+  const next = s.rows.find((r) => r.rest && r.date >= day);
+  if (next)
+    rows.push({
+      date: next.date,
+      label: next.date === day ? "К оплате" : "Следующий взнос",
+      value: money(next.rest),
+    });
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function miniDate(iso) {
+  if (iso === day) return "Сегодня";
+  return shortDate(
+    iso,
+    Math.abs(Date.parse(iso) - Date.parse(day)) >= 365 * 86400000,
+  );
+}
+
+export function DealTimeline({ deal, s, open, review }) {
+  const rows = contractRows(deal, s);
+  const marked = !!deal.stop && !!s.late;
+  return (
+    <>
+      <Tap
+        onPress={open}
+        label={
+          "По договору. " +
+          rows
+            .map((r) =>
+              [date(r.date, true), r.label, r.spokenValue || r.value].join(
+                ", ",
+              ),
+            )
+            .join(". ")
+        }
+        accessibilityHint="Открыть график платежей"
+        style={[styles.line, { paddingVertical: 8, marginVertical: 6, gap: 7 }]}
+      >
+        <Row adapt>
+          <T b>По договору</T>
+          <T b size={15} color={rust}>
+            График
+          </T>
+        </Row>
+        <Trail
+          rows={rows.map((r) => [
+            miniDate(r.date),
+            r.label,
+            r.value,
+            r.accent,
+            !!(r.accent || r.promise),
+          ])}
+        />
+      </Tap>
+      {marked && (
+        <Tap onPress={review} style={styles.line}>
+          <Row>
+            <T b color={rust}>
+              {deal.stop.check
+                ? "Платёж получен · Проверить отметку"
+                : "Платежи прекращены"}
+            </T>
+            <ChevronRight size={16} color={sub} />
+          </Row>
+        </Tap>
+      )}
+    </>
   );
 }
 export function StopPayments({ navigation, route }) {

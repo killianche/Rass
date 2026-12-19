@@ -37,7 +37,11 @@ function byline(e, db, full = false) {
   const who = e.actor || "Автор не указан";
   return (
     full
-      ? [date(e.recorded || e.date, true), time, who]
+      ? [
+          e.recorded || e.date ? date(e.recorded || e.date, true) : "Без даты",
+          time,
+          who,
+        ]
       : [e.method || "Наличные", who, time]
   )
     .filter(Boolean)

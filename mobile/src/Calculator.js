@@ -16,6 +16,7 @@ import {
   T,
   Small,
   Row,
+  Surface,
   Tap,
   Field,
   border,
@@ -33,7 +34,6 @@ import {
   counted,
   rust,
   ink,
-  white,
   Tabs,
 } from "./ui";
 import {
@@ -658,7 +658,7 @@ function Estimate({ navigation, route, primary }) {
     [db.items, kind, search],
   );
   return (
-    <Page form={form} bg={white}>
+    <Page form={form}>
       {!typing && (
         <Bar>
           <Small>
@@ -674,6 +674,19 @@ function Estimate({ navigation, route, primary }) {
       >
         Калькулятор
       </T>
+      {item && !confirm && !issue && (
+        <Row style={{ marginBottom: 10, flexWrap: "wrap" }}>
+          <T b size={17} accessibilityRole="header">
+            Товары и услуги
+          </T>
+          <AddProducts
+            compactAdd
+            finish={form.finish}
+            lines={[saleLine(item, actualV, 1, p)]}
+            onChange={changeLines}
+          />
+        </Row>
+      )}
       {item && (
         <CalculatorProduct
           {...prices}
@@ -683,17 +696,13 @@ function Estimate({ navigation, route, primary }) {
           finish={form.finish}
         />
       )}
-      {item && !confirm && !issue && (
-        <View style={{ alignItems: "flex-end" }}>
-          <AddProducts
-            finish={form.finish}
-            lines={[saleLine(item, actualV, 1, p)]}
-            onChange={changeLines}
-          />
-        </View>
-      )}
       {lines && (
-        <Basket lines={lines} finish={form.finish} onChange={changeLines} />
+        <Basket
+          compactAdd
+          lines={lines}
+          finish={form.finish}
+          onChange={changeLines}
+        />
       )}
       {!!issue && (
         <T color={rust} accessibilityRole="alert">
@@ -805,13 +814,14 @@ function Estimate({ navigation, route, primary }) {
         />
       )}
       {q.error && !q.field && <T color={rust}>{q.error}</T>}
-      <View
+      <Surface
+        interactive={false}
         style={{
           paddingVertical: 16,
           paddingHorizontal: width <= 375 ? 15 : 18,
           gap: 8,
-          borderRadius: 15,
-          backgroundColor: "#f3f1ea",
+          borderRadius: 20,
+          flexShrink: 0,
           marginTop: 12,
         }}
       >
@@ -886,7 +896,7 @@ function Estimate({ navigation, route, primary }) {
               </T>
             </Row>
           ))}
-      </View>
+      </Surface>
       {confirm && !issue && (
         <>
           <Pair
@@ -953,6 +963,7 @@ function Estimate({ navigation, route, primary }) {
       />
       <Sheet
         show={modal === "catalog"}
+        showsVerticalScrollIndicator={false}
         close={close}
         form={asking ? chooserForm : undefined}
         title={

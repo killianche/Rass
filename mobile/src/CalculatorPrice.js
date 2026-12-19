@@ -150,12 +150,15 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
   const variant = item.variants.length > 1;
   const swap = item.service ? "Сменить услугу" : "Сменить товар";
   const amount = money(prices.cost);
+  const catalog =
+    prices.cost !== prices.catalogPrice
+      ? "В каталоге · " + money(prices.catalogPrice)
+      : null;
   return (
     <Row
       style={{
         backgroundColor: ink,
         paddingHorizontal: compact ? 12 : 16,
-        paddingVertical: 7,
         borderRadius: 18,
         gap: compact ? 6 : 12,
         marginBottom: 7,
@@ -168,13 +171,13 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
           style={{ height: compact ? 54 : 72, borderRadius: 11 }}
         />
       </Tap>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, paddingTop: 2, paddingBottom: 12 }}>
         <Tap
           label={variant ? "Выбрать вариант" : swap}
           accessibilityValue={{ text: name }}
           onPress={() => open(variant ? "variant" : "catalog")}
         >
-          <Row style={{ justifyContent: "flex-start", gap: 4, marginTop: 12 }}>
+          <Row style={{ justifyContent: "flex-start", gap: 4, marginTop: 8 }}>
             <Small b color={white}>
               {name}
             </Small>
@@ -184,12 +187,14 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
         <Tap
           label={blocked ? "Цена товара" : "Изменить цену"}
           accessibilityRole={blocked ? "text" : "button"}
-          accessibilityValue={{ text: amount }}
+          accessibilityValue={{
+            text: catalog ? amount + ". " + catalog : amount,
+          }}
           onPress={blocked ? undefined : edit}
-          style={{ justifyContent: "flex-start" }}
+          style={{ justifyContent: "flex-start", gap: 5 }}
         >
           <T
-            size={compact ? 24 : 30}
+            size={compact ? 24 : 28}
             b
             color={white}
             style={{ letterSpacing: -1 }}
@@ -198,12 +203,12 @@ export function CalculatorProduct({ item, label, open, blocked, ...prices }) {
           >
             {amount}
           </T>
+          {!!catalog && (
+            <Small size={13} color={gold}>
+              {catalog}
+            </Small>
+          )}
         </Tap>
-        {prices.cost !== prices.catalogPrice && (
-          <Small size={13} color={gold}>
-            В каталоге {money(prices.catalogPrice)}
-          </Small>
-        )}
       </View>
       {!blocked && <PriceMenu {...prices} edit={edit} />}
     </Row>

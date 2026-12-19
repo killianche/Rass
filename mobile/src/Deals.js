@@ -2,7 +2,7 @@ import { InboxLink } from "./Notifications";
 import { Basket } from "./Basket";
 import { Assistant } from "./Assistant";
 import { DealActions } from "./DealActions";
-import { DealTimeline } from "./Timeline";
+import { DealTimeline, History } from "./Timeline";
 import { pricingLabels } from "./store.mjs";
 import { DraftsLink } from "./Drafts";
 import { PendingRow, PaymentSummary } from "./Safety";
@@ -11,14 +11,7 @@ import { shift } from "./workday.mjs";
 import { shopInfo } from "./shops.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
-import {
-  ChevronDown,
-  CalendarDays,
-  ChevronRight,
-  CircleAlert,
-  Check,
-  CircleDashed,
-} from "lucide-react-native";
+import { ChevronDown } from "lucide-react-native";
 import {
   T,
   white,
@@ -53,7 +46,6 @@ import {
   soft,
   good,
 } from "./ui";
-import { History } from "./Payments";
 import { sale, Avatar } from "./SaleUI";
 import { day, date, money, summary, dealIndex, dealResults } from "./store.mjs";
 const when = (d) =>
@@ -303,7 +295,6 @@ export function Deals({ navigation, archive = false }) {
     <>
       <Page
         refresh
-        bg={archive ? undefined : "#fff"}
         list={{
           data: list,
           renderItem,
@@ -358,113 +349,6 @@ export function Deals({ navigation, archive = false }) {
         )}
       </Options>
     </>
-  );
-}
-const monthNames = "Янв Фев Мар Апр Май Июн Июл Авг Сен Окт Ноя Дек".split(" ");
-
-function PaymentSteps({ deal, rows, open }) {
-  const { width, fontScale } = useWindowDimensions();
-  const line = deal.deposit
-    ? [{ deposit: true, date: deal.start, rest: 0 }, ...rows]
-    : rows;
-  const focus = line.findIndex((r) => r.rest);
-  const start = Math.max(
-    0,
-    Math.min(line.length - 7, (focus < 0 ? line.length : focus) - 3),
-  );
-  const shown = line.slice(start, start + 7);
-  const precise = rows.some(
-    (r, i) => i > 0 && rows[i - 1].date.slice(0, 7) === r.date.slice(0, 7),
-  );
-  const stack =
-    Math.min(width, 640) / fontScale < (precise ? 44 : 38) * shown.length + 44;
-  const describe = (r) =>
-    r.deposit
-      ? "Первый взнос внесён"
-      : date(r.date, true) +
-        ", " +
-        (!r.rest
-          ? "оплачено"
-          : (r.date < day
-              ? "просрочено "
-              : r.rest < r.value
-                ? "частично оплачено, остаток "
-                : "к оплате ") + money(r.rest));
-  return (
-    <Tap
-      onPress={open}
-      label={"Все даты. " + shown.map(describe).join(". ")}
-      style={{ paddingVertical: 8, gap: 8 }}
-    >
-      <Row adapt>
-        <T b size={13} color={sub}>
-          График платежей
-        </T>
-        <T b size={15} color={rust}>
-          Все даты
-        </T>
-      </Row>
-      <View
-        style={{ flexDirection: stack ? "column" : "row", gap: stack ? 8 : 0 }}
-      >
-        {shown.map((r, i) => {
-          const late = r.rest > 0 && r.date < day;
-          const label = r.deposit
-            ? "Взнос"
-            : precise
-              ? r.date.slice(8) + "." + r.date.slice(5, 7)
-              : monthNames[Number(r.date.slice(5, 7)) - 1];
-          return (
-            <View
-              key={r.deposit ? "deposit" : r.date}
-              style={[
-                !stack && flex,
-                {
-                  alignItems: "center",
-                  gap: 6,
-                  flexDirection: stack ? "row" : "column",
-                },
-              ]}
-            >
-              {!stack && i < shown.length - 1 && (
-                <View
-                  style={{
-                    position: "absolute",
-                    left: "50%",
-                    top: 11,
-                    width: "100%",
-                    height: 2,
-                    backgroundColor: border,
-                  }}
-                />
-              )}
-              <View
-                style={[
-                  styles.center,
-                  {
-                    width: 24,
-                    height: 24,
-                    borderRadius: 12,
-                    backgroundColor: !r.rest ? ink : late ? rust : soft,
-                  },
-                ]}
-              >
-                {!r.rest ? (
-                  <Check color={white} size={15} strokeWidth={3} />
-                ) : late ? (
-                  <CircleAlert color={white} size={16} />
-                ) : r.rest < r.value ? (
-                  <CircleDashed size={16} color={ink} />
-                ) : null}
-              </View>
-              <T center size={12} color={late ? rust : sub}>
-                {stack ? describe(r) : label}
-              </T>
-            </View>
-          );
-        })}
-      </View>
-    </Tap>
   );
 }
 function PaymentTimeline({ deal, rows }) {
@@ -582,7 +466,6 @@ function DealOverview({ deal, s, open, review }) {
   }
   const progress = s.rest ? (100 * s.paid) / deal.total : 100;
   const percent = s.rest ? Math.min(99, Math.round(progress)) : 100;
-  const upcoming = s.rows.find((r) => r.rest && r.date >= day);
   return (
     <>
       <View
@@ -633,29 +516,7 @@ function DealOverview({ deal, s, open, review }) {
           <Small>из {money(deal.total)}</Small>
         </Row>
       </View>
-      <DealTimeline deal={deal} open={open} review={review} />
-      <PaymentSteps deal={deal} rows={s.rows} open={open} />
-      {upcoming && (
-        <Tap onPress={open} style={{ ...styles.line, paddingVertical: 8 }}>
-          <Row adapt>
-            <Row style={{ flexShrink: 1 }}>
-              <CalendarDays size={20} color={sub} />
-              <View style={{ flexShrink: 1, gap: 3 }}>
-                <T b size={16}>
-                  {date(upcoming.date, true)}
-                </T>
-                <T color={sub} size={14}>
-                  {upcoming.date === day ? "Платёж сегодня" : "Следующий взнос"}
-                </T>
-              </View>
-            </Row>
-            <Row>
-              <T b>{money(upcoming.rest)}</T>
-              <ChevronRight size={16} color={sub} />
-            </Row>
-          </Row>
-        </Tap>
-      )}
+      <DealTimeline deal={deal} s={s} open={open} review={review} />
     </>
   );
 }
@@ -883,7 +744,14 @@ export function Deal({ route, navigation }) {
               </>
             )}
             {tab === 1 && <PaymentTimeline deal={d} rows={s.rows} />}
-            {tab === 2 && <History d={d} navigation={navigation} />}
+            {tab === 2 && (
+              <History
+                d={d}
+                schedule={s.rows}
+                navigation={navigation}
+                openSchedule={() => go(1)}
+              />
+            )}
             {tab === 3 && (
               <View style={{ gap: 9, marginTop: 16 }}>
                 {d.lines ? (

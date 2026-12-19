@@ -8,6 +8,7 @@ import {
   moveReceipt,
   closeDeal,
   journal,
+  dealHistory,
   eligible,
 } from "../src/lifecycle.mjs";
 import {
@@ -112,6 +113,16 @@ test("Перенос платежа атомарный, не дублирует 
   assert(!next.deals[1].events.some((x) => x.photo));
   assert.equal(journal(next, d.id)[0].related, dest.id);
   assert.equal(journal(next, dest.id)[0].related, d.id);
+  const sent = dealHistory(next, next.deals[0]).filter((x) =>
+    x.title.includes("Перенос в договор"),
+  );
+  const received = dealHistory(corrected, corrected.deals[1]).filter((x) =>
+    x.title.includes("Зачёт из договора"),
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].value, e.value);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].receiptKey, "edited");
   assert.throws(() => moveReceipt(next, d.id, a));
   assert.throws(() => moveReceipt(db, d.id, { ...a, target: d.id }));
   assert.throws(() => moveReceipt(db, d.id, { ...a, confirmed: false }));
@@ -178,4 +189,46 @@ test("Старые данные сохраняются, магазины изо�
   const shop = editShop(newer.shops[1], { phone: "+70000000012" });
   assert.equal(shop.shop.login, "+70000000087");
   assert.equal(loadStores(JSON.parse(JSON.stringify(newer))).shops.length, 2);
+});
+
+test("История 02 • недоплата, погашение, исправление и возврат", () => {
+  let db = workdayDemo();
+  const late = () =>
+    dealHistory(db, db.deals[0]).filter((x) => x.delayDays != null);
+  const add = (e) => {
+    db = record(db, 124, e);
+  };
+  add({ key: "onTime", date: "2026-12-10", value: 2000 });
+  add({ key: "latePart", date: "2026-12-11", value: 1000 });
+  assert.deepEqual(
+    late().map((x) => [x.date, x.value, x.delayDays, x.settled]),
+    [["2026-12-10", 2000, 6, false]],
+  );
+  add({ key: "paid", date: "2026-12-13", value: 2000 });
+  assert.deepEqual(
+    late().map((x) => [x.value, x.delayDays, x.settled]),
+    [[3000, 3, true]],
+  );
+  add({
+    key: "correct",
+    date: "2026-12-10",
+    value: 2000,
+    replaces: "paid",
+    reason: "Уточнена дата",
+  });
+  assert.deepEqual(
+    late().map((x) => [x.value, x.delayDays, x.settled]),
+    [[1000, 1, true]],
+  );
+  add({
+    key: "cancel",
+    date: "2026-12-10",
+    value: 0,
+    replaces: "correct",
+    reason: "Отмена",
+  });
+  assert.equal(late()[0].value, 2000);
+  assert(!journal(db, 124).some((x) => x.delayDays));
+  db.deals[0].returned = { date: day, paid: 33000 };
+  assert.equal(late().length, 0);
 });

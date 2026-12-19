@@ -5,6 +5,7 @@ import {
   dayAfterMonths,
   validDate,
   summary,
+  receiptsByDate,
   record,
   key,
   money,
@@ -454,17 +455,154 @@ export function closeDeal(db, id, a) {
     ],
   );
 }
+function newestFirst(a, b) {
+  return (
+    (b.date ?? "").localeCompare(a.date ?? "") ||
+    (b.loggedAt || 0) - (a.loggedAt || 0)
+  );
+}
+
+function eventHistory(e, d) {
+  if (e.note)
+    return [
+      {
+        ...e,
+        title: "Разговор",
+        followUp: e.followUp ?? (d.task?.key === e.key ? d.task : null),
+      },
+    ];
+  const rows = [];
+  for (let r = e; r; r = r.previous) {
+    let title = r === e ? "Взнос" : "Исходный взнос";
+    if (r.previous) title = r.value ? "Исправлен платёж" : "Запись отменена";
+    if (r.related)
+      title =
+        (r.transferred ? "Зачёт из договора № " : "Перенос в договор № ") +
+        r.related;
+    rows.push({
+      key: r.key,
+      receiptKey: e.key,
+      superseded: r !== e,
+      title,
+      date: r.recorded ?? r.date,
+      loggedAt: r.loggedAt,
+      actual: r.date,
+      actor: r.actor,
+      method: r.method || "Наличные",
+      value: r.value || r.previous?.value,
+      voided: !r.value,
+      reason: [r.reason, r.memo].filter(Boolean).join(" · "),
+    });
+  }
+  return rows;
+}
+
+// Match summary's FIFO allocation. For a settled row, only the portion
+// still outstanding on the due date was late.
+function delayHistory(deal, schedule) {
+  let threshold = 0;
+  let receipts;
+  return schedule.flatMap((row, index) => {
+    threshold += row.value;
+    if (row.date >= day || !row.value || (deal.returned && row.rest)) return [];
+    const settled = !row.rest;
+    const end = settled ? row.completed : day;
+    if (!end || end <= row.date) return [];
+    let value = row.rest;
+    let closingKey;
+    if (settled) {
+      // Several receipts can share one day. Only the one that crosses
+      // this instalment's threshold gets the final delay.
+      receipts ??= receiptsByDate(deal);
+      let paid = 0,
+        onTime = 0;
+      for (const receipt of receipts) {
+        paid += receipt.value;
+        if (receipt.date <= row.date) onTime = paid;
+        if (paid >= threshold) {
+          closingKey = receipt.key;
+          break;
+        }
+      }
+      value = Math.min(row.value, Math.max(0, threshold - onTime));
+    }
+    if (!value) return [];
+    return [
+      {
+        key: "delay-" + index,
+        date: row.date,
+        delayDays: (Date.parse(end) - Date.parse(row.date)) / 86400000,
+        settled,
+        completed: row.completed,
+        closingKey,
+        title: settled
+          ? "Срок взноса"
+          : value < row.value
+            ? "Недоплата"
+            : "Не оплачено",
+        value,
+      },
+    ];
+  });
+}
+
+export function dealHistory(db, deal, schedule = summary(deal).rows) {
+  const delays = delayHistory(deal, schedule);
+  const payments = deal.events.flatMap((e) => eventHistory(e, deal));
+  const byKey = new Map(
+    payments.filter((x) => x.receiptKey).map((x) => [x.key, x]),
+  );
+  for (const delay of delays) {
+    const closing = delay.closingKey && byKey.get(delay.closingKey);
+    if (closing) (closing.delays ??= []).push(delay);
+  }
+  // Transfers have both an operation and a receipt. Keep the receipt so
+  // its revisions and attachments remain accessible without a duplicate.
+  return [
+    ...(db.operations ?? []).filter((x) => x.id === deal.id && !x.related),
+    ...payments,
+    ...delays,
+    ...contractEntries(deal),
+  ].sort(newestFirst);
+}
+
+function contractEntries(d) {
+  const entries = [];
+  if (d.returned && !d.returned.kind)
+    entries.push({
+      id: d.id,
+      ...d.returned,
+      title: "Полный возврат",
+      type: "Исправления",
+      value: d.returned.paid,
+    });
+  if (d.deposit)
+    entries.push({
+      id: d.id,
+      date: d.start,
+      loggedAt: d.loggedAt,
+      type: "Платежи",
+      title: "Первый взнос",
+      method: d.depositMethod,
+      value: d.deposit,
+      actor: d.actor,
+    });
+  entries.push({
+    id: d.id,
+    date: d.start,
+    loggedAt: d.loggedAt,
+    type: "Продажи",
+    title: "Продажа в рассрочку",
+    value: d.originalTotal ?? d.total,
+    actor: d.actor,
+  });
+
+  return entries;
+}
+
 export function journal(db, id) {
   const entries = [...(db.operations || [])];
   for (const d of db.deals) {
-    if (d.returned && !d.returned.kind)
-      entries.push({
-        id: d.id,
-        ...d.returned,
-        title: "Полный возврат",
-        type: "Исправления",
-        value: d.returned.paid,
-      });
     for (const e of d.events) {
       for (let r = e; r; r = r.previous) {
         if (r.related || r.note) continue;
@@ -489,31 +627,7 @@ export function journal(db, id) {
         });
       }
     }
-    if (d.deposit)
-      entries.push({
-        id: d.id,
-        date: d.start,
-        loggedAt: d.loggedAt,
-        type: "Платежи",
-        title: "Первый взнос",
-        method: d.depositMethod,
-        value: d.deposit,
-        actor: d.actor,
-      });
-    entries.push({
-      id: d.id,
-      date: d.start,
-      loggedAt: d.loggedAt,
-      type: "Продажи",
-      title: "Продажа в рассрочку",
-      value: d.originalTotal ?? d.total,
-      actor: d.actor,
-    });
+    entries.push(...contractEntries(d));
   }
-  return entries
-    .filter((e) => id == null || e.id === id)
-    .sort(
-      (a, b) =>
-        b.date.localeCompare(a.date) || (b.loggedAt || 0) - (a.loggedAt || 0),
-    );
+  return entries.filter((e) => id == null || e.id === id).sort(newestFirst);
 }

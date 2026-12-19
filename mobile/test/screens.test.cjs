@@ -498,6 +498,34 @@ for (const os of ["ios", "android"]) {
     assert.equal(background("Оформить по расчёту"), o.rust);
   });
 
+  test(
+    os +
+      " • калькулятор • полоса прокрутки не перекрывает цены при выборе товара",
+    (t) => {
+      auditScreen(t, os);
+      screen("Calculator");
+      const checkPicker = () => {
+        const sheet = tree.root.findByType("Modal");
+        const scroll = sheet.findByType("ScrollView");
+        assert.equal(scroll.props.showsVerticalScrollIndicator, false);
+        assert.notEqual(scroll.props.scrollEnabled, false);
+        assert.equal(scroll.props.keyboardShouldPersistTaps, "handled");
+      };
+      tap("Выбрать товар или услугу");
+      checkPicker();
+      type("Название или вариант", "iPhone");
+      tap("iPhone 16");
+      tap("Сменить товар");
+      checkPicker();
+      tap("Закрыть");
+      tap("Добавить");
+      checkPicker();
+      act(() => tree.root.findByType("Modal").props.onRequestClose());
+      assert.equal(tree.root.findAllByType("Modal").length, 0);
+      assert.match(txt(tree.root), /iPhone 16/);
+    },
+  );
+
   test(os + " • калькулятор • строки выбора отделены от полей ввода", (t) => {
     auditScreen(t, os);
     screen("Calculator");
@@ -1280,7 +1308,6 @@ for (const os of ["ios", "android"]) {
       assert.equal(o.summary(db.deals[0]).next.value, 3000);
       screen("Deal", { id: 124 });
       tap("История");
-      go("Журнал рассрочки");
       go("Новый график");
       assert(txt(tree.root).includes("До изменения"));
       screen("Deal", { id: 124 });
@@ -2290,7 +2317,7 @@ test("04 • поиск телефона, график внутри догово
   tap("График");
   assert.match(txt(tree.root), /Первый взнос.*10 февраля 2027/);
   tap("История");
-  tap("Детали взноса");
+  tap("Взнос");
   assert.equal(action[0], "ReceiptDetail");
   tap("Товар");
   assert(txt(tree.root).includes("Цена товара"));
@@ -2656,7 +2683,7 @@ if (process.env.RASS_MATRIX === "1")
       "Только с просрочкой",
       "Профиль",
       "10 февраля 2027",
-      "Детали взноса",
+      "Договор",
       "Цена товара",
       "Амир Алиев",
       "Новая договорённость",
@@ -3033,7 +3060,7 @@ if (process.env.RASS_MATRIX === "1")
         screen("Deal", contract);
         if (n === 87) tap("График");
         if (n >= 88) {
-          tap("История");
+          tap("Действия");
           go("Журнал рассрочки");
         }
         if (n === 89) go("Новый график");
@@ -3193,6 +3220,414 @@ test("04 • текст шаблона и пример меняются вмес
 });
 
 for (const os of ["ios", "android"]) {
+  test(os + " • фильтр истории • взносы, просрочки, детали и возврат", (t) => {
+    auditScreen(t, os);
+    const toggle = "Только взносы и просрочки";
+    db = o.record(db, 124, {
+      key: "newSum",
+      replaces: "receipt-124-0",
+      date: "2026-11-10",
+      value: 4200,
+      reason: "Новая сумма",
+      memo: "Внутренняя запись",
+    });
+    db.operations = [{ id: 124, title: "Отсрочка", date: o.day }];
+    const before = JSON.stringify(db);
+    screen("Deal", { id: 124 });
+    tap("История");
+    const all = txt(tree.root);
+    assert.match(all, /Обещал заплатить/);
+    assert.match(all, /Новая сумма.*Исходный взнос/);
+    tap(toggle);
+    const filtered = txt(tree.root);
+    assert.match(
+      filtered,
+      /Сегодня2 просрочки36 дней.*Не оплачено5 000.*Недоплата800/,
+    );
+    assert.match(filtered, /4 200.*Первый взнос15 000/);
+    assert.doesNotMatch(
+      filtered,
+      /Обещал|звонка|Отсрочка|Договор|Внутренняя запись|Новая сумма|Исходный взнос/,
+    );
+    tap("4 200");
+    assert.deepEqual(action, ["ReceiptDetail", { id: 124, edit: "newSum" }]);
+    tap("Обзор");
+    tap("История");
+    assert.equal(txt(tree.root), filtered);
+    tap(toggle);
+    assert.equal(txt(tree.root), all);
+    assert.equal(JSON.stringify(db), before);
+  });
+  test(os + " • фильтр истории • только отменённый взнос, нет аванса", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    Object.assign(d, {
+      deposit: 0,
+      total: 30000,
+      start: o.day,
+      events: [
+        {
+          key: "cancelled",
+          date: o.day,
+          value: 0,
+          previous: { key: "was", date: o.day, value: 900 },
+        },
+        { key: "memo", date: o.day, note: "Проверить позже" },
+      ],
+      task: null,
+    });
+    screen("Deal", { id: d.id });
+    tap("История");
+    const toggle = tree.root.findByType("Switch");
+    act(() => toggle.props.onValueChange(true));
+    assert.match(txt(tree.root), /Взносов и просрочек пока нет/);
+    assert.doesNotMatch(txt(tree.root), /900|Первый взнос|Проверить позже/);
+    act(() => toggle.props.onValueChange(false));
+    assert.match(txt(tree.root), /Запись отменена/);
+  });
+  test(
+    os + " • история 02 • дата, комментарий, обещание, просрочка и график",
+    (t) => {
+      auditScreen(t, os);
+      const id = 124;
+      db = o.conversation(db, id, {
+        key: "history-follow-up",
+        kind: "Обещал заплатить",
+        amount: 5000,
+        date: "2026-12-23",
+        time: "18:00",
+        note: "Переведёт после зарплаты",
+      });
+      const before = JSON.stringify(db);
+      screen("Deal", { id });
+      tap("История");
+      const text = txt(tree.root);
+      assert.match(
+        text,
+        /Сегодня1 просрочка6 днейОбещал заплатить 23 декабря5 000.*Переведёт после зарплаты.*Алина.*16 декабря.*Проверить оплату в 18:00Ранее/,
+      );
+      assert.match(
+        text,
+        /10 дек.*Не оплачено5 000.*10 нояб.*Взнос5 000.*Наличные.*Договор45 000/,
+      );
+      const visibleText = tree.root
+        .findAllByType("Text")
+        .filter((n) => !isHiddenPage(n));
+      const style = (n) =>
+        Object.assign({}, ...[n.props.style].flat(Infinity).filter(Boolean));
+      const textStyle = (label) =>
+        style(visibleText.find((n) => txt(n) === label));
+      assert.equal(textStyle("1 просрочка").color, o.rust);
+      assert.equal(textStyle("Сегодня").color, o.rust);
+      assert.equal(textStyle("6 дней").color, o.rust);
+      assert.equal(textStyle("Не оплачено").color, o.rust);
+      assert.equal(textStyle("Обещал заплатить 23 декабря").fontSize, 17);
+      assert.equal(text.split("Переведёт после зарплаты").length, 2);
+      assert.equal(text.split("23 декабря").length, 2);
+      assert.equal(textStyle("Взнос").fontSize, 14);
+      assert(
+        visibleText.some(
+          (n) => txt(n) === o.money(5000) && style(n).color === o.good,
+        ),
+      );
+      const bars = tree.root
+        .findAllByType("View")
+        .filter((n) => !isHiddenPage(n) && style(n).width === 3);
+      assert(bars.some((n) => style(n).backgroundColor === o.rust));
+      assert(bars.some((n) => style(n).backgroundColor === o.good));
+      tap("1 просрочка");
+      assert.match(txt(tree.root), /10 декабря 2026.*Просрочено 5 000/);
+      assert.equal(JSON.stringify(db), before);
+    },
+  );
+  test(os + " • история 02 • перенос, частичная оплата и завершение", (t) => {
+    auditScreen(t, os);
+    const id = 124;
+    const show = () => {
+      screen("Deal", { id });
+      tap("История");
+      return txt(tree.root);
+    };
+    db = o.conversation(db, id, {
+      key: "promise-on-top",
+      kind: "Обещал заплатить",
+      date: "2026-12-23",
+      time: "18:00",
+      amount: 5000,
+      note: "После зарплаты",
+    });
+    db = o.postpone(db, {
+      id,
+      key: "promise-on-top",
+      from: "2026-12-23",
+      date: "2026-12-28",
+    });
+    db = o.record(db, id, { key: "part-1", date: o.day, value: 2000 });
+    const partial = show();
+    assert.match(
+      partial,
+      /Обещал заплатить 28 декабря5 000.*Осталось по обещанию.*3 000.*После зарплаты/,
+    );
+    assert.match(partial, /10 дек.*Недоплата3 000/);
+    assert.equal(partial.split("После зарплаты").length, 2);
+    db = o.record(db, id, { key: "part-2", date: o.day, value: 3000 });
+    const paid = show();
+    assert.doesNotMatch(
+      paid,
+      /Сегодня1 просрочка|Осталось по обещанию|Проверить оплату|Недоплата/,
+    );
+    assert.match(paid, /Погашено 16 декабря/);
+    assert.equal(paid.split("Задержка 6 дней").length, 2);
+    assert.equal(paid.split("После зарплаты").length, 2);
+    tap("Только взносы и просрочки");
+    assert.doesNotMatch(txt(tree.root), /Обещал|После зарплаты/);
+  });
+  test(os + " • история 02 • несколько просрочек и раскрытие разговора", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    d.events = d.events.filter((e) => e.date === "2026-09-10");
+    d.task = null;
+    db = o.conversation(db, d.id, {
+      key: "call-back",
+      kind: "Не дозвонились",
+      date: "2026-12-17",
+      time: "11:00",
+      note: "Позвонить ещё раз",
+    });
+    screen("Deal", { id: d.id });
+    tap("История");
+    assert.match(
+      txt(tree.root),
+      /Сегодня3 просрочки67 дней.*Не дозвонились.*Позвонить ещё раз/,
+    );
+    assert.equal(txt(tree.root).split("Не оплачено").length, 4);
+    assert.doesNotMatch(txt(tree.root), /Звонок · 17 декабря/);
+    tap("Не дозвонились");
+    assert.match(txt(tree.root), /Алина.*Звонок · 17 декабря в 11:00/);
+    tap("Не дозвонились");
+    tap("Только взносы и просрочки");
+    assert.match(txt(tree.root), /Сегодня3 просрочки67 дней/);
+    assert.doesNotMatch(txt(tree.root), /Позвонить|дозвонились/);
+    tap("Не оплачено");
+    assert.match(txt(tree.root), /10 октября 2026/);
+  });
+  test(os + " • история 02 • 14 декабря оплачено 5 января", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    Object.assign(d, {
+      start: "2026-08-14",
+      deposit: 12000,
+      total: 72000,
+      parts: Array(5).fill(12000),
+      task: null,
+      events: ["11", "10", "09"].map((month) => ({
+        key: month,
+        date: "2026-" + month + "-14",
+        value: 12000,
+      })),
+    });
+    db = o.conversation(db, d.id, {
+      key: "promised",
+      kind: "Обещал заплатить",
+      date: "2026-12-23",
+      time: "18:00",
+      note: "В день зарплаты",
+      amount: 12000,
+    });
+    const previous = o.day;
+    t.after(() => o.setBusinessDay(previous));
+    o.setBusinessDay("2027-01-05");
+    db = o.record(db, d.id, {
+      key: "jan5",
+      date: o.day,
+      value: 12000,
+      method: "Перевод",
+    });
+    screen("Deal", { id: d.id });
+    tap("История");
+    const text = txt(tree.root);
+    assert.match(
+      text,
+      /5 янв.*Взнос.*12 000.*Перевод.*Срок 14 декабря.*Задержка 22 дня.*В день зарплаты.*14 дек.*Срок взноса.*Погашено 5 января/,
+    );
+    assert.doesNotMatch(text, /Сегодня1 просрочка|Не оплачено|Проверить оплату/);
+    tap("Только взносы и просрочки");
+    assert.equal(txt(tree.root).split(o.money(12000)).length - 1, 5);
+    tap("Перевод");
+    assert.deepEqual(action, ["ReceiptDetail", { id: d.id, edit: "jan5" }]);
+  });
+  test(os + " • история 02 • одна фраза на узком экране без просрочки", (t) => {
+    auditScreen(t, os);
+    const rn = mocks["react-native"],
+      old = rn.useWindowDimensions;
+    t.after(() => {
+      rn.useWindowDimensions = old;
+    });
+    rn.useWindowDimensions = () => ({ width: 320, height: 690, fontScale: 1 });
+    const d = db.deals[2];
+    db = o.conversation(db, d.id, {
+      key: "on-time",
+      kind: "Обещал заплатить",
+      amount: 12000,
+      date: "2026-12-23",
+      time: "18:00",
+      note: "Внесёт лично",
+    });
+    screen("Deal", { id: d.id });
+    tap("История");
+    const heading = tree.root
+      .findAllByType("Text")
+      .find((e) => !isHiddenPage(e) && txt(e) === "Обещал заплатить 23 декабря");
+    assert(heading);
+    assert.equal(Object.assign({}, ...heading.props.style).fontSize, 15);
+    assert.equal(heading.props.numberOfLines, undefined);
+    assert.doesNotMatch(txt(tree.root), /Сегодня1 просрочка/);
+    tap("Только взносы и просрочки");
+    assert.doesNotMatch(
+      txt(tree.root),
+      /Внесёт лично|Проверить оплату|Обещал заплатить/,
+    );
+    tap("Только взносы и просрочки");
+    assert.match(txt(tree.root), /Внесёт лично/);
+  });
+  test(os + " • хронология одного договора и смена обещания", (t) => {
+    auditScreen(t, os);
+    db = o.conversation(db, 124, {
+      key: "first-call",
+      kind: "Обещал заплатить",
+      date: "2026-12-23",
+      time: "11:00",
+      amount: 4300,
+      note: "После зарплаты",
+    });
+    db = o.conversation(db, 124, {
+      key: "next-call",
+      kind: "Перезвонить",
+      date: "2026-12-24",
+      time: "12:30",
+      note: "Сверить оплату",
+    });
+    db.deals[1].events.push({
+      key: "other",
+      date: o.day,
+      note: "Чужой разговор",
+    });
+    db.operations = [
+      { id: 123, title: "Чужая операция", date: o.day },
+      {
+        id: 124,
+        title: "Отсрочка",
+        date: "2026-12-12",
+        reason: "По просьбе клиента",
+      },
+    ];
+    const before = JSON.stringify(db);
+    screen("Deal", { id: 124 });
+    tap("История");
+    const text = txt(tree.root);
+    assert.match(
+      text,
+      /Сверить оплату.*Обещал заплатить 23 декабря.*После зарплаты.*4 300.*Отсрочка.*По просьбе клиента.*Взнос.*Первый взнос.*Договор/,
+    );
+    assert.doesNotMatch(text, /Чуж|Журнал рассрочки|История взносов/);
+    assert.equal(text.split("После зарплаты").length, 2);
+    tap("Отсрочка");
+    assert.equal(action[0], "Operation");
+    assert.equal(action[1].entry.id, 124);
+    assert.equal(JSON.stringify(db), before);
+  });
+  test(os + " • хронология исправлений и отмены взноса", (t) => {
+    auditScreen(t, os);
+    const first = db.deals[0].events.find((e) => e.value);
+    db = o.record(db, 124, {
+      key: "fix",
+      date: first.date,
+      value: 4100,
+      replaces: first.key,
+      reason: "Ошибка в сумме",
+    });
+    db = o.record(db, 124, {
+      key: "cancel",
+      date: first.date,
+      value: 0,
+      replaces: "fix",
+      reason: "Дубль записи",
+    });
+    screen("Deal", { id: 124 });
+    tap("История");
+    assert.match(
+      txt(tree.root),
+      /Запись отменена.*Дубль записи.*Исправлен платёж.*Ошибка в сумме.*Исходный взнос/,
+    );
+    tap("Исходный взнос");
+    assert.deepEqual(action, ["ReceiptDetail", { id: 124, edit: "cancel" }]);
+  });
+  test(os + " • мини-график • обещание и платёж по графику независимы", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    Object.assign(d, {
+      start: "2026-08-14",
+      deposit: 0,
+      total: 72000,
+      parts: Array(6).fill(12000),
+      events: ["11", "10", "09"].map((month) => ({
+        key: month,
+        date: "2026-" + month + "-14",
+        value: 12000,
+      })),
+      task: null,
+    });
+    db = o.conversation(db, d.id, {
+      kind: "Обещал заплатить",
+      key: "promise",
+      amount: 12000,
+      date: "2026-12-23",
+      time: "18:00",
+      note: "После зарплаты",
+    });
+    const show = () => {
+      screen("Deal", { id: d.id });
+      return txt(tree.root);
+    };
+    const text = show();
+    assert.match(
+      text,
+      /По договоруГрафик14 нояб.*Оплачено12 000.*14 дек.*Пропущен взнос12 000.*СегодняОбещал оплатить23 дек.*14 янв.*Следующий взнос12 000/,
+    );
+    assert.doesNotMatch(text, /Все даты|График платежей/);
+    db = o.postpone(db, {
+      id: d.id,
+      key: "promise",
+      from: "2026-12-23",
+      date: "2026-12-28",
+    });
+    assert.match(show(), /Обещал оплатить28 дек/);
+    db = o.record(db, d.id, { key: "part", date: o.day, value: 4000 });
+    assert.match(
+      show(),
+      /Недоплата8 000.*Оплачено4 000.*Обещал оплатить28 дек/,
+    );
+    db = o.record(db, d.id, { key: "rest", date: o.day, value: 8000 });
+    assert.doesNotMatch(show(), /Недоплата|Пропущен взнос|Обещал оплатить/);
+    tap("По договору");
+    assert.match(txt(tree.root), /14 января 2027/);
+  });
+  test(os + " • мини-график • сегодня, просроченное обещание и звонок", (t) => {
+    auditScreen(t, os);
+    const d = db.deals[0];
+    d.task.date = o.shift(o.day, -1);
+    d.task.since = o.shift(o.day, -2);
+    d.dates = d.parts.map((_, i) => o.shift(o.day, i - 3));
+    screen("Deal", { id: d.id });
+    assert.match(txt(tree.root), /Срок обещания прошёл.*СегодняК оплате5 000/);
+    d.task.amount = 0;
+    d.task.kind = "Перезвонить";
+    screen("Deal", { id: d.id });
+    assert.doesNotMatch(
+      txt(tree.root),
+      /обещани|Обещал оплатить|Пропущен взнос/,
+    );
+  });
   test(os + " • UX 02 • долг, график, частичная оплата и закрытие", () => {
     mocks["react-native"].Platform.OS = os;
     db = o.workdayDemo();
@@ -3200,19 +3635,20 @@ for (const os of ["ios", "android"]) {
       open = () => screen("Deal", { id: d.id });
     open();
     assert.match(txt(tree.root), /Оплачено 67%/);
-    assert.match(txt(tree.root), /10 дек.*Просрочка6 дней/);
+    assert.match(txt(tree.root), /10 дек.*Пропущен взнос5 000/);
     assert(txt(tree.root).includes("Внесено " + o.money(30000)));
-    assert(
-      txt(tree.root).includes("10 января 2027Следующий взнос" + o.money(5000)),
-    );
-    tap("Все даты");
+    assert(txt(tree.root).includes("10 янв.Следующий взнос" + o.money(5000)));
+    tap("По договору");
     assert.match(txt(tree.root), /Первый взнос/);
     tap("Обзор");
-    tap("Просрочка6 дней");
+    tap("Пропущен взнос");
     assert.match(txt(tree.root), /Первый взнос/);
     d.events.unshift({ key: "ux-6500", value: 6500, date: o.day });
     open();
-    assert.doesNotMatch(txt(tree.root), /Просрочено/);
+    assert.doesNotMatch(
+      txt(tree.root),
+      /Просрочено|Пропущен взнос|Обещал оплатить/,
+    );
     assert(txt(tree.root).includes("Следующий взнос" + o.money(3500)));
     d.events.unshift({ key: "ux-8499", value: 8499, date: o.day });
     open();
@@ -3222,11 +3658,11 @@ for (const os of ["ios", "android"]) {
     assert.match(txt(tree.root), /Оплачено 100%/);
     assert.doesNotMatch(txt(tree.root), /Записать платёж|Следующий взнос/);
     tap("История");
-    tap("Журнал рассрочки");
-    assert.deepEqual(action, ["Journal", { id: d.id }]);
+    assert.doesNotMatch(txt(tree.root), /Журнал рассрочки|История взносов/);
+    assert.match(txt(tree.root), /Договор/);
     d.returned = { paid: 45000 };
     open();
-    assert.doesNotMatch(txt(tree.root), /Оплачено|Все даты/);
+    assert.doesNotMatch(txt(tree.root), /Оплачено|По договоруГрафик/);
   });
   test(
     os + " • UX 02 • длинный график, несколько просрочек и сроки одного месяца",
@@ -3240,13 +3676,9 @@ for (const os of ["ios", "android"]) {
       d.dates = d.parts.map((_, i) => o.shift(o.day, i - 12));
       d.events = [{ key: "ux-9000", value: 9000, date: o.day }];
       screen("Deal", { id: d.id });
-      assert.match(txt(tree.root), /13 дек.*Просрочка3 дня/);
+      assert.match(txt(tree.root), /13 дек.*Пропущено.*3 взноса.*3 000/);
       assert.doesNotMatch(txt(tree.root), /Следующий взнос/);
-      assert.match(
-        txt(tree.root),
-        /09\.1210\.1211\.1212\.1213\.1214\.1215\.12/,
-      );
-      tap("13.12");
+      tap("Пропущено");
       assert.match(txt(tree.root), /4 декабря 2026/);
     },
   );
@@ -3986,6 +4418,18 @@ test("Помощник • из профиля выбор договора, ос
   assert.equal(db.deals[0].task.date, "2026-12-17");
   assert.deepEqual(db.deals.slice(1), start.deals.slice(1));
 });
+test("Хронология • старая версия без даты остаётся доступной", (t) => {
+  auditScreen(t, "ios");
+  assistantFixture();
+  db.deals[0].events[0].previous = { key: "old", value: 7000 };
+  screen("Deal", { id: 124 });
+  tap("История");
+  assert.match(txt(tree.root), /Договор.*Без даты.*Исходный взнос/);
+  tap("Исходный взнос");
+  screen(...action);
+  assert.match(txt(tree.root), /Без даты/);
+  assert.doesNotMatch(txt(tree.root), /Invalid Date/);
+});
 test("Помощник • чужие суммы, двусмысленные запросы, перенос, активная задача и сотрудник", () => {
   const start = assistantFixture();
   screen("Deal", { id: 124 });
@@ -4371,7 +4815,7 @@ for (const platform of ["ios", "android"]) {
       screen("Deal", { id: 124 });
       const graph = tree.root
         .findAllByType("Pressable")
-        .find((b) => b.props.accessibilityLabel?.startsWith("Все даты."));
+        .find((b) => b.props.accessibilityLabel?.startsWith("По договору."));
       const event = (x) => ({ nativeEvent: { pageX: x, pageY: 401 } });
       act(() => {
         graph.props.onTouchStart?.(event(70));
@@ -5616,6 +6060,35 @@ for (const os of ["ios", "android"]) {
       assert(txt(tree.root).includes(o.money(9000)));
     },
   );
+  test(
+    os + " • карточка калькулятора • добавить над товаром, обе цены и отмена",
+    (t) => {
+      auditScreen(t, os);
+      screen("Calculator");
+      tap("Выбрать товар или услугу");
+      tap("Диван");
+      tap("Изменить цену");
+      type("Новая цена, ₽", "52000");
+      tap("Применить");
+      const before = txt(tree.root);
+      assert.match(
+        before,
+        /Товары и услугиДобавитьДиван.*52 000.*В каталоге · 54 000/,
+      );
+      assert.doesNotMatch(before, /Добавить товар/);
+      tap("Добавить");
+      tap("Установка котла");
+      tap("Закрыть");
+      assert.equal(txt(tree.root), before);
+      tap("Добавить");
+      tap("Установка котла");
+      tap("Готово");
+      assert.match(
+        txt(tree.root),
+        /2 позицииДобавитьДиван.*52 000.*Установка котла/,
+      );
+    },
+  );
   test(os + " • корзина • из калькулятора в черновик и обратно", (t) => {
     auditScreen(t, os);
     screen("Calculator");
@@ -5623,7 +6096,7 @@ for (const os of ["ios", "android"]) {
     tap("iPhone 16");
     tap("Меню цены");
     tap("Скидка 10%");
-    tap("Добавить товар");
+    tap("Добавить");
     tap("Установка котла");
     tap("Готово");
     tap("Оформить по расчёту");
@@ -6037,4 +6510,92 @@ for (const os of ["ios", "android"]) {
       assert.match(txt(tree.root), /09:00/);
     },
   );
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • белый фон списка на светлых страницах и закреплённых вкладках", (t) => {
+    auditScreen(t, os);
+    function background(node) {
+      return Object.assign({}, ...[node.props.style].flat(Infinity)).backgroundColor;
+    }
+    function pageColor(name, params) {
+      screen(name, params);
+      return background(tree.root.findAll((node) =>
+        typeof node.type === "string" && background(node) != null
+      )[0]);
+    }
+    const base = pageColor("Deals");
+    assert.equal(base, "#fff");
+    assert.equal(pageColor("Deal", { id: 124 }), base);
+    for (const tab of ["Обзор", "График", "История", "Товар"]) {
+      tap(tab);
+      const scroll = tree.root.findByProps({ testID: "deal-scroll" });
+      assert.equal(background(scroll.children[1]), base);
+    }
+    for (const name of ["DealArchive", "Calculator", "Reports", "More"])
+      assert.equal(pageColor(name), base, name);
+    assert.equal(pageColor("ClientCard", { id: 1 }), o.night);
+    const client = tree.root.findByProps({ testID: "client-scroll" });
+    assert.equal(background(client.children[1]), o.night);
+    db = { ...db, deals: [] };
+    assert.equal(pageColor("Deals"), base);
+  });
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • вкладки договора • одно стекло и доступный выбор без прозрачности", (t) => {
+    auditScreen(t, os);
+    const strip = () => tree.root.findByProps({ testID: "deal-scroll" }).children[1];
+    function checkStrip(glass, label) {
+      const surfaces = strip().findAllByType("GlassView");
+      assert.equal(surfaces.length, glass ? 1 : 0);
+      if (glass) assert.equal(surfaces[0].props.glassEffectStyle, "regular");
+      const tabs = strip().findAllByType("Pressable")
+        .filter((x) => x.props.accessibilityRole === "tab");
+      assert.deepEqual(tabs.map(txt), ["Обзор", "График", "История", "Товар"]);
+      assert.deepEqual(tabs.filter((x) => x.props.accessibilityState.selected).map(txt), [label]);
+    }
+    screen("Deal", { id: 124 });
+    checkStrip(os === "ios", "Обзор");
+    tap("История");
+    checkStrip(os === "ios", "История");
+    act(() => {
+      tree.unmount();
+      tree = create(React.createElement(
+        o.Effects.Provider,
+        { value: { reduceMotion: true, reduceTransparency: true } },
+        React.createElement(Wrapper, { name: "Deal", params: { id: 124 } }),
+      ));
+    });
+    tap("График");
+    checkStrip(false, "График");
+  });
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • калькулятор • стекло для добавления и всей сводки", (t) => {
+    auditScreen(t, os);
+    screen("Calculator");
+    tap("Выбрать товар или услугу");
+    tap("iPhone 16");
+    const surfaces = tree.root.findAllByType("GlassView");
+    const add = surfaces.filter((x) => txt(x) === "Добавить");
+    const totals = surfaces.filter((x) =>
+      /Платёж в месяц.*Взнос.*Остаток.*Наценка.*После первого взноса.*Итого к оплате/.test(txt(x)),
+    );
+    assert.equal(add.length, os === "ios" ? 1 : 0);
+    assert.equal(totals.length, os === "ios" ? 1 : 0);
+    if (os === "ios") {
+      assert.equal(add[0].props.isInteractive, true);
+      assert.equal(totals[0].props.isInteractive, false);
+    }
+    const before = txt(tree.root);
+    tap("Показать даты платежей");
+    assert.match(txt(tree.root.findByType("Modal")), /График платежей/);
+    tap("Закрыть");
+    tap("Добавить товар или услугу");
+    assert.match(txt(tree.root.findByType("Modal")), /Товары и услуги/);
+    tap("Закрыть");
+    assert.equal(txt(tree.root), before);
+  });
 }
