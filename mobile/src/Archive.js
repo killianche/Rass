@@ -202,7 +202,6 @@ export function ArchiveList({ navigation, route }) {
           {!client && (
             <Tabs
               labels={["Все", "Товары", "Услуги"]}
-              counts={[]}
               index={index}
               set={choose}
             />

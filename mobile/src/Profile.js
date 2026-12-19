@@ -162,7 +162,6 @@ export function Profile({ navigation, route }) {
       <Tabs
         labels={["Рассрочки", "Разговоры"]}
         dark
-        counts={[]}
         index={tab}
         set={select}
       />

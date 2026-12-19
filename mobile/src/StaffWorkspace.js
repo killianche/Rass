@@ -327,7 +327,6 @@ export function StaffDeals({ navigation, route }) {
             counts={groups.map((g) => g.length)}
             index={index}
             set={tab}
-            style={{ columnGap: 10, flexWrap: "wrap" }}
           />
           <Row style={{ marginTop: 16 }}>
             <Small b size={12}>

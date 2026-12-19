@@ -28,7 +28,6 @@ export function PriceChoice({ methods, value, set }) {
         <T b>{labels[0]}</T>
       ) : (
         <Tabs
-          segmented
           labels={labels}
           index={methods.indexOf(value)}
           set={(i) => set(methods[i])}

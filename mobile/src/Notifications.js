@@ -147,7 +147,7 @@ export function Notifications({ navigation }) {
       </Bar>
       <Title>Уведомления</Title>
       <Tabs
-        segmented
+        fitLabels
         labels={["Требуют внимания", "Все"]}
         index={tab}
         set={select}

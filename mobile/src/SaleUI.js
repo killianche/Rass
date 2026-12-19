@@ -20,7 +20,7 @@ import {
   Link,
   styles,
   soft,
-  paper,
+  Tabs,
   rust,
   ink,
   sub,
@@ -116,34 +116,12 @@ export function Step({ n, review = false }) {
 }
 export function Choices({ labels, value, set }) {
   return (
-    <Row
-      style={{
-        backgroundColor: soft,
-        padding: 4,
-        gap: 4,
-        borderRadius: 14,
-        flexWrap: "wrap",
-      }}
-    >
-      {labels.map((l) => (
-        <Tap
-          key={l}
-          accessibilityState={{ selected: l === value }}
-          onPress={() => set(l)}
-          style={{
-            flexGrow: 1,
-            paddingHorizontal: 6,
-            paddingVertical: 6,
-            borderRadius: 11,
-            backgroundColor: l === value ? paper : soft,
-          }}
-        >
-          <T b={l === value} size={15} center color={l === value ? ink : sub}>
-            {l}
-          </T>
-        </Tap>
-      ))}
-    </Row>
+    <Tabs
+      fitLabels
+      labels={labels}
+      index={labels.indexOf(value)}
+      set={(i) => set(labels[i])}
+    />
   );
 }
 const local = (iso) => new Date(iso + "T12:00:00");

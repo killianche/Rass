@@ -701,8 +701,6 @@ export function CardTabs({
           index={index}
           set={go}
           dark={dark}
-          glass={pinTabs && !dark}
-          stable
           position={position}
         />
       </View>
@@ -835,27 +833,22 @@ export function Tabs({
   labels,
   index,
   set,
-  dark,
+  dark = false,
   counts,
-  style,
-  stable,
   position,
-  segmented = false,
-  glass = false,
+  fitLabels = false,
 }) {
   const { width, fontScale } = useWindowDimensions();
   const [frames, measure] = useState([]);
-  const pills = segmented || !!position;
   const { reduceMotion } = useContext(Effects);
   const selection = useSharedValue(index);
   React.useEffect(() => {
-    if (segmented && !position)
+    if (!position)
       selection.set(
         reduceMotion ? index : withTiming(index, { duration: 190 }),
       );
-  }, [segmented, index, reduceMotion, position]);
+  }, [index, reduceMotion, position]);
   const ready =
-    pills &&
     index >= 0 &&
     frames.length === labels.length &&
     labels.every((_, i) => frames[i]);
@@ -869,98 +862,79 @@ export function Tabs({
     });
   }
   const accent = dark ? gold : rust;
-  const selectedColor = dark ? "#484744" : glass ? paper : white;
-  const wrap = !glass && width / fontScale < 345;
-  const twoRows =
-    width / fontScale < (glass ? 320 : labels.length === 4 ? 363 : 330);
-  const fourTabSize = glass && width >= 366 ? 13.5 : 13;
-  const tabs = (
-    <Row
-      style={[
-        {
-          borderBottomWidth: 1,
-          borderColor: dark ? "#ffffff24" : border,
-          gap: 12,
-          flexWrap: "wrap",
-        },
-        counts && { justifyContent: "flex-start", gap: 23 },
-        wrap && { justifyContent: "flex-start", columnGap: 16, rowGap: 0 },
-        style,
-        pills && {
-          backgroundColor: glass ? "#36445e0d" : dark ? "#2b2c2b" : soft,
-          borderBottomWidth: 0,
+  const selectedColor = dark ? "#484744" : paper;
+  const size =
+    labels.length >= 4
+      ? width >= 366
+        ? 13.5
+        : 13
+      : labels.length === 3
+        ? 14
+        : 15;
+  // Keep short tabs equal. Let longer choices and counts wrap at label boundaries.
+  const natural = fitLabels || !!counts || labels.length > 4;
+  const basis = natural ? "auto" : width / fontScale < 320 ? "50%" : 0;
+  return (
+    <Surface
+      dark={dark}
+      interactive={false}
+      style={{ borderRadius: 28, marginVertical: 4, flexShrink: 0 }}
+    >
+      <Row
+        style={{
+          backgroundColor: dark ? "#ffffff0d" : "#36445e0d",
           borderRadius: 28,
           padding: 3,
           gap: 0,
-          marginVertical: glass ? 0 : 4,
-        },
-      ]}
-    >
-      {ready && (
-        <SelectionPill
-          position={position || selection}
-          frames={frames}
-          color={selectedColor}
-        />
-      )}
-      {labels.map((s, i) => (
-        <Tap
-          key={s}
-          testID={
-            position
-              ? "card-tab-" + i + (index === i ? "-active" : "")
-              : undefined
-          }
-          onLayout={pills ? (e) => save(i, e) : undefined}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: i === index }}
-          onPress={() => set(i)}
-          style={
-            pills
-              ? {
-                  flexGrow: 1,
-                  flexBasis: twoRows ? "50%" : 0,
-                  minHeight: 48,
-                  paddingHorizontal: 3,
-                  paddingVertical: 6,
-                  borderRadius: 24,
-                  backgroundColor:
-                    !ready && i === index ? selectedColor : "transparent",
-                }
-              : {
-                  borderBottomWidth: 2,
-                  borderColor: !ready && i === index ? accent : "transparent",
-                  minHeight: 48,
-                  paddingVertical: 8,
-                  marginBottom: -1,
-                }
-          }
-        >
-          <T
-            center={pills}
-            size={
-              pills
-                ? labels.length === 4
-                  ? fourTabSize
-                  : labels.length === 3
-                    ? 14
-                    : 15
-                : 16
+          flexWrap: "wrap",
+          alignItems: "stretch",
+        }}
+      >
+        {ready && (
+          <SelectionPill
+            position={position || selection}
+            frames={frames}
+            color={selectedColor}
+          />
+        )}
+        {labels.map((label, i) => (
+          <Tap
+            key={label}
+            testID={
+              position
+                ? "card-tab-" + i + (index === i ? "-active" : "")
+                : undefined
             }
-            b={pills || stable || i === index}
-            color={i === index ? accent : dark ? dim : pills ? ink : sub}
+            onLayout={(e) => save(i, e)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: i === index }}
+            onPress={() => set(i)}
+            style={{
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: basis,
+              maxWidth: "100%",
+              minHeight: 48,
+              minWidth: 48,
+              paddingHorizontal: natural ? 7 : 3,
+              paddingVertical: 6,
+              borderRadius: 24,
+              backgroundColor:
+                !ready && i === index ? selectedColor : "transparent",
+            }}
           >
-            {s}
-            {counts?.[i] != null ? " " + counts[i] : ""}
-          </T>
-        </Tap>
-      ))}
-    </Row>
-  );
-  if (!glass) return tabs;
-  return (
-    <Surface interactive={false} style={{ borderRadius: 28, marginVertical: 4 }}>
-      {tabs}
+            <T
+              center
+              b
+              size={size}
+              color={i === index ? accent : dark ? dim : ink}
+            >
+              {label}
+              {counts?.[i] != null ? " " + counts[i] : ""}
+            </T>
+          </Tap>
+        ))}
+      </Row>
     </Surface>
   );
 }

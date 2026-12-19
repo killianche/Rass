@@ -135,11 +135,9 @@ function Tools({ navigation, calendar = false }) {
 function Period({ period, set }) {
   return (
     <Tabs
-      segmented
       labels={["Сегодня", "7 дней", "За месяц"]}
       index={period}
       set={set}
-      style={{ justifyContent: "space-between" }}
     />
   );
 }

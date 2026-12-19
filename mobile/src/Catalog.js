@@ -393,7 +393,6 @@ export function Catalog({ navigation, route, staffHeader }) {
               setCategory("");
               choose(i);
             }}
-            counts={[]}
           />
         )}
       <Row adapt style={{ marginVertical: 9 }}>

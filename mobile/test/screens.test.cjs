@@ -6599,3 +6599,83 @@ for (const os of ["ios", "android"]) {
     assert.equal(txt(tree.root), before);
   });
 }
+
+for (const os of ["ios", "android"]) {
+  test(
+    os + " • общие переключатели • период, журнал и карточка клиента",
+    (t) => {
+      auditScreen(t, os);
+      function verify(labels, selected, scheme = "light") {
+        const buttons = tree.root
+          .findAllByType("Pressable")
+          .filter(
+            (x) =>
+              x.props.accessibilityRole === "tab" && labels.includes(txt(x)),
+          );
+        assert.deepEqual(buttons.map(txt), labels);
+        assert.deepEqual(
+          buttons.filter((b) => b.props.accessibilityState.selected).map(txt),
+          [selected],
+        );
+        const tracks = tree.root
+          .findAllByType("GlassView")
+          .filter((x) => txt(x) === labels.join(""));
+        assert.equal(tracks.length, os === "ios" ? 1 : 0);
+        if (tracks.length) {
+          assert.equal(tracks[0].props.colorScheme, scheme);
+          assert.equal(tracks[0].props.glassEffectStyle, "regular");
+        }
+      }
+      const periods = ["Сегодня", "7 дней", "За месяц"];
+      screen("Reports");
+      verify(periods, "7 дней");
+      tap("За месяц");
+      tap("Все записи");
+      screen(...action);
+      verify(periods, "За месяц");
+      tap("Сегодня");
+      verify(periods, "Сегодня");
+      screen("Calendar");
+      tap("Получено");
+      verify(["По графику", "Получено"], "Получено");
+      screen("Tasks");
+      tap("Позже");
+      verify(["Сегодня", "Позже", "Готово"], "Позже");
+      screen("Journal");
+      tap("7 дней");
+      verify(["Всё время", "7 дней", "Сегодня"], "7 дней");
+      verify(["Все", "Платежи", "Условия", "Исправления", "Продажи"], "Все");
+      screen("ClientCard", { id: 1 });
+      tap("Разговоры");
+      verify(["Рассрочки", "Разговоры", "Премиум"], "Разговоры", "dark");
+      screen("Calculator");
+      tap("Выбрать товар или услугу");
+      tap("Услуги");
+      verify(["Все", "Товары", "Услуги"], "Услуги");
+      t.after(() => {
+        accountTest = undefined;
+      });
+      accountTest = { inbox: { rows: [], reload: () => {} } };
+      screen("Notifications");
+      tap("Все");
+      verify(["Требуют внимания", "Все"], "Все");
+    },
+  );
+}
+
+test("Период отчёта • без прозрачности сохраняет выбор и открывает продажи", (t) => {
+  auditScreen(t, "ios");
+  act(() => {
+    tree = create(
+      React.createElement(
+        o.Effects.Provider,
+        { value: { reduceTransparency: true, reduceMotion: true } },
+        React.createElement(Wrapper, { name: "Reports", params: {} }),
+      ),
+    );
+  });
+  assert.equal(tree.root.findAllByType("GlassView").length, 0);
+  tap("Сегодня");
+  tap("Продажи");
+  assert.deepEqual(action, ["Ledger", { sales: true, period: 0 }]);
+});
