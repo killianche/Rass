@@ -48,22 +48,13 @@ const info = {
   trash: [Trash2, "Переместить в корзину. Действующие договоры сохранятся."],
   restore: [RotateCcw, "Вернуть в каталог без публикации."],
 };
-export function Status({ item }) {
-  const state = statusOf(item),
-    Icon = { shown: Eye, hidden: EyeOff, disabled: Power, trash: Trash2 }[
-      state
-    ];
+export function StatusBadge({ state }) {
+  const Icon =
+    { shown: Eye, hidden: EyeOff, disabled: Power, trash: Trash2 }[state] ??
+    EyeOff;
   const color =
     state === "shown" ? "#286453" : state === "disabled" ? rust : sub;
-  return (
-    <Row style={{ justifyContent: "flex-start", gap: 5 }}>
-      <Icon size={15} color={color} />
-      <Small color={color} size={14}>
-        {statuses[state]}
-        {item.service ? " · Услуга" : ""}
-      </Small>
-    </Row>
-  );
+  return <Icon accessible={false} size={16} color={color} />;
 }
 export function showcaseList(db) {
   const items = storefront(db);

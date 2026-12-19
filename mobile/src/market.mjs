@@ -87,7 +87,12 @@ export function searchCatalog(
   );
   if (!order) return result;
   if (order === 3)
-    return result.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+    return result.sort((a, b) => {
+      const script = (name) => (/^[а-яё]/i.test(name) ? 1 : 0);
+      return (
+        script(a.name) - script(b.name) || a.name.localeCompare(b.name, "ru")
+      );
+    });
   const prices = new Map(result.map((i) => [i, displayPrice(i).price]));
   return result.sort((a, b) => {
     let x = prices.get(a),

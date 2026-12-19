@@ -43,13 +43,9 @@ import {
   X,
   Search,
   FileSearch,
-  Heater,
-  Wrench,
-  Box,
-  Laptop,
-  Sofa,
   Check,
 } from "lucide-react-native";
+import { catalogArt } from "./catalog-art";
 export const Effects = React.createContext({
   reduceMotion: false,
   reduceTransparency: false,
@@ -1466,15 +1462,14 @@ const pics = [
 ];
 export function Thumb({ item, size = 57, style }) {
   const imageSource = useStore()?.imageSource;
-  const Icon =
-    { heat: Heater, tool: Wrench, laptop: Laptop, sofa: Sofa }[item.icon] ||
-    Box;
+  const [failedPhoto, markFailed] = useState(null);
   const photo =
     typeof item.photo === "string"
       ? imageSource
         ? imageSource(item.photo)
         : { uri: item.photo }
       : pics[item.photo];
+  const hasPhoto = !!photo && failedPhoto !== item.photo;
   return (
     <View
       style={[
@@ -1482,26 +1477,23 @@ export function Thumb({ item, size = 57, style }) {
         {
           width: size,
           height: size,
-          backgroundColor: photo ? "white" : "#f1e6d8",
+          backgroundColor: hasPhoto ? "white" : "#f6f6f7",
           borderRadius: Math.min(15, size * 0.21),
           overflow: "hidden",
         },
         style,
       ]}
     >
-      {photo ? (
-        <Image
-          resizeMode="contain"
-          source={photo}
-          style={{ width: "92%", height: "92%" }}
-        />
-      ) : (
-        <Icon
-          size={Math.min(32, size * 0.51)}
-          strokeWidth={1.6}
-          color="#90552e"
-        />
-      )}
+      <Image
+        accessible={false}
+        resizeMode="contain"
+        source={hasPhoto ? photo : catalogArt(item)}
+        onError={hasPhoto ? () => markFailed(item.photo) : undefined}
+        style={{
+          width: hasPhoto ? "92%" : "76%",
+          height: hasPhoto ? "92%" : "76%",
+        }}
+      />
     </View>
   );
 }

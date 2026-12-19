@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const opts = {
   stdin: {
     contents:
-      'export * from "./src/Notifications";export * from "./src/Timeline";export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
+      'export * from "./src/Notifications";export * from "./src/Timeline";export * from "./src/Drafts";export * from "./src/safetySamples";export * from "./src/Safety";export * from "./src/Archive";export * from "./src/archiveSamples";export * from "./test/legacy.mjs";export * from "./src/StaffWorkspace"; export * from "./src/employeeSamples"; export * from "./src/Welcome"; export * from "./src/Team";export * from "./src/Lifecycle";export * from "./src/Settings";export * from "./src/shops.mjs";export * from "./src/WorkdayScreens";export * from "./src/workday.mjs";export * from "./src/Clients";export * from "./src/Checkout";export * from "./src/Payments";export * from "./src/Deals"; export * from "./src/Catalog";export * from "./src/CatalogGrid";export * from "./src/Calculator"; export * from "./src/Profile"; export * from "./src/More";export * from "./src/store.mjs";export * from "./src/ui";',
     resolveDir: require("path").resolve(__dirname, ".."),
   },
   bundle: true,
@@ -237,6 +237,10 @@ function tap(t) {
   });
   check();
 }
+function catalogFilter(name) {
+  tap("Фильтры");
+  tap(name);
+}
 function showOverdue() {
   tap("Сортировка");
   tap("Только с просрочкой");
@@ -282,7 +286,7 @@ for (let os of ["ios", "android"])
       assert(txt(tree.root).includes("Проверка"));
       assert(!txt(tree.root).includes("Как считается балл"));
       screen("Catalog");
-      tap("Категория");
+      catalogFilter("Категория");
       tap("Услуги");
       tap("Монтаж отопления");
       screen(...action);
@@ -2126,7 +2130,7 @@ test("Архив • 17 состояний на четырёх ширинах iO
         if (key === "arPerson")
           assert(!text.includes("Остаток в нашем магазине"));
         if (key === "arCatalog")
-          assert.equal(tree.root.findAllByType(o.ProductRow).length, 5);
+          assert.equal(tree.root.findAllByType(o.CatalogTile).length, 5);
         if (key === "arList") {
           tap("Услуги");
           assert(!txt(tree.root).includes("iPhone 16"));
@@ -2180,8 +2184,9 @@ test("Архив • отмена возвращает исходный поис
   assert(!txt(tree.root).includes("Архив"));
   assert.equal(o.lookup(db, "iPhone 16").items.length, 0);
   screen("Catalog");
-  tap("Категория");
+  catalogFilter("Категория");
   tap("Товары");
+  tap("Поиск");
   type("Название или вариант", "128 ГБ");
   act(() =>
     tree.update(
@@ -2191,7 +2196,7 @@ test("Архив • отмена возвращает исходный поис
       }),
     ),
   );
-  tap("Категория");
+  catalogFilter("Категория");
   tap("Услуги");
   type("Название или вариант", "Монтаж");
   tap("Отменить");
@@ -2985,7 +2990,7 @@ if (process.env.RASS_MATRIX === "1")
       if (n <= 42) {
         screen("Catalog");
         if (n > 40) {
-          tap("Категория");
+          catalogFilter("Категория");
           tap(n === 41 ? "Товары" : "Услуги");
         }
         return;
@@ -6349,22 +6354,15 @@ for (const os of ["ios", "android"]) {
       rn.useWindowDimensions = dimensions;
     });
     screen("Catalog");
-    function button(label) {
-      const surface = tree.root
-        .findAllByType(o.Surface)
-        .find((e) => txt(e) === label);
-      assert(surface, label);
-      const control = surface.findByType("Pressable");
-      assert.equal(control.props.accessibilityRole, "button");
-      assert.equal(control.props.accessibilityLabel, label);
-      tap(label);
-    }
-    button("Выбрать");
+    assert.equal(tree.root.findByType(mocks["react-native"].FlatList).props.numColumns, 1);
+    catalogFilter("Выбрать несколько");
     tap("iPhone 16");
     assert.match(txt(tree.root), /Выбрано 1 из/);
-    button("Отмена");
+    const cancel = tree.root.findAllByType(o.Surface).find((e) => txt(e) === "Отмена");
+    assert.equal(cancel.findByType("Pressable").props.accessibilityLabel, "Отмена");
+    tap("Отмена");
     assert(tree.root.findByProps({ accessibilityLabel: "Новая позиция" }));
-    button("Выбрать");
+    catalogFilter("Выбрать несколько");
     assert.match(txt(tree.root), /Выбрано 0 из/);
   });
   test(
@@ -6373,27 +6371,28 @@ for (const os of ["ios", "android"]) {
     (t) => {
       auditScreen(t, os);
       screen("Catalog");
-      tap("Выбрать");
+      catalogFilter("Выбрать несколько");
       tap("Выбрать все");
+      tap("Поиск");
       type("Название или вариант", "iPhone 16");
       tap("Действия · 1");
       tap("Показать на витрине");
       tap("Показать на витрине · 1");
       const phone = () => db.items.find((i) => i.name === "iPhone 16");
       assert.equal(phone().visibility, "shown");
-      tap("Все статусы");
+      catalogFilter("Статус");
       tap("Витрина");
       assert(txt(tree.root).includes("Предпросмотр для клиента · 1"));
       screen("Catalog");
-      tap("Выбрать");
+      catalogFilter("Выбрать несколько");
       tap("iPhone 16");
       tap("Действия · 1");
       tap("Удалить");
       tap("Удалить · 1");
       assert(phone().archivedAt);
-      tap("Все статусы");
+      catalogFilter("Статус");
       tap("В корзине");
-      tap("Выбрать");
+      catalogFilter("Выбрать несколько");
       tap("Выбрать все");
       tap("Действия · 1");
       tap("Восстановить");
@@ -6415,7 +6414,7 @@ test("Каталог • старые варианты сохраняются б
 test("Массовые цены • у услуги без цены спрашиваем сумму в калькуляторе", (t) => {
   auditScreen(t, "ios");
   screen("Catalog");
-  tap("Выбрать");
+  catalogFilter("Выбрать несколько");
   tap("Установка котла");
   tap("Действия · 1");
   tap("Изменить цены");
@@ -7127,15 +7126,15 @@ for (const os of ["ios", "android"]) {
           {},
           ...node.props.style({ pressed: false }).flat(Infinity),
         );
-      const category = () =>
-        tree.root.findByProps({ accessibilityLabel: "Категория" });
+      const category = () => tree.root.findByProps({accessibilityLabel:"Изменить фильтры"});
       assert.doesNotMatch(txt(tree.root), /Ещё|Витрина|Позиций ·|Корзина/);
-      for (const name of ["Статус", "Категория", "Порядок"]) {
-        const filter = tree.root.findByProps({ accessibilityLabel: name });
+      tap("Фильтры");
+      for (const name of ["Статус", "Категория"]) {
+        const filter = row(name);
         assert.ok(style(filter).minHeight >= 48);
-        assert.equal(filter.findAllByType("GlassView").length, 0);
-        assert.equal(filter.findAllByType("ChevronDown").length, 0);
+        assert.equal(filter.findAllByType("ChevronRight").length, 0);
       }
+      tap("Закрыть");
       const checkSelection = (name) => {
         const panel = sheet().findByProps({ testID: "sheet-panel" });
         assert.equal(Object.assign({}, ...panel.props.style).backgroundColor, o.paper);
@@ -7152,7 +7151,7 @@ for (const os of ["ios", "android"]) {
         assert.ok(style(selected).backgroundColor);
         assert.ok(style(selected).borderRadius >= 10);
       };
-      tap("Категория");
+      catalogFilter("Категория");
       checkSelection("Все категории");
       for (const name of ["Все категории", "Товары", "Услуги"]) {
         assert.equal(txt(row(name)), name);
@@ -7167,41 +7166,41 @@ for (const os of ["ios", "android"]) {
       assert.equal(row("Услуги"), undefined);
       act(() => row("Товары").props.onPress());
       assert.equal(tree.root.findAllByType("Modal").length, 0);
-      assert.equal(category().props.accessibilityValue.text, "Товары");
-      assert.equal(tree.root.findAllByType(o.ProductRow).length, 5);
+      assert.equal(txt(category()), "Товары");
+      assert.equal(tree.root.findAllByType(o.CatalogTile).length, 5);
       assert.equal(txt(tree.root).match(/Товары/g)?.length, 1);
       assert.doesNotMatch(txt(tree.root), /Монтаж отопления|Установка котла/);
-      tap("Категория");
+      catalogFilter("Категория");
       checkSelection("Товары");
       tap("Услуги");
       assert.doesNotMatch(txt(tree.root), /iPhone 16/);
-      assert.equal(tree.root.findAllByType(o.ProductRow).length, 2);
+      assert.equal(tree.root.findAllByType(o.CatalogTile).length, 2);
       assert.match(txt(tree.root), /Монтаж отопления/);
-      tap("Категория");
+      catalogFilter("Категория");
       checkSelection("Услуги");
       type("Найти категорию", "zzz");
       assert.match(txt(sheet()), /Категория не найдена/);
       act(() => sheet().props.onRequestClose());
-      assert.equal(category().props.accessibilityValue.text, "Услуги");
-      tap("Порядок");
-      checkSelection("По умолчанию");
+      assert.equal(txt(category()), "Услуги");
+      tap("Сортировка");
+      checkSelection("По названию");
       tap("Сначала дороже");
       const list = txt(tree.root);
       assert.ok(
         list.indexOf("Установка котла") < list.indexOf("Монтаж отопления"),
       );
-      tap("Порядок");
+      tap("Сортировка");
       checkSelection("Сначала дороже");
       tap("Закрыть");
-      tap("Все статусы");
+      catalogFilter("Статус");
       checkSelection("Все статусы");
       tap("Скрыто");
-      tap("Статус");
+      catalogFilter("Статус");
       checkSelection("Скрыто");
       tap("Все статусы");
-      tap("Все статусы");
+      catalogFilter("Статус");
       tap("В корзине");
-      tap("Статус");
+      catalogFilter("Статус");
       checkSelection("В корзине");
       tap("Закрыть");
       assert.equal(JSON.stringify(db.items), before);
@@ -7266,7 +7265,7 @@ test("Каталог • категории без стекла при сниж�
       React.createElement(Wrapper, { name: "Catalog", params: {} }),
     ));
   });
-  tap("Категория");
+  catalogFilter("Категория");
   const modal = tree.root.findByType("Modal");
   const panel = modal.findByProps({ testID: "sheet-panel" });
   assert.equal(Object.assign({}, ...panel.props.style).backgroundColor, o.paper);
@@ -7347,5 +7346,67 @@ for (const os of ["ios", "android"]) {
       tap(name);
       assert.equal(action[0], route);
     }
+  });
+}
+
+for (const os of ["ios", "android"]) {
+  test(os + " • сетка каталога • поиск, возврат и удержание", (t) => {
+    auditScreen(t, os);
+    screen("Catalog");
+    const tiles = () => tree.root.findAllByProps({ testID: "catalog-tile" })
+      .filter((n) => n.type === "Pressable");
+    const list = () => tree.root.findByType(mocks["react-native"].FlatList);
+    assert.equal(list().props.numColumns, 2);
+    assert.equal(tiles().length, db.items.length);
+    assert.equal(tree.root.findAllByType("TextInput").length, 0);
+    assert.doesNotMatch(txt(tree.root), /Выбрать|Витрина|Корзина|Все статусы|Категория|Порядок/);
+    assert.match(txt(tree.root), /КаталогПо названию/);
+    const phone = tiles().find((p) => txt(p).includes("iPhone 16"));
+    assert.equal(tiles()[0].props.accessibilityLabel, "iPhone 16");
+    assert.match(phone.props.accessibilityValue.text, /Скрыто/);
+    assert.match(txt(phone), /от 60 000/);
+    tap("Поиск");
+    type("Название или вариант", "256 ГБ");
+    assert.equal(tiles().length, 1);
+    tap("iPhone 16");
+    assert.equal(action[0], "Item");
+    assert.equal(action[1].variant, 1);
+    tap("Закрыть поиск");
+    assert.equal(tiles().length, db.items.length);
+    act(() => tiles()[0].props.onLongPress());
+    assert.match(txt(tree.root), /Выбрано 1 из/);
+    assert.equal(tiles()[0].props.accessibilityState.checked, true);
+    tap("Отмена");
+    assert.ok(!tiles()[0].props.accessibilityState?.checked);
+    screen("Catalog", {clientId: 1});
+    assert.equal(tiles().length, 0);
+    assert.ok(tree.root.findByProps({accessibilityLabel: "Названия и варианты"}));
+  });
+  test(os + " • иллюстрации каталога • фото, категория и запасной значок", (t) => {
+    auditScreen(t, os);
+    const artwork = (item) => {
+      act(() => {
+        if (tree) tree.unmount();
+        tree = create(React.createElement(o.Thumb, {item}));
+      });
+      return tree.root.findByType("Image").props.source;
+    };
+    const laptop = artwork({name: "MacBook Air"});
+    const repair = artwork({name: "Монтаж отопления", service: true});
+    const phone = artwork({name: "iPhone 16"});
+    const unknown = artwork({name: "X-100"});
+    assert.equal(new Set([laptop, repair, phone, unknown]).size, 4);
+    assert.equal(artwork({name:"X-100",market:{category:"Ноутбуки"}}), laptop);
+    assert.equal(artwork({name:"X-100",service:true}), repair);
+    assert.equal(artwork({name:"Ремонт смартфонов",service:true}), repair);
+    const photo = artwork({name:"iPhone",photo:0});
+    assert.ok(photo !== phone && photo === artwork({name:"Диван",photo:0}));
+    assert.deepEqual(artwork({name:"Котёл",photo:"file:///photo.jpg"}),{uri:"file:///photo.jpg"});
+    act(() => tree.root.findByType("Image").props.onError());
+    const backup = tree.root.findByType("Image").props.source;
+    assert.ok(backup === artwork({name:"Котёл"}));
+    assert.ok(backup !== artwork({name:"Диван"}));
+    const catalog = ["Котёл", "Гаечный ключ", "Термометр", "Радиатор", "Стиральная машина", "Холодильник", "Кондиционер"];
+    assert.equal(new Set(catalog.map(name => artwork({name}))).size, catalog.length);
   });
 }

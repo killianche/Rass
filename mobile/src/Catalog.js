@@ -1,16 +1,11 @@
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePreventRemove } from "@react-navigation/native";
-import { CatalogActions, showcaseList, Status } from "./CatalogActions";
+import { CatalogTile, CatalogToolbar, FilterEntry } from "./CatalogGrid";
+import { CatalogActions, showcaseList } from "./CatalogActions";
 import { statusOf, statuses } from "./bulk.mjs";
 import React, { useState } from "react";
 import { View, useWindowDimensions } from "react-native";
-import {
-  Plus,
-  Minus,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react-native";
+import { Plus, Minus, Check, ChevronRight } from "lucide-react-native";
 import { PickSeveral, selectionParams } from "./Basket";
 import { rubles } from "./rubles.mjs";
 import {
@@ -72,16 +67,7 @@ import {
   dark,
 } from "./MarketFields";
 export { Editor } from "./MarketEditor";
-export function ProductRow({
-  item,
-  qty,
-  variant = 0,
-  choose,
-  picker,
-  price,
-  manage,
-  checked,
-}) {
+export function ProductRow({ item, qty, variant = 0, choose, picker, price }) {
   const [label, value] = item.variants[variant],
     meta = variantRow(item, variant);
   const listed = displayPrice(item);
@@ -103,33 +89,12 @@ export function ProductRow({
   const row = (
     <Row adapt>
       <Row style={{ flexShrink: 1, gap: 12, justifyContent: "flex-start" }}>
-        {checked !== undefined && (
-          <View
-            style={[
-              styles.center,
-              {
-                width: 23,
-                height: 23,
-                borderWidth: 1,
-                borderColor: checked ? ink : sub,
-                borderRadius: 12,
-                backgroundColor: checked ? ink : "#fff",
-              },
-            ]}
-          >
-            {checked && <Check size={16} color="#fff" />}
-          </View>
-        )}
         <Thumb item={item} size={picker ? 48 : 57} />
         <View style={{ gap: 5, flexShrink: 1 }}>
           <T b>{item.name}</T>
-          {manage ? (
-            <Status item={item} />
-          ) : (
-            <Small color={muted} size={14}>
-              {detail}
-            </Small>
-          )}
+          <Small color={muted} size={14}>
+            {detail}
+          </Small>
         </View>
       </Row>
       <Row
@@ -137,8 +102,7 @@ export function ProductRow({
           { flexShrink: 1 },
           !stacked && !!amount && { flexShrink: 0, maxWidth: "45%" },
           stacked && {
-            paddingLeft:
-              (picker ? 48 : 57) + 12 + (checked !== undefined ? 35 : 0),
+            paddingLeft: (picker ? 48 : 57) + 12,
           },
         ]}
       >
@@ -153,8 +117,7 @@ export function ProductRow({
               ? (!qty && !picker && listed.from ? "от " : "") + money(amount)
               : "По договорённости"}
           </T>
-          {empty &&
-          (!manage || !["disabled", "trash"].includes(statusOf(item))) ? (
+          {empty ? (
             <Small size={14} color={rust}>
               Нет в наличии
             </Small>
@@ -165,21 +128,13 @@ export function ProductRow({
             <Small>за {item.unit}</Small>
           ) : null}
         </View>
-        {choose && !picker && checked === undefined && (
-          <ChevronRight color={ink} size={16} />
-        )}
+        {choose && !picker && <ChevronRight color={ink} size={16} />}
       </Row>
     </Row>
   );
   const style = [styles.line, { paddingVertical: 13, borderColor: line }];
   return choose ? (
-    <Tap
-      style={style}
-      onPress={choose}
-      {...(checked !== undefined
-        ? { accessibilityRole: "checkbox", accessibilityState: { checked } }
-        : {})}
-    >
+    <Tap style={style} onPress={choose}>
       {row}
     </Tap>
   ) : (
@@ -220,13 +175,14 @@ const orders = [
   { label: "По умолчанию", short: "Порядок" },
   { label: "Сначала дешевле", short: "Дешевле" },
   { label: "Сначала дороже", short: "Дороже" },
-  { label: "По алфавиту", short: "А–Я" },
+  { label: "По названию", short: "А–Я" },
 ];
 export function Catalog({ navigation, route, staffHeader }) {
   const { db } = useStore(),
     [q, search] = useState(""),
     [category, setCategory] = useState(""),
-    [order, sort] = useState(0),
+    [order, sort] = useState(route.params?.clientId ? 0 : 3),
+    [searching, setSearching] = useState(false),
     [popup, open] = useState(""),
     [keyword, query] = useState("");
   const clientId = route.params?.clientId,
@@ -265,7 +221,11 @@ export function Catalog({ navigation, route, staffHeader }) {
       ? [...categoryNames].filter((name) => normalize(name).includes(needle))
       : [];
   const selected = selection ? items.filter((i) => selection.has(i.id)) : [];
-  const selectionLabel = selection ? "Отмена" : "Выбрать";
+  const columns = clientId || width / fontScale < 320 ? 1 : 2;
+  function closeSearch() {
+    search("");
+    setSearching(false);
+  }
   React.useEffect(() => {
     if (selection && selected.length !== selection.size)
       select(new Set(selected.map((i) => i.id)));
@@ -281,9 +241,10 @@ export function Catalog({ navigation, route, staffHeader }) {
     search("");
     select(null);
   }
-  usePreventRemove(!!selection || trash, () => {
+  usePreventRemove(!!selection || trash || searching, () => {
     if (batch) setBatch(null);
     else if (selection) select(null);
+    else if (searching) closeSearch();
     else reset();
   });
   const add = () =>
@@ -343,63 +304,66 @@ export function Catalog({ navigation, route, staffHeader }) {
       ) : (
         <>
           {staffHeader}
-          <Row style={{ flexWrap: "wrap" }}>
-            <Row style={{ gap: 0, maxWidth: "100%" }}>
-              {!staffHeader && (
-                <Tap
-                  label="Назад"
-                  onPress={() => navigation.goBack()}
-                  style={{ width: 48, marginLeft: -14, alignItems: "center" }}
-                >
-                  <ChevronLeft size={24} color={ink} />
-                </Tap>
-              )}
-              <T
-                accessibilityRole="header"
-                size={width < 360 ? 25 : 31}
-                b
-                style={{ letterSpacing: -1.25 }}
-              >
-                {trash ? "Корзина" : "Каталог"}
+          <CatalogToolbar
+            back={staffHeader ? null : () => navigation.goBack()}
+            add={manage && !trash ? add : null}
+            staff={staff}
+            selecting={!!selection}
+            cancel={() => select(null)}
+            filtered={!!(cat || status)}
+            showFilters={() => open("filters")}
+            searching={searching}
+            toggleSearch={searching ? closeSearch : () => setSearching(true)}
+            q={q}
+            search={search}
+          />
+          <Row
+            style={{
+              flexWrap: "wrap",
+              marginTop: 6,
+              marginBottom: 14,
+              columnGap: 10,
+              rowGap: 0,
+            }}
+          >
+            <T
+              accessibilityRole="header"
+              b
+              size={width < 360 ? 29 : 35}
+              style={{ letterSpacing: -1.4 }}
+            >
+              {trash ? "Корзина" : "Каталог"}
+            </T>
+            <Tap
+              label="Сортировка"
+              accessibilityValue={{ text: orders[order].label }}
+              style={{ minWidth: 48, marginLeft: "auto" }}
+              onPress={() => open("order")}
+            >
+              <T b size={14} color={rust}>
+                {orders[order].label}
               </T>
-            </Row>
-            <Row style={{ marginLeft: "auto", flexShrink: 1, gap: 8 }}>
-              {manage && (
-                <Surface style={{ borderRadius: 24 }}>
-                  <Tap
-                    label={selectionLabel}
-                    accessibilityHint={
-                      selection
-                        ? "Снять отметки и выйти из режима выбора"
-                        : "Выбрать несколько товаров и услуг"
-                    }
-                    onPress={() => select(selection ? null : new Set())}
-                    style={{
-                      minWidth: width < 360 ? 84 : 104,
-                      paddingHorizontal: width < 360 ? 9 : 16,
-                      paddingVertical: 10,
-                    }}
-                  >
-                    <T b center size={16} color={selection ? rust : ink}>
-                      {selectionLabel}
-                    </T>
-                  </Tap>
-                </Surface>
-              )}
-              {manage && !selection && !trash && (
-                <Add
-                  label={staff ? "Добавить позицию" : "Новая позиция"}
-                  onPress={add}
-                />
-              )}
-            </Row>
+            </Tap>
           </Row>
+          {cat || (status && !trash) ? (
+            <Tap
+              label="Изменить фильтры"
+              onPress={() => open("filters")}
+              style={{ marginTop: -12, marginBottom: 6 }}
+            >
+              <T b size={14} color={rust}>
+                {[!trash && statuses[status], cat].filter(Boolean).join(" · ")}
+              </T>
+            </Tap>
+          ) : null}
           {!staff && (
             <ArchiveNotice
               navigation={navigation}
               route={route}
               restoreFilters={() => {
                 search(q);
+                setSearching(searching);
+                showStatus(status);
                 setCategory(category);
                 sort(order);
               }}
@@ -407,16 +371,18 @@ export function Catalog({ navigation, route, staffHeader }) {
           )}
         </>
       )}
-      <SearchField
-        value={q}
-        set={search}
-        label={clientId ? "Названия и варианты" : "Название или вариант"}
-        hint={
-          width / fontScale < 350
-            ? "Товар или услуга"
-            : "Товар, услуга или характеристика"
-        }
-      />
+      {clientId && (
+        <SearchField
+          value={q}
+          set={search}
+          label="Названия и варианты"
+          hint={
+            width / fontScale < 350
+              ? "Товар или услуга"
+              : "Товар, услуга или характеристика"
+          }
+        />
+      )}
       {clientId && (
         <Row adapt>
           <PickSeveral
@@ -429,19 +395,8 @@ export function Catalog({ navigation, route, staffHeader }) {
           )}
         </Row>
       )}
-      {(active.length > 0 || status || (manage && !staff)) && (
+      {clientId && (
         <Row style={{ flexWrap: "wrap", justifyContent: "flex-start", gap: 7 }}>
-          {manage && (
-            <CatalogFilter
-              label="Статус"
-              value={statuses[status] ?? "Все статусы"}
-              active={!!status}
-              expanded={popup === "status"}
-              onPress={() => open("status")}
-            >
-              {statuses[status] ?? "Все статусы"}
-            </CatalogFilter>
-          )}
           {categoryNames.size > 1 && (
             <CatalogFilter
               label="Категория"
@@ -493,9 +448,13 @@ export function Catalog({ navigation, route, staffHeader }) {
     <>
       <Page
         bg="#fff"
+        key={columns}
         refresh={!clientId}
         list={{
           data: items,
+          numColumns: columns,
+          columnWrapperStyle:
+            columns === 2 ? { justifyContent: "space-between" } : undefined,
           keyExtractor: (x) => String(x.id),
           initialNumToRender: 10,
           windowSize: 5,
@@ -526,32 +485,42 @@ export function Catalog({ navigation, route, staffHeader }) {
               )}
             </View>
           ),
-          renderItem: ({ item: x }) => (
-            <ProductRow
-              item={x}
-              manage={manage}
-              checked={selection ? selection.has(x.id) : undefined}
-              choose={() => {
-                if (selection) return toggle(x.id);
-                if (trash)
-                  return navigation.push("ArchiveCard", {
-                    kind: "item",
-                    id: x.id,
-                  });
-                const variant = findVariant(x, q);
-                const opts = q.trim() || x.market ? { variant } : {};
-                if (staff)
-                  return clientId
-                    ? navigation.push("StaffVariant", {
-                        ...route.params,
-                        item: x.id,
-                        ...opts,
-                      })
-                    : navigation.push("Editor", { id: x.id });
-                navigation.push("Item", { id: x.id, clientId, ...opts });
-              }}
-            />
-          ),
+          renderItem: ({ item: x }) => {
+            const choose = () => {
+              if (selection) return toggle(x.id);
+              if (trash)
+                return navigation.push("ArchiveCard", {
+                  kind: "item",
+                  id: x.id,
+                });
+              const variant = findVariant(x, q);
+              const opts = q.trim() || x.market ? { variant } : {};
+              if (staff)
+                return clientId
+                  ? navigation.push("StaffVariant", {
+                      ...route.params,
+                      item: x.id,
+                      ...opts,
+                    })
+                  : navigation.push("Editor", { id: x.id });
+              navigation.push("Item", { id: x.id, clientId, ...opts });
+            };
+            return clientId ? (
+              <ProductRow item={x} choose={choose} />
+            ) : (
+              <CatalogTile
+                item={x}
+                single={columns === 1}
+                checked={selection ? selection.has(x.id) : undefined}
+                beginSelection={
+                  manage
+                    ? () => (selection ? toggle(x.id) : select(new Set([x.id])))
+                    : undefined
+                }
+                choose={choose}
+              />
+            );
+          },
         }}
       />
       {selection && (
@@ -582,66 +551,120 @@ export function Catalog({ navigation, route, staffHeader }) {
         />
       )}
       <Sheet
-        title={preview ? "Витрина магазина" : "Статус"}
-        show={popup === "status" || preview}
+        title={
+          {
+            filters: "Фильтры",
+            status: "Статус",
+            preview: "Витрина магазина",
+            category: "Категория",
+            order: "Сортировка",
+          }[popup]
+        }
+        show={!!popup}
         close={close}
         list={preview ? showcaseList(db) : undefined}
       >
-        {["", "shown", "hidden", "disabled", ...(!staff ? ["trash"] : [])].map(
-          (k) => (
+        {popup === "filters" && (
+          <>
+            {manage && (
+              <FilterEntry
+                title="Статус"
+                detail={statuses[status] ?? "Все статусы"}
+                choose={() => open("status")}
+              />
+            )}
+            <FilterEntry
+              title="Категория"
+              detail={cat || "Все категории"}
+              choose={() => open("category")}
+            />
+            {!!(cat || status || q) && (
+              <Link
+                onPress={() => {
+                  reset();
+                  close();
+                }}
+              >
+                Сбросить фильтры
+              </Link>
+            )}
+            {manage && !selection && (
+              <Link
+                color={ink}
+                onPress={() => {
+                  select(new Set());
+                  close();
+                }}
+              >
+                Выбрать несколько
+              </Link>
+            )}
+          </>
+        )}
+        {popup === "status" && (
+          <>
+            {[
+              "",
+              "shown",
+              "hidden",
+              "disabled",
+              ...(!staff ? ["trash"] : []),
+            ].map((k) => (
+              <ChoiceRow
+                glass
+                key={k}
+                title={statuses[k] ?? "Все статусы"}
+                selected={status === k}
+                onPress={() => {
+                  if (k !== status && (k === "trash" || trash)) reset(k);
+                  else if (k !== status) {
+                    showStatus(k);
+                    setCategory("");
+                  }
+                  close();
+                }}
+              />
+            ))}
+            <Link color={ink} onPress={() => open("preview")}>
+              Витрина
+            </Link>
+          </>
+        )}
+        {popup === "category" && (
+          <>
+            <SearchField label="Найти категорию" value={keyword} set={query} />
+            {["", ...categories].map((x) => (
+              <ChoiceRow
+                glass
+                key={x}
+                title={x || "Все категории"}
+                selected={cat === x}
+                onPress={() => {
+                  setCategory(x);
+                  close();
+                }}
+              />
+            ))}
+            {!categories.length && (
+              <Small center style={{ paddingVertical: 16 }}>
+                Категория не найдена
+              </Small>
+            )}
+          </>
+        )}
+        {popup === "order" &&
+          orders.map(({ label }, i) => (
             <ChoiceRow
               glass
-              key={k}
-              title={statuses[k] ?? "Все статусы"}
-              selected={status === k}
+              key={label}
+              title={label}
+              selected={i === order}
               onPress={() => {
-                if (k !== status && (k === "trash" || trash)) reset(k);
-                else if (k !== status) {
-                  showStatus(k);
-                  setCategory("");
-                }
+                sort(i);
                 close();
               }}
             />
-          ),
-        )}
-        <Link color={ink} onPress={() => open("preview")}>
-          Витрина
-        </Link>
-      </Sheet>
-      <Sheet title="Категория" show={popup === "category"} close={close}>
-        <SearchField label="Найти категорию" value={keyword} set={query} />
-        {["", ...categories].map((x) => (
-          <ChoiceRow
-            glass
-            key={x}
-            title={x || "Все категории"}
-            selected={cat === x}
-            onPress={() => {
-              setCategory(x);
-              close();
-            }}
-          />
-        ))}
-        {!categories.length && (
-          <Small center style={{ paddingVertical: 16 }}>
-            Категория не найдена
-          </Small>
-        )}
-      </Sheet>
-      <Sheet title="Сортировка" show={popup === "order"} close={close}>
-        {orders.map(({ label }, i) => (
-          <ChoiceRow
-            glass
-            key={label}
-            title={label}
-            selected={i === order}
-            onPress={() => {
-              sort(i);
-              close();
-            }}
-          />
-        ))}
+          ))}
       </Sheet>
     </>
   );
